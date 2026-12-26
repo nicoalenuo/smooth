@@ -35,9 +35,10 @@ impl Icon {
         !self.hidden && !self.of_windows() && self.image.is_some()
     }
 
-    /// Volume, network, battery and notifications, which Windows itself puts there.
+    /// Volume, network, battery and notifications, which Windows itself puts there, and its sign for a microphone in use:
+    /// the bar has its own for each of them.
     pub fn of_windows(&self) -> bool {
-        (0x7820_AE73..=0x7820_AE76).contains(&(self.guid as u32))
+        matches!(self.guid as u32, 0x7820_AE73..=0x7820_AE76 | 0x7820_AE82)
     }
 
     /// The shield of Windows Security, which comes without a name.
@@ -579,6 +580,12 @@ mod tests {
         go(&mut l, named(DELETE, 67296, 0));
         go(&mut l, named(ADD, 72951, 0));
         assert_eq!(l[0].pin_key, key);
+    }
+    #[test]
+    fn what_the_bar_shows_itself_is_left_out() {
+        let icon = |guid| Icon { guid, image: Some(std::sync::Arc::new(Pixels { w: 1, h: 1, bgra: vec![255; 4] })), ..Default::default() };
+        assert!(!icon(0x7820_AE73).available() && !icon(0x7820_AE82).available(), "the volume and the microphone");
+        assert!(icon(0x7820_AE78).available() && icon(0).available(), "a drive to remove, and any program");
     }
     #[test]
     fn programs_are_known_by_the_end_of_their_path() {
