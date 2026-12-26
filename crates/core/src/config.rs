@@ -238,6 +238,8 @@ pub struct SearchCfg {
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
+    /// Start has the pins of the Start menu of Windows instead of `bar.start_pins`.
+    pub windows_pins: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -342,7 +344,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { files: true, recent: true, all_apps: true }
+        Self { files: true, recent: true, all_apps: true, windows_pins: true }
     }
 }
 impl Default for Alerts {

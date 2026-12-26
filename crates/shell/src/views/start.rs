@@ -24,9 +24,9 @@ const CHIPS: f32 = 30.0;
 /// Room for the most there can be: the chips, the best answer, and the others in three groups.
 const FOUND: f32 = CHIPS + GAP + space::LABEL + BEST + 3.0 * (GAP + space::LABEL) + 8.0 * space::INSET + (ROWS - 1) as f32 * ROW;
 
-/// What is pinned in Start: the user's choice, or else the taskbar's pins.
+/// What is pinned in Start: the same as in Windows, or the user's choice, or else the taskbar's pins.
 pub fn pinned(st: &State) -> Vec<String> {
-    match &st.cfg.bar.start_pins {
+    match st.windows_pins().or(st.cfg.bar.start_pins.as_ref()) {
         Some(p) => p.clone(),
         None => st.pins().to_vec(),
     }
@@ -120,14 +120,19 @@ pub fn body(ui: &mut Ui) {
     ui.label(&mut a, tr("Pinned"));
     let pins = pinned(st);
     let mut rows = ui.group(&mut a, pins.len().div_ceil(COLS).max(1) as f32 * TILE);
+    let theirs = st.windows_pins().is_some();
     if pins.is_empty() {
-        ui.text(tr("Right-click an app to pin it here"), rows.inset(space::ROW, 0.0), font::BODY, 400, c.faint);
+        let why = if theirs { tr("Nothing is pinned in the Start menu of Windows") } else { tr("Right-click an app to pin it here") };
+        ui.text(why, rows.inset(space::ROW, 0.0), font::BODY, 400, c.faint);
     }
     for row in pins.chunks(COLS) {
         for (id, r) in row.iter().zip(rows.cut_top(TILE).columns(COLS, 0.0)) {
             let from = ui.out.spots.len();
             tile(ui, r, id);
-            ui.tile(from, r.inset(4.0, 3.0), space::ROUND, Tile::Pin(id.clone()));
+            // Their order is that of Windows.
+            if !theirs {
+                ui.tile(from, r.inset(4.0, 3.0), space::ROUND, Tile::Pin(id.clone()));
+            }
         }
     }
     if recent(st) > 0 {

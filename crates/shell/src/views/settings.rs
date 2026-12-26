@@ -318,6 +318,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Search"));
             l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
             l.section(tr("Start"));
+            l.toggle(tr("Same pins as Windows"), tr("They are pinned and unpinned in the Start menu of Windows"), cfg.search.windows_pins, |c| c.search.windows_pins ^= true);
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
             l.section(tr("Good to know"));

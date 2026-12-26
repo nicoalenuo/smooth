@@ -974,6 +974,12 @@ impl App {
                 self.mend_pins();
                 self.windows();
             }
+            Msg::StartPins(v) => {
+                st.start_pins = Some(v.iter().map(|p| p.id.clone()).collect());
+                st.start_shortcuts = v;
+                self.mend_pins();
+                self.dirty |= topic::APPS;
+            }
             Msg::Name(exe, name) => {
                 st.names.insert(exe, name);
                 self.dirty |= topic::APPS | topic::STATS;
@@ -1220,6 +1226,9 @@ impl App {
         let mend = |v: &[String]| smooth_core::tasks::mend(v, &st.shortcuts, &apps);
         let (bar, start) = (st.cfg.bar.pins.as_deref().map(mend), st.cfg.bar.start_pins.as_deref().map(mend));
         st.taskbar_pins = mend(&st.taskbar_pins);
+        // From the start each time, as the apps may have changed since.
+        let there: Vec<String> = st.start_shortcuts.iter().map(|p| p.id.clone()).collect();
+        st.start_pins = st.start_pins.is_some().then(|| smooth_core::tasks::mend(&there, &st.start_shortcuts, &apps));
         self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
     }
 
@@ -1549,6 +1558,7 @@ impl App {
                 (self.st.results, self.st.selected, self.st.scope) = (vec![], 0, Scope::All);
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
+                jobs::start_pins(&self.link);
                 jobs::settings(&self.link);
                 if self.st.cfg.search.recent {
                     jobs::recent(&self.link);

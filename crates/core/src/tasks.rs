@@ -104,6 +104,42 @@ pub fn media_owner<'a>(source: &str, windows: impl Iterator<Item = (&'a str, &'a
     by_exe.all(|id| id == first).then_some(first)
 }
 
+/// One of the pins in the Start menu of Windows: the id of an app, or the file of a shortcut.
+#[derive(Clone, Debug, PartialEq)]
+pub enum StartPin {
+    Id(String),
+    Link(String),
+}
+/// The pins in their order, from the layout as Windows exports it. Those in folders come where the folder is; tiles
+/// that are not apps are left out.
+pub fn start_layout(json: &str) -> Option<Vec<StartPin>> {
+    fn walk(v: &serde_json::Value, out: &mut Vec<StartPin>) {
+        match v {
+            serde_json::Value::Array(all) => all.iter().for_each(|v| walk(v, out)),
+            serde_json::Value::Object(o) => {
+                for (k, v) in o {
+                    let pin = match (k.as_str(), v.as_str()) {
+                        ("desktopAppLink", Some(p)) => StartPin::Link(p.into()),
+                        ("packagedAppId" | "desktopAppId", Some(p)) => StartPin::Id(p.into()),
+                        _ => {
+                            walk(v, out);
+                            continue;
+                        }
+                    };
+                    if !out.contains(&pin) {
+                        out.push(pin);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let all: serde_json::Value = serde_json::from_str(json.trim_start_matches('\u{feff}')).ok()?;
+    let mut out = vec![];
+    walk(all.get("pinnedList")?, &mut out);
+    Some(out)
+}
+
 /// Something pinned to the Windows taskbar.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Shortcut {
@@ -155,6 +191,13 @@ mod tests {
     }
     fn ids(t: &[Task]) -> String {
         t.iter().map(|t| t.id.as_str()).collect()
+    }
+    #[test]
+    fn pins_of_windows_keep_their_order() {
+        let json = r#"{"pinnedList":[{"desktopAppLink":"%APPDATA%\\Music.lnk"},{"packagedAppId":"Mail!App"},{"folder":{"name":"Work","pins":[{"desktopAppId":"Notes"}]}},{"secondaryTile":{"tileId":"x"}},{"packagedAppId":"Mail!App"}]}"#;
+        let all = [StartPin::Link(r"%APPDATA%\Music.lnk".into()), StartPin::Id("Mail!App".into()), StartPin::Id("Notes".into())];
+        assert_eq!(start_layout(json).unwrap(), all);
+        assert_eq!((start_layout("{"), start_layout("{}"), start_layout(r#"{"pinnedList":[]}"#)), (None, None, Some(vec![])));
     }
     #[test]
     fn a_message_shows_the_window_in_use() {

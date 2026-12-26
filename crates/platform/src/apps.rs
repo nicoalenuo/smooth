@@ -1,9 +1,9 @@
-//! Installed apps, their icons, and what is pinned to the Windows taskbar.
+//! Installed apps, their icons, and what is pinned to the taskbar and the Start menu of Windows.
 use crate::image::{self, Pixels};
 use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
 use crate::Post;
 use smooth_core::removal::{self, Entries, Entry, Remove};
-use smooth_core::tasks::Shortcut;
+use smooth_core::tasks::{start_layout, Shortcut, StartPin};
 use std::path::{Path, PathBuf};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -377,10 +377,12 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
         }
         at += n;
     }
+    unsafe { shortcut(&SHCreateItemFromIDList(list.as_ptr() as *const ITEMIDLIST).ok()?) }
+}
+fn shortcut(i: &IShellItem2) -> Option<Shortcut> {
     unsafe {
-        let i: IShellItem2 = SHCreateItemFromIDList(list.as_ptr() as *const ITEMIDLIST).ok()?;
-        let target = prop(&i, &PKEY_Link_TargetParsingPath);
-        let mut id = prop(&i, &PKEY_AppUserModel_ID);
+        let target = prop(i, &PKEY_Link_TargetParsingPath);
+        let mut id = prop(i, &PKEY_AppUserModel_ID);
         if id.is_empty() {
             id = target.clone();
         }
@@ -388,9 +390,42 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
         if id.is_empty() {
             id = file.clone();
         }
-        let plain = prop(&i, &PKEY_Link_Arguments).is_empty();
+        let plain = prop(i, &PKEY_Link_Arguments).is_empty();
         (!id.is_empty()).then_some(Shortcut { id, program: if plain { target } else { String::new() }, file })
     }
+}
+
+#[interface("0bac4102-61e9-48a5-93dd-d295aba65369")]
+unsafe trait IStartLayoutCmdlet: IUnknown {
+    fn export(&self, file: PCWSTR) -> HRESULT;
+}
+const START_LAYOUT: GUID = GUID::from_u128(0x75ab852c_0441_46d4_a205_ef0a33f98255);
+
+/// Such as `%APPDATA%\a.lnk`.
+fn expand(path: &str) -> String {
+    let known = path.strip_prefix('%').and_then(|p| p.split_once('%')).and_then(|(name, rest)| Some(std::env::var(name).ok()? + rest));
+    known.unwrap_or_else(|| path.into())
+}
+/// When the pins of the Start menu of Windows were last written.
+pub fn start_changed() -> Option<std::time::SystemTime> {
+    let dir = PathBuf::from(std::env::var_os("LOCALAPPDATA")?);
+    dir.join(r"Packages\Microsoft.Windows.StartMenuExperienceHost_cw5n1h2txyewy\LocalState\start2.bin").metadata().ok()?.modified().ok()
+}
+/// What is pinned in the Start menu of Windows, in its order. Windows tells it only by way of a file. `None`: it did not.
+pub fn start_pins() -> Option<Vec<Shortcut>> {
+    let file = std::env::temp_dir().join(format!("smooth-start-{}.json", std::process::id()));
+    let asked = unsafe { CoCreateInstance::<_, IStartLayoutCmdlet>(&START_LAYOUT, None, CLSCTX_ALL).and_then(|c| c.export(PCWSTR(HSTRING::from(file.as_path()).as_ptr())).ok()) };
+    let text = std::fs::read_to_string(&file);
+    let _ = std::fs::remove_file(&file);
+    asked.ok()?;
+    let find = |p: StartPin| match p {
+        StartPin::Id(id) => Some(Shortcut { id, ..Default::default() }),
+        StartPin::Link(l) => {
+            let path = expand(&l);
+            shortcut(&unsafe { SHCreateItemFromParsingName(&HSTRING::from(path), None) }.ok()?)
+        }
+    };
+    Some(start_layout(&text.ok()?)?.into_iter().filter_map(find).collect())
 }
 
 /// Recently used documents, newest first: name and full path.

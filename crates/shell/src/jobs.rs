@@ -46,6 +46,8 @@ pub enum Msg {
     AppsChanged,
     /// What is pinned to the Windows taskbar.
     Pins(Vec<smooth_core::tasks::Shortcut>),
+    /// What is pinned in the Start menu of Windows.
+    StartPins(Vec<smooth_core::tasks::Shortcut>),
     Name(String, String),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
@@ -204,6 +206,7 @@ pub fn apps(link: &Link) {
     thread("apps", move || {
         // Quick to read, so the bar does not wait for the list of apps to have its pins.
         link.send(Msg::Pins(os::apps::taskbar_pins()));
+        find_start_pins(&link);
         let mut v = os::apps::all();
         v.sort_by_key(|a| a.name.chars().flat_map(|c| smooth_core::search::fold(c).to_lowercase()).collect::<String>());
         // A newer scan has started in the meantime.
@@ -211,6 +214,23 @@ pub fn apps(link: &Link) {
             link.send(Msg::Apps(v));
         }
     });
+}
+/// The pins of the Start menu of Windows, if they have changed since the last look.
+pub fn start_pins(link: &Link) {
+    let link = link.clone();
+    thread("start pins", move || find_start_pins(&link));
+}
+fn find_start_pins(link: &Link) {
+    static SEEN: Mutex<Option<std::time::SystemTime>> = Mutex::new(None);
+    let mut seen = SEEN.lock().unwrap_or_else(|e| e.into_inner());
+    let now = os::apps::start_changed();
+    if now.is_none() || *seen == now {
+        return;
+    }
+    if let Some(v) = os::apps::start_pins() {
+        *seen = now;
+        link.send(Msg::StartPins(v));
+    }
 }
 /// Remove an app, and tell when it is gone. An uninstaller asks questions and starts others to do the
 /// work, so what counts is the list of Windows. After ten minutes nobody waits any more.

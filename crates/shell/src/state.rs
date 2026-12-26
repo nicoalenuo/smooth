@@ -316,6 +316,9 @@ pub struct State {
     pub taskbar_pins: Vec<String>,
     /// The same pins as Windows keeps them.
     pub shortcuts: Vec<smooth_core::tasks::Shortcut>,
+    /// What is pinned in the Start menu of Windows: as it is there, and as the apps are called here. `None`: unknown.
+    pub start_shortcuts: Vec<smooth_core::tasks::Shortcut>,
+    pub start_pins: Option<Vec<String>>,
     pub icons: RefCell<HashMap<String, Option<Rc<Bitmap>>>>,
     pub wanted: RefCell<HashSet<String>>,
 
@@ -415,6 +418,8 @@ impl State {
             order: vec![],
             taskbar_pins: vec![],
             shortcuts: vec![],
+            start_shortcuts: vec![],
+            start_pins: None,
             icons: Default::default(),
             wanted: Default::default(),
             track: None,
@@ -531,6 +536,10 @@ impl State {
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
+    }
+    /// The pins of the Start menu of Windows, if those are the ones to show.
+    pub fn windows_pins(&self) -> Option<&Vec<String>> {
+        self.start_pins.as_ref().filter(|_| self.cfg.search.windows_pins)
     }
     /// Whether the bar of a screen leaves out what is on the others.
     fn own_only(&self, monitor: isize) -> bool {
