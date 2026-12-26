@@ -8,9 +8,6 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
 use windows::core::*;
-use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
-use windows::Win32::Storage::FileSystem::*;
-use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
 
@@ -44,6 +41,8 @@ pub enum Cmd {
     Clear,
 }
 
+/// How many there are in the list of Windows. It is announced whenever one comes or goes, shown or not.
+const COUNT: u64 = 0x0D83_063E_A3BC_1035;
 /// When something is still missing, or there is no other way to hear of news.
 const SOON: Duration = Duration::from_millis(1500);
 
@@ -105,19 +104,6 @@ fn ask(n: &UserNotification) -> Result<Note> {
 fn folder() -> Option<PathBuf> {
     Some(Path::new(&std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\Windows\Notifications"))
 }
-/// Ask for a look whenever Windows writes to its list; sleeps in between. Says whether that works.
-fn watch(tx: &Sender<Cmd>) -> bool {
-    let Some(dir) = folder() else { return false };
-    let Ok(h) = (unsafe { FindFirstChangeNotificationW(&HSTRING::from(dir.as_os_str()), false, FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE) }) else { return false };
-    let (h, tx) = (h.0 as isize, tx.clone());
-    crate::util::thread("notes-watch", move || unsafe {
-        let h = HANDLE(h as _);
-        while WaitForSingleObject(h, INFINITE) == WAIT_OBJECT_0 && tx.send(Cmd::Look).is_ok() && FindNextChangeNotification(h).is_ok() {}
-        let _ = FindCloseChangeNotification(h);
-    });
-    true
-}
-
 pub fn start(post: Post<Event>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
@@ -131,9 +117,9 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         // What there was at the last look, words or not.
         let (mut looked, mut late): (Vec<u32>, u32) = (vec![], 0);
         let mut seen: Option<HashSet<u32>> = None;
-        // The change event only works for packaged apps, but the file they are kept in tells as well, about a
-        // second later. Hardly anything gets past that; without it all there is left is to look all the time.
-        let calm = if watch(&own) { Duration::from_secs(60) } else { SOON };
+        // The change event only works for packaged apps. Without the count all there is left is to look all the time.
+        let counted = crate::wnf::watch(COUNT, move |_| drop(own.send(Cmd::Look)));
+        let calm = if counted { Duration::from_secs(60) } else { SOON };
         let mut soon = true;
         loop {
             match rx.recv_timeout(if std::mem::take(&mut soon) { SOON } else { calm }) {
