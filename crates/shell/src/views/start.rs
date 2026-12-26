@@ -17,11 +17,9 @@ const RECENT: f32 = 44.0;
 const FOOT: f32 = 56.0;
 pub const ROWS: usize = 7;
 const ROW: f32 = space::LINE;
-/// The first result is larger than the others.
-const BEST: f32 = 58.0;
 const CHIPS: f32 = 30.0;
 /// Room for the most there can be: the chips, the best answer, and the others in three groups.
-const FOUND: f32 = CHIPS + GAP + space::LABEL + BEST + 3.0 * (GAP + space::LABEL) + (ROWS - 1) as f32 * ROW;
+const FOUND: f32 = CHIPS + GAP + 4.0 * space::LABEL + 3.0 * GAP + ROWS as f32 * ROW;
 
 /// What is pinned in Start: the same as in Windows, or the user's choice, or else the taskbar's pins.
 pub fn pinned(st: &State) -> Vec<String> {
@@ -201,7 +199,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
             ui.label(&mut a, name);
         }
         group = (!best).then_some(h.scope);
-        let q = a.cut_top(if best { BEST } else { ROW }).inset(0.0, space::APART);
+        let q = a.cut_top(ROW).inset(0.0, space::APART);
         if i == st.selected {
             ui.out.ring = Some((q, space::ROW_ROUND));
         }
@@ -210,8 +208,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         s.role = Role::Radio(i == st.selected);
         s.alt = menu.clone().unwrap_or(Act::None);
         let mut r = q.inset(space::ROW, 0.0);
-        let size = if best { 32.0 } else { 24.0 };
-        ui.picture(&h.icon, r.cut_left(size).center(size, size));
+        ui.picture(&h.icon, r.cut_left(24.0).center(24.0, 24.0));
         r.cut_left(12.0);
         if let Some((on, act)) = crate::search::switch(st, &h.act) {
             ui.toggle(r.cut_right(42.0).center(42.0, 30.0), 0.0, 12.0, on, &h.title, act);
@@ -221,16 +218,16 @@ fn results(ui: &mut Ui, mut a: Rect) {
             ui.icon_button(r.cut_right(30.0).center(30.0, 30.0), g::MORE, tr("More options"), act);
             r.cut_right(8.0);
         }
+        // The first one has no heading that says what it is.
         let sub = match h.sub.as_str() {
             "" if best => h.kind.to_string(),
             s if best => format!("{} · {s}", h.kind),
             s => s.to_string(),
         };
-        let (size, weight) = if best { (font::TITLE, 600) } else { (font::BODY, 400) };
         if sub.is_empty() {
-            ui.text(&h.title, r, size, weight, c.text);
+            ui.text(&h.title, r, font::BODY, 400, c.text);
         } else {
-            ui.text(&h.title, rect(r.x, r.cy() - 19.0, r.w, 20.0), size, weight, c.text);
+            ui.text(&h.title, rect(r.x, r.cy() - 19.0, r.w, 20.0), font::BODY, 400, c.text);
             ui.text(&sub, rect(r.x, r.cy() + 1.0, r.w, 17.0), font::SMALL, 400, c.dim);
         }
     }
