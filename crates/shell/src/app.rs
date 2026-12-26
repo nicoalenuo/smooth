@@ -943,6 +943,7 @@ impl App {
                     self.dirty |= topic::ICONS;
                 }
                 st.apps = v;
+                st.owner.clear();
                 self.mend_pins();
                 self.windows();
                 self.refresh_search();
@@ -954,6 +955,7 @@ impl App {
             Msg::Uninstalled(_, name, Err(e)) => self.say(&format!("{}: {name}", tr("That did not work")), &e),
             Msg::Uninstalled(id, name, Ok(())) => {
                 st.apps.retain(|a| a.id != id);
+                st.owner.clear();
                 st.icons.borrow_mut().remove(&id);
                 let start = st.cfg.bar.start_pins.clone().filter(|v| v.contains(&id));
                 let bar = Some(st.pins().to_vec()).filter(|v| v.contains(&id));
@@ -975,6 +977,7 @@ impl App {
             Msg::Pins(v) => {
                 st.taskbar_pins = v.iter().map(|p| p.id.clone()).collect();
                 st.shortcuts = v;
+                st.owner.clear();
                 self.mend_pins();
                 self.windows();
             }
@@ -1256,13 +1259,19 @@ impl App {
         self.set(|c| (c.bar.pins, c.bar.start_pins) = (bar, start));
     }
 
-    /// Read the list of windows and match them with apps.
+    /// Read the list of windows and match them with apps. That takes a look at every app, so whose a window is stays as
+    /// it was found, until `owner` is cleared because the apps have changed.
     pub fn windows(&mut self) {
         let list = self.lister.list();
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
         let mut owner = HashMap::new();
         for w in &list {
+            let same = |o: &&wins::Win| (o.hwnd, &o.aumid, &o.exe) == (w.hwnd, &w.aumid, &w.exe);
+            if let Some(id) = st.wins.iter().find(same).and_then(|o| st.owner.get(&o.hwnd)) {
+                owner.insert(w.hwnd, id.clone());
+                continue;
+            }
             let own = smooth_core::tasks::own_shortcut(&w.aumid, &st.shortcuts, &apps).map(str::to_string);
             let app = || smooth_core::tasks::match_app(&w.aumid, &w.exe, &apps).map(|i| st.apps[i].id.clone());
             let id = own.or_else(app).unwrap_or_else(|| {
