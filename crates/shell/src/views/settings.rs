@@ -235,7 +235,7 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Week starts on Monday"), "", cfg.general.week_starts_monday, |c| c.general.week_starts_monday ^= true);
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
-            l.toggle(tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
+            l.toggle(tr("Replace the taskbar"), "", cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
             l.toggle(tr("Step aside for games"), tr("Hides everything and lets go of the keyboard while a game is full screen"), cfg.games.step_aside, |c| c.games.step_aside ^= true);
         }
         Page::Look => {
@@ -246,7 +246,7 @@ fn rows(l: &mut List, p: Page) {
                 tr("Live blurs what is behind; wallpaper costs less"),
                 picks!(cfg.look.glass, look.glass; tr("Live") => Glass::Live, tr("Wallpaper") => Glass::Wallpaper, tr("Solid") => Glass::Solid),
             );
-            if let Some(q) = l.row(tr("Tint"), tr("How strongly the glass is coloured"), 230.0) {
+            if let Some(q) = l.row(tr("Tint"), "", 230.0) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
                 l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
             }
@@ -339,12 +339,12 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("From other programs"));
             for id in &cfg.alerts.muted {
                 let k = id.clone();
-                l.button(&st.app_name(id), tr("Muted"), tr("Unmute"), Act::Set(Rc::new(move |c| c.alerts.muted.retain(|x| *x != k))));
+                l.button(&st.app_name(id), "", tr("Unmute"), Act::Set(Rc::new(move |c| c.alerts.muted.retain(|x| *x != k))));
             }
             if st.notes_denied {
-                l.button(tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"), tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
+                l.button(tr("Windows is not sharing notifications"), "", tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
             }
-            l.button(tr("Windows shows its own banners too"), tr("You can switch them off there"), tr("Open settings"), Act::Url("ms-settings:notifications".into()));
+            l.button(tr("Windows shows its own banners too"), "", tr("Open settings"), Act::Url("ms-settings:notifications".into()));
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));

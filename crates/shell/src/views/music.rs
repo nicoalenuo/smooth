@@ -75,8 +75,13 @@ fn card(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
     // Whose it is.
     ui.picture(&IconRef::App(app.into()), top.cut_right(28.0).center(20.0, 20.0));
     let name = st.app_name(app);
-    ui.text(if t.title.is_empty() { &name } else { &t.title }, rect(top.x, top.y, top.w, 21.0), font::TITLE, 600, c.text);
-    ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), font::SMALL, 400, c.dim);
+    let title = if t.title.is_empty() { &name } else { &t.title };
+    if t.artist.is_empty() {
+        ui.text(title, top, font::TITLE, 600, c.text);
+    } else {
+        ui.text(title, rect(top.x, top.y, top.w, 21.0), font::TITLE, 600, c.text);
+        ui.text(&t.artist, rect(top.x, top.y + 20.0, top.w, 18.0), font::SMALL, 400, c.dim);
+    }
     let mut keys = a.cut_bottom(32.0);
     if t.duration > 0.0 {
         let now = t.now();

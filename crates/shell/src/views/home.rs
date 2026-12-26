@@ -134,11 +134,11 @@ fn lists(ui: &mut Ui, mut a: Rect) {
         match on {
             Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("Screenshots and what you drop on the pill wait here")),
             Tab::Notes if st.notes_denied => {
-                ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), tr("Allow access in Windows settings"));
+                ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), "");
                 let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
                 ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
             }
-            Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), tr("Enjoy the quiet")),
+            Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), ""),
         }
     } else {
         ui.out.body = Some((list, rows as f32 * row_height(on) + 34.0));

@@ -290,7 +290,7 @@ fn limits(ui: &mut Ui, mut a: Rect) {
     ui.icon_button(gear, g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
     if plans(st).next().is_none() {
         let foot = a.cut_bottom(space::BUTTON);
-        ui.empty(a, g::BOLT, tr("No numbers yet"), tr("Choose where they should come from"));
+        ui.empty(a, g::BOLT, tr("No numbers yet"), "");
         ui.button(foot, None, tr("Choose sources"), Kind::Normal, Act::Open(What::Settings(Page::Ai)));
         return;
     }

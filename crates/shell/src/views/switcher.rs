@@ -44,7 +44,7 @@ pub fn draw(ui: &mut Ui) {
         ui.edit(f, Field::Filter, "", font::BODY);
     }
     if st.switch.is_empty() {
-        return ui.empty(a, g::WINDOW, tr("No windows"), if st.draft(Field::Filter).is_empty() { "" } else { tr("Nothing matches") });
+        return ui.empty(a, g::WINDOW, tr("No windows"), "");
     }
     let (cols, w, h) = grid(st.switch.len(), ui.ctx);
     let left = a.cx() - cols as f32 * w / 2.0;

@@ -420,7 +420,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         }
     }
     pub fn empty(&self, r: Rect, glyph: char, title: &str, sub: &str) {
-        let a = r.center(r.w - 40.0, 78.0);
+        let a = r.center(r.w - 40.0, if sub.is_empty() { 52.0 } else { 78.0 });
         self.p.icon(glyph, rect(a.x, a.y, a.w, 26.0), 22.0, self.c.faint);
         self.center(title, rect(a.x, a.y + 32.0, a.w, 20.0), font::BODY, 600, self.c.dim);
         self.center(sub, rect(a.x, a.y + 52.0, a.w, 18.0), font::SMALL, 400, self.c.faint);

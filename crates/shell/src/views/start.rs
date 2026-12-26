@@ -174,7 +174,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.spot(r, name, CHIPS / 2.0, Act::Scope(scope)).role = Role::Radio(on);
     }
     if st.results.is_empty() {
-        ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
+        ui.empty(a, g::SEARCH, tr("Nothing found"), "");
         return;
     }
     let mut group = None;

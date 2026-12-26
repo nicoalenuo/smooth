@@ -111,7 +111,7 @@ fn settings(st: &State, q: &str) -> Vec<Hit> {
             // Found by its name, or only by the words that go with it.
             let named = search::score(q, &s.name).filter(|s| *s >= 300).map_or(250, |s| s - 45);
             let score = named + switch(st, &act).is_some() as i32 * 250;
-            hit(&s.name, tr("Windows settings"), IconRef::Glyph(s.glyph.unwrap_or(g::SETTINGS)), (tr("Settings"), Scope::Settings), act, score)
+            hit(&s.name, "", IconRef::Glyph(s.glyph.unwrap_or(g::SETTINGS)), (tr("Settings"), Scope::Settings), act, score)
         })
         .collect();
     v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
@@ -180,7 +180,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let found = settings(st, q);
     for (name, url, glyph) in PAGES.iter().filter(|_| found.is_empty()) {
         if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
-            v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), (tr("Settings"), Scope::Settings), Act::Url(url.to_string()), s - 45));
+            v.push(hit(tr(name), "", IconRef::Glyph(*glyph), (tr("Settings"), Scope::Settings), Act::Url(url.to_string()), s - 45));
         }
     }
     v.extend(found);
