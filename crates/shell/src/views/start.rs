@@ -6,6 +6,8 @@ use smooth_core::{rect, Rect};
 
 use space::{GAP, PAD};
 
+/// The tiles of the pins come out square.
+const W: f32 = COLS as f32 * TILE + 2.0 * PAD;
 const FIELD: f32 = 48.0;
 const COLS: usize = 6;
 const TILE: f32 = 84.0;
@@ -53,7 +55,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let whole = PAD + FIELD + GAP + list + FOOT;
     // Typing turns one into the other in place, so neither the results nor their number change the size.
     let whole = if searching(st) { whole.max(PAD + FIELD + GAP + FOUND + PAD) } else { whole };
-    (640.0f32.min(ctx.w - 24.0), whole.min(ctx.h - 24.0))
+    (W.min(ctx.w - 24.0), whole.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
