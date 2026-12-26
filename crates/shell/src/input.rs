@@ -631,9 +631,7 @@ impl App {
     }
 
     fn slide(&mut self, s: &Slide, r: Rect, x: f32) {
-        use crate::ui::space::KNOB;
-        let v = (x - r.x - KNOB) / (r.w - 2.0 * KNOB);
-        self.slide_to(s, v.clamp(0.0, 1.0));
+        self.slide_to(s, ((x - r.x) / r.w).clamp(0.0, 1.0));
     }
     pub fn slide_to(&mut self, s: &Slide, v: f32) {
         match s {

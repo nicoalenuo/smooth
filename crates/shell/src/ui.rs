@@ -48,9 +48,9 @@ pub mod space {
     pub const LINES: f32 = 52.0;
     /// Between a row and the light behind it, so that those of two neighbours do not touch.
     pub const APART: f32 = 2.0;
-    /// How thick bars and sliders are, and half of what is held of a slider.
+    /// How thick bars are, and those that can be dragged.
     pub const BAR: f32 = 4.0;
-    pub const KNOB: f32 = 7.0;
+    pub const SLIDER: f32 = 8.0;
 }
 
 pub mod g {
@@ -304,10 +304,13 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// How much of something there is, in the middle of `r`.
     pub fn bar(&self, r: Rect, v: f32, color: Color, track: Color) {
-        let r = rect(r.x, r.cy() - space::BAR / 2.0, r.w, space::BAR);
-        self.p.fill(r, space::BAR / 2.0, track);
+        self.level(r, space::BAR, v, color, track);
+    }
+    fn level(&self, r: Rect, thick: f32, v: f32, color: Color, track: Color) {
+        let r = rect(r.x, r.cy() - thick / 2.0, r.w, thick);
+        self.p.fill(r, thick / 2.0, track);
         if v > 0.0 {
-            self.p.fill(rect(r.x, r.y, (r.w * v.min(1.0)).max(space::BAR), r.h), space::BAR / 2.0, color);
+            self.p.fill(rect(r.x, r.y, (r.w * v.min(1.0)).max(thick), r.h), thick / 2.0, color);
         }
     }
     /// Make an area clickable.
@@ -380,11 +383,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     /// Something to set by dragging, in the middle of `r`.
     pub fn slider(&mut self, r: Rect, value: f32, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);
-        let x = r.x + space::KNOB + (r.w - 2.0 * space::KNOB) * v;
-        let line = rect(r.x, r.cy() - space::BAR / 2.0, r.w, space::BAR);
-        self.p.fill(line, space::BAR / 2.0, self.c.track);
-        self.p.fill(rect(r.x, line.y, x - r.x, line.h), space::BAR / 2.0, self.c.accent);
-        self.p.circle(x, r.cy(), space::KNOB, self.c.accent);
+        self.level(r, space::SLIDER, v, self.c.accent, self.c.track);
         let s = self.spot(r, label, 0.0, Act::Slide(slide));
         s.role = Role::Slider;
         s.glow = None;
