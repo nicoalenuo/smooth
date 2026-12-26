@@ -41,7 +41,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     top.cut_left(8.0);
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
     top.cut_left(10.0);
-    ui.text(smooth_core::APP, top, 15.0, 600, c.text);
+    ui.text(smooth_core::APP, top, font::TITLE, 600, c.text);
     nav.cut_top(6.0);
     for x in Page::ALL {
         let r = nav.cut_top(40.0).inset(0.0, 1.5);
@@ -52,9 +52,9 @@ pub fn draw(ui: &mut Ui, p: Page) {
         }
         ui.spot(r, name, 12.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
         let mut q = r.inset(11.0, 0.0);
-        ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
+        ui.p.icon(gl, q.cut_left(18.0), font::TITLE, if on { c.accent } else { c.dim });
         q.cut_left(11.0);
-        ui.text(name, q, 13.0, if on { 600 } else { 400 }, c.text);
+        ui.text(name, q, font::BODY, if on { 600 } else { 400 }, c.text);
         if x == Page::About && ui.st.update.newer().is_some() {
             ui.p.circle(r.right() - 14.0, r.cy(), 3.5, c.accent);
         }
@@ -63,7 +63,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     let mut a = a.inset(26.0, 16.0);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
-    ui.text(page(p).1, head, 20.0, 600, c.text);
+    ui.text(page(p).1, head, font::HEAD, 600, c.text);
     a.cut_top(8.0);
     // Measure the page by laying it out without painting.
     let h = {
@@ -92,7 +92,7 @@ impl List<'_, '_, '_> {
         self.a.cut_top(8.0);
         let r = self.a.cut_top(28.0);
         if !self.dry {
-            self.ui.text(s, r.inset(4.0, 0.0), 12.5, 600, self.ui.c.dim);
+            self.ui.text(s, r.inset(4.0, 0.0), font::SMALL, 600, self.ui.c.dim);
         }
     }
     /// Inline controls use the padded content area. A switch uses the entire card.
@@ -109,10 +109,10 @@ impl List<'_, '_, '_> {
         let q = r.inset(ROW_PAD, 0.0);
         let w = q.w - ctl - 14.0;
         if sub.is_empty() {
-            self.ui.text(title, rect(q.x, q.y, w, q.h), 13.5, 400, c.text);
+            self.ui.text(title, rect(q.x, q.y, w, q.h), font::BODY, 400, c.text);
         } else {
-            self.ui.text(title, rect(q.x, q.y + 9.0, w, 20.0), 13.5, 400, c.text);
-            self.ui.text(sub, rect(q.x, q.y + 29.0, w, 18.0), 12.0, 400, c.faint);
+            self.ui.text(title, rect(q.x, q.y + 9.0, w, 20.0), font::BODY, 400, c.text);
+            self.ui.text(sub, rect(q.x, q.y + 29.0, w, 18.0), font::SMALL, 400, c.faint);
         }
         Some(r)
     }
@@ -125,7 +125,7 @@ impl List<'_, '_, '_> {
         }
     }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
-        let w = items.iter().map(|i| self.ui.p.measure(i.0, 12.5, 600)).fold(0.0, f32::max) + 26.0;
+        let w = items.iter().map(|i| self.ui.p.measure(i.0, font::SMALL, 600)).fold(0.0, f32::max) + 26.0;
         let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
         let Some(q) = self.row(title, sub, w) else { return };
         let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
@@ -136,7 +136,7 @@ impl List<'_, '_, '_> {
         self.ui.out.spots[from..].iter_mut().for_each(|s| s.detail = title.into());
     }
     fn button(&mut self, title: &str, sub: &str, label: &str, act: Act) {
-        let w = self.ui.p.measure(label, 13.0, 600) + 32.0;
+        let w = self.ui.p.measure(label, font::BODY, 600) + 32.0;
         if let Some(q) = self.row(title, sub, w) {
             self.ui.button(rect(q.right() - w, q.cy() - 16.0, w, 32.0), None, label, Kind::Normal, act).detail =
                 [title, sub].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
@@ -145,7 +145,7 @@ impl List<'_, '_, '_> {
     fn field(&mut self, title: &str, sub: &str, f: Field, hint: &str) {
         let w = (self.a.w - 2.0 * ROW_PAD) * 0.36;
         if let Some(q) = self.row(title, sub, w) {
-            self.ui.field(rect(q.right() - w, q.cy() - 17.0, w, 34.0), f, hint, None, 13.0);
+            self.ui.field(rect(q.right() - w, q.cy() - 17.0, w, 34.0), f, hint, None, font::BODY);
             if let Some(s) = self.ui.out.spots.last_mut() {
                 s.detail = title.into();
             }
@@ -166,7 +166,7 @@ impl List<'_, '_, '_> {
                 self.ui.p.circle(grip.x + x, grip.cy() + y, 1.5, c.faint);
             }
         }
-        self.ui.text(name, rect(q.x, q.y, q.w - 140.0, q.h), 13.5, 400, c.text);
+        self.ui.text(name, rect(q.x, q.y, q.w - 140.0, q.h), font::BODY, 400, c.text);
         let from = self.ui.out.spots.len();
         if !i.fixed() && i != Island::Tray {
             self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, name, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
@@ -174,11 +174,11 @@ impl List<'_, '_, '_> {
             self.ui.spot(r, name, ROW_RADIUS, Act::None);
         }
         if i.fixed() {
-            self.ui.right(tr("Always"), q, 12.5, 400, c.faint);
+            self.ui.right(tr("Always"), q, font::SMALL, 400, c.faint);
         }
         if i == Island::Tray && !self.ui.st.cfg.bar.all_tray {
             let label = tr("Choose");
-            let w = self.ui.p.measure(label, 13.0, 600) + 32.0;
+            let w = self.ui.p.measure(label, font::BODY, 600) + 32.0;
             self.ui.button(rect(q.right() - w, q.cy() - 16.0, w, 32.0), None, label, Kind::Normal, Act::Open(What::Quick(Quick::Tray))).detail = name.into();
         }
         if on {
@@ -187,10 +187,10 @@ impl List<'_, '_, '_> {
     }
     fn note(&mut self, s: &str) {
         let w = self.a.w - 8.0;
-        let h = self.ui.p.shared().measure(s, 12.5, 400, Some(w)).1;
+        let h = self.ui.p.shared().measure(s, font::SMALL, 400, Some(w)).1;
         let r = self.a.cut_top(h + 12.0);
         if !self.dry {
-            self.ui.para(s, rect(r.x + 4.0, r.y + 4.0, w, h), 12.5, self.ui.c.dim);
+            self.ui.para(s, rect(r.x + 4.0, r.y + 4.0, w, h), font::SMALL, self.ui.c.dim);
         }
     }
 }
@@ -201,11 +201,16 @@ macro_rules! picks {
     };
 }
 
+fn with_limits(n: usize) -> String {
+    plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], ["cuenta con límites", "cuentas con límites"])
+}
+
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
         Island::Tray => tr("Tray icons"),
         Island::Pill => tr("Pill"),
+        Island::Timer => tr("Timer"),
         Island::Apps => tr("Apps"),
         Island::System => tr("System"),
         Island::Network => tr("Network"),
@@ -222,7 +227,7 @@ fn rows(l: &mut List, p: Page) {
     match p {
         Page::General => {
             l.section(tr("Basics"));
-            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl));
+            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "Español" => Lang::Es));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.pick(tr("Clock"), "", picks!(cfg.general.clock, general.clock; tr("Automatic") => Clock::Auto, "24 h" => Clock::H24, "12 h" => Clock::H12));
@@ -295,7 +300,7 @@ fn rows(l: &mut List, p: Page) {
                 let range = Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN;
                 l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, None, tr("App icon size"), Slide::IconSize);
                 let color = l.ui.c.text;
-                l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), 12.5, 400, color);
+                l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), font::SMALL, 400, color);
             }
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
@@ -357,10 +362,10 @@ fn rows(l: &mut List, p: Page) {
                 ("Esc", tr("Close")),
             ] {
                 if let Some(q) = l.row(t, "", 190.0) {
-                    let w = l.ui.p.measure(k, 12.5, 600) + 20.0;
+                    let w = l.ui.p.measure(k, font::SMALL, 600) + 20.0;
                     let r = rect(q.right() - w, q.cy() - 13.0, w, 26.0);
                     l.ui.p.fill(r, 8.0, l.ui.c.track);
-                    l.ui.center(k, r, 12.5, 600, l.ui.c.dim);
+                    l.ui.center(k, r, font::SMALL, 600, l.ui.c.dim);
                 }
             }
             l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
@@ -369,7 +374,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Where the numbers come from"));
             match st.found.t3 {
                 Some(n) => {
-                    let sub = format!("{} {}", tr("Found:"), plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"]));
+                    let sub = format!("{} {}", tr("Found:"), with_limits(n));
                     l.toggle("T3 Code", &sub, cfg.ai.t3, |c| c.ai.t3 ^= true)
                 }
                 None => {
@@ -386,7 +391,7 @@ fn rows(l: &mut List, p: Page) {
                 let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
                 let sub = match st.found.own.get(i) {
                     Some(0) => tr("No limits in there").to_string(),
-                    Some(n) => plural(*n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"]),
+                    Some(n) => with_limits(*n),
                     None => String::new(),
                 };
                 let gone = s.clone();
@@ -497,7 +502,7 @@ fn accent(l: &mut List) {
         let col = own.or(smooth_core::color::Color::parse(hex)).unwrap_or(st.accent);
         l.ui.p.circle(r.cx(), r.cy(), 10.0, col);
         if !letter.is_empty() {
-            l.ui.center(letter, r, 11.0, 600, smooth_core::color::rgb(0x101014));
+            l.ui.center(letter, r, font::TINY, 600, smooth_core::color::rgb(0x101014));
         }
         if *hex == cur {
             l.ui.p.ring(r.cx(), r.cy(), 12.6, 1.8, 1.0, c.text, c.text);

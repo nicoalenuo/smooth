@@ -19,9 +19,9 @@ fn places<'a>(sh: &Shared, r: &'a Release, w: f32) -> (Vec<(&'a Note, Rect)>, f3
     let mut y = 0.0;
     let list = r.notes.iter().enumerate().map(|(i, n)| {
         let (text, x, size, weight, gap) = match n {
-            Note::Head(t) => (t, 0.0, 12.5, 600, if i > 0 { 12.0 } else { 0.0 }),
-            Note::Item(t) => (t, 16.0, 13.0, 400, 7.0),
-            Note::Text(t) => (t, 0.0, 13.0, 400, 7.0),
+            Note::Head(t) => (t, 0.0, font::SMALL, 600, if i > 0 { 12.0 } else { 0.0 }),
+            Note::Item(t) => (t, 16.0, font::BODY, 400, 7.0),
+            Note::Text(t) => (t, 0.0, font::BODY, 400, 7.0),
         };
         let h = sh.measure(text, size, weight, Some(w - x)).1.ceil();
         y += if i > 0 { gap } else { 0.0 };
@@ -34,7 +34,7 @@ fn places<'a>(sh: &Shared, r: &'a Release, w: f32) -> (Vec<(&'a Note, Rect)>, f3
 /// Room for what went wrong, if something did.
 fn trouble(st: &State, sh: &Shared) -> f32 {
     match &st.update.stage {
-        Stage::Failed(e) => 16.0 + sh.measure(e, 12.5, 400, Some(W - 2.0 * PAD)).1.ceil().min(68.0),
+        Stage::Failed(e) => 16.0 + sh.measure(e, font::SMALL, 400, Some(W - 2.0 * PAD)).1.ceil().min(68.0),
         _ => 0.0,
     }
 }
@@ -58,19 +58,19 @@ pub fn draw(ui: &mut Ui) {
     let own = Version::own();
     let newer = u.newer().is_some();
     let shown = u.release.as_ref().map_or(own, |r| r.version);
-    ui.text(&format!("{} {shown}", smooth_core::APP), rect(head.x, head.y + 1.0, head.w, 25.0), 19.0, 600, c.text);
+    ui.text(&format!("{} {shown}", smooth_core::APP), rect(head.x, head.y + 1.0, head.w, 25.0), font::HEAD, 600, c.text);
     let sub = match (&u.stage, newer) {
         (_, true) => tr("You have {}").replace("{}", &own.to_string()),
         (Stage::Looking, _) => tr("Looking for a new version…").into(),
         _ => tr("This is the newest version").into(),
     };
-    ui.text(&sub, rect(head.x, head.y + 26.0, head.w, 18.0), 12.5, 400, c.dim);
+    ui.text(&sub, rect(head.x, head.y + 26.0, head.w, 18.0), font::SMALL, 400, c.dim);
 
     let mut foot = a.cut_bottom(FOOT);
     a.cut_bottom(18.0);
     if let Stage::Failed(e) = &u.stage {
         let r = a.cut_bottom(trouble(st, ui.p.shared()));
-        ui.para(e, rect(r.x, r.y + 16.0, r.w, r.h - 16.0), 12.5, c.bad);
+        ui.para(e, rect(r.x, r.y + 16.0, r.w, r.h - 16.0), font::SMALL, c.bad);
     }
     if let Some(r) = &u.release {
         a.cut_top(16.0);
@@ -80,7 +80,7 @@ pub fn draw(ui: &mut Ui) {
         }
         if !u.busy() {
             let label = tr("All changes");
-            let w = ui.p.measure(label, 13.0, 600) + 26.0;
+            let w = ui.p.measure(label, font::BODY, 600) + 26.0;
             // The words, not the invisible button, line up with what is above.
             foot.x -= 13.0;
             foot.w += 13.0;
@@ -99,14 +99,14 @@ pub fn draw(ui: &mut Ui) {
         for (x, w, back, ink) in [(done, r.w - done, c.track, c.text), (0.0, done, c.accent, c.on_accent)] {
             ui.p.clip(rect(r.x + x, r.y, w, r.h));
             ui.p.fill(r, 14.0, back);
-            ui.center(label, r, 13.0, 600, ink);
+            ui.center(label, r, font::BODY, 600, ink);
             ui.p.unclip();
         }
         ui.spot(r, label, 14.0, Act::None).glow = None;
         return;
     }
     let mut last = |label: &str, kind, act| {
-        let w = (ui.p.measure(label, 13.0, 600) + 36.0).max(92.0);
+        let w = (ui.p.measure(label, font::BODY, 600) + 36.0).max(92.0);
         ui.button(foot.cut_right(w), None, label, kind, act);
         foot.cut_right(6.0);
     };
@@ -124,11 +124,11 @@ pub fn body(ui: &mut Ui) {
     let w = ui.p.area().w;
     for (n, at) in places(ui.p.shared(), r, w).0 {
         match n {
-            Note::Head(t) => ui.text(t, at, 12.5, 600, c.dim),
-            Note::Text(t) => drop(ui.para(t, at, 13.0, c.text)),
+            Note::Head(t) => ui.text(t, at, font::SMALL, 600, c.dim),
+            Note::Text(t) => drop(ui.para(t, at, font::BODY, c.text)),
             Note::Item(t) => {
                 ui.p.circle(5.0, at.y + 9.0, 2.2, c.accent);
-                ui.para(t, at, 13.0, c.text);
+                ui.para(t, at, font::BODY, c.text);
             }
         }
     }

@@ -28,7 +28,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 pub fn draw(ui: &mut Ui) {
     let (st, a) = (ui.st, ui.p.area().inset(PAD, PAD));
     if players(st).next().is_none() {
-        return ui.center(tr("Nothing is playing"), a, 13.0, 400, ui.c.dim);
+        return ui.center(tr("Nothing is playing"), a, font::BODY, 400, ui.c.dim);
     }
     ui.out.body = Some((a, tall(st)));
 }
@@ -62,8 +62,8 @@ fn card(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
     // Whose it is.
     ui.picture(&IconRef::App(app.into()), top.cut_right(28.0).center(20.0, 20.0));
     let name = st.app_name(app);
-    ui.text(if t.title.is_empty() { &name } else { &t.title }, rect(top.x, top.y, top.w, 21.0), 14.5, 600, c.text);
-    ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), 12.5, 400, c.dim);
+    ui.text(if t.title.is_empty() { &name } else { &t.title }, rect(top.x, top.y, top.w, 21.0), font::TITLE, 600, c.text);
+    ui.text(if t.artist.is_empty() { tr("Unknown artist") } else { &t.artist }, rect(top.x, top.y + 20.0, top.w, 18.0), font::SMALL, 400, c.dim);
     let mut keys = a.cut_bottom(32.0);
     if t.duration > 0.0 {
         let now = t.now();
@@ -80,8 +80,8 @@ fn card(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
             s.value = v;
         }
         let w = 56.0;
-        ui.text(&countdown(now as i64), keys.cut_left(w), 11.5, 400, c.dim);
-        ui.right(&countdown(t.duration as i64), keys.cut_right(w), 11.5, 400, c.dim);
+        ui.text(&countdown(now as i64), keys.cut_left(w), font::SMALL, 400, c.dim);
+        ui.right(&countdown(t.duration as i64), keys.cut_right(w), font::SMALL, 400, c.dim);
     }
     transport_keys(ui, keys, p);
 }
@@ -112,7 +112,7 @@ mod tests {
     use super::*;
     #[test]
     fn every_player_has_its_own_card() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
         let empty = size(&st, ctx).1;

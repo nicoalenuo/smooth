@@ -51,7 +51,7 @@ pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     let top = a.cut_top(48.0);
-    ui.field(top, Field::Search, tr("Search apps, files and settings"), Some(g::SEARCH), 15.0);
+    ui.field(top, Field::Search, tr("Search apps, files and settings"), Some(g::SEARCH), font::TITLE);
     a.cut_top(12.0);
     if searching(st) {
         return results(ui, a);
@@ -69,8 +69,8 @@ pub fn draw(ui: &mut Ui) {
     ui.p.fill(pic, 15.0, c.accent);
     let name = if st.user.is_empty() { &st.cfg.general.name } else { &st.user };
     let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
-    ui.center(&initial, pic, 13.5, 600, c.on_accent);
-    ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), 13.0, 600, c.text);
+    ui.center(&initial, pic, font::BODY, 600, c.on_accent);
+    ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), font::BODY, 600, c.text);
     ui.spot(me.inset(-4.0, 1.0), tr("Account settings"), 16.0, Act::Url("ms-settings:yourinfo".into()));
     for (gl, l, act) in [
         // Behind a menu, so that no single click turns the computer off.
@@ -96,16 +96,16 @@ fn tile(ui: &mut Ui, r: Rect, id: &str) {
     ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
     let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
     ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
-    ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), 12.0, 400, ui.c.text);
+    ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), font::SMALL, 400, ui.c.text);
 }
 
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
-    ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+    ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), font::BODY, 600, c.dim);
     let pins = pinned(st);
     if pins.is_empty() {
-        ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), 13.0, 400, c.faint);
+        ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), font::BODY, 400, c.faint);
     }
     for row in pins.chunks(COLS) {
         for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
@@ -115,7 +115,7 @@ pub fn body(ui: &mut Ui) {
         }
     }
     if recent(st) > 0 {
-        ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+        ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), font::BODY, 600, c.dim);
         for row in st.recent[..recent(st)].chunks(2) {
             for ((name, path), mut r) in row.iter().zip(a.cut_top(48.0).columns(2, 6.0)) {
                 r = r.inset(2.0, 2.0);
@@ -123,13 +123,13 @@ pub fn body(ui: &mut Ui) {
                 r.cut_left(8.0);
                 ui.picture(&IconRef::File(path.clone()), r.cut_left(28.0).center(26.0, 26.0));
                 r.cut_left(10.0);
-                ui.text(name, r, 12.5, 400, c.text);
+                ui.text(name, r, font::SMALL, 400, c.text);
             }
         }
     }
     // The list takes a moment after the start.
     if !listed(st).is_empty() {
-        ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), 13.0, 600, c.dim);
+        ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), font::BODY, 600, c.dim);
     }
     for row in listed(st).chunks(COLS) {
         for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
@@ -146,11 +146,11 @@ fn results(ui: &mut Ui, mut a: Rect) {
         if scope == Scope::Files && !st.cfg.search.files {
             continue;
         }
-        let r = chips.cut_left(ui.p.measure(name, 12.5, 600).ceil() + 28.0);
+        let r = chips.cut_left(ui.p.measure(name, font::SMALL, 600).ceil() + 28.0);
         chips.cut_left(6.0);
         let on = st.scope == scope;
         ui.p.fill(r, CHIPS / 2.0, if on { c.accent } else { c.track });
-        ui.center(name, r, 12.5, 600, if on { c.on_accent } else { c.text });
+        ui.center(name, r, font::SMALL, 600, if on { c.on_accent } else { c.text });
         ui.spot(r, name, CHIPS / 2.0, Act::Scope(scope)).role = Role::Radio(on);
     }
     if st.results.is_empty() {
@@ -168,7 +168,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
                 Scope::Files => tr("Files"),
                 Scope::Settings => tr("Settings"),
             };
-            ui.text(name, a.cut_top(HEAD).inset(10.0, 0.0), 12.5, 600, c.dim);
+            ui.text(name, a.cut_top(HEAD).inset(10.0, 0.0), font::SMALL, 600, c.dim);
         }
         group = (!best).then_some(h.scope);
         let q = a.cut_top(if best { BEST } else { ROW }).inset(0.0, 1.0);
@@ -196,12 +196,12 @@ fn results(ui: &mut Ui, mut a: Rect) {
             s if best => format!("{} · {s}", h.kind),
             s => s.to_string(),
         };
-        let (big, small) = if best { (15.0, 12.0) } else { (13.0, 11.5) };
+        let size = if best { font::TITLE } else { font::BODY };
         if sub.is_empty() {
-            ui.text(&h.title, r, big, 600, c.text);
+            ui.text(&h.title, r, size, 600, c.text);
         } else {
-            ui.text(&h.title, rect(r.x, r.cy() - 19.0, r.w, 20.0), big, 600, c.text);
-            ui.text(&sub, rect(r.x, r.cy() + 1.0, r.w, 17.0), small, 400, c.dim);
+            ui.text(&h.title, rect(r.x, r.cy() - 19.0, r.w, 20.0), size, 600, c.text);
+            ui.text(&sub, rect(r.x, r.cy() + 1.0, r.w, 17.0), font::SMALL, 400, c.dim);
         }
     }
 }

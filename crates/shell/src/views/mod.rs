@@ -13,7 +13,7 @@ pub mod welcome;
 pub mod widgets;
 
 use crate::state::*;
-use crate::ui::{Ctx, Ui};
+use crate::ui::{font, Ctx, Ui};
 use smooth_compose::painter::Shared;
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
@@ -73,7 +73,9 @@ pub fn topics(w: &What) -> u32 {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
-        What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
+        What::Island(I::Pill) => PILL | MEDIA | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
+        What::Island(I::Timer) => TIMER,
+        What::Widget(I::Timer) => TIMER | EDIT | VIEW,
         What::Island(I::Status) => CLOCK | NOTES | NET | SOUND | POWER | WEATHER | PRIVACY,
         What::Island(I::Batteries) => NET,
         What::Island(I::Tray) => TRAY | ICONS,
@@ -134,7 +136,7 @@ pub fn key(st: &State, w: &What) -> Key {
     let (shell, content) = match w {
         What::Island(I::Pill) => (
             match st.pill() {
-                Pill::Media => format!("m{}{}", st.timer.is_some(), st.track.as_ref().map_or("", |t| t.title.as_str())),
+                Pill::Media => format!("m{}", st.track.as_ref().map_or("", |t| t.title.as_str())),
                 Pill::Shot => format!("s{}", st.shot.map_or(0, |s| s.id)),
                 Pill::Toast => st.toast.as_ref().map_or(String::new(), |t| format!("t{}{}", t.note.id, t.note.title)),
                 p => format!("{p:?}"),
@@ -167,7 +169,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
-        What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
+        What::Tip(t) => (sh.measure(t, font::SMALL, 400, None).0.min(420.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
     }
@@ -213,7 +215,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 a.cut_left(9.0);
                 ui.p.fill(a.cut_left(16.0).center(16.0, 16.0), 5.0, c);
             }
-            ui.center(t, a.inset(6.0, 0.0), 12.5, 400, ui.c.text)
+            ui.center(t, a.inset(6.0, 0.0), font::SMALL, 400, ui.c.text)
         }
         What::Settings(p) => settings::draw(ui, *p),
         What::Welcome(n) => welcome::draw(ui, *n),
@@ -239,7 +241,7 @@ mod tests {
     use super::*;
     #[test]
     fn only_the_list_changes_under_the_same_chrome() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
         let mut st = State::new(Default::default(), look);
         let home = key(&st, &What::Home);
         st.tab = Tab::Notes;

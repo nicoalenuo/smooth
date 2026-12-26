@@ -20,7 +20,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| !matches!(i.kind, Island::Tray | Island::Batteries) || i.w > 0.0);
+    items.retain(|i| !matches!(i.kind, Island::Timer | Island::Tray | Island::Batteries) || i.w > 0.0);
     if st.pill_rests() && grown.is_none_or(|g| g.0 != Island::Pill) {
         items.retain(|i| i.kind != Island::Pill);
     }
@@ -103,7 +103,7 @@ mod tests {
     use super::*;
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
         (Ctx { apps: 0, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
@@ -167,21 +167,21 @@ mod tests {
     }
 
     #[test]
-    fn music_and_a_timer_share_the_pill() {
+    fn a_timer_has_an_island_of_its_own() {
         use crate::state::{Pill, Timer};
         let sh = shared();
-        let (ctx, mut st) = screen(1920.0, 1080.0);
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.home.stash = false;
+        let mut there = |st: &State, i: Island| islands(st, &sh, &mut ctx, None).iter().find(|x| x.0 == i).map(|x| x.1.w);
+        assert_eq!(there(&st, Island::Timer), None);
         let at = std::time::Instant::now();
-        let ends = at + std::time::Duration::from_secs(600);
-        let song =
-            |title: &str| smooth_platform::media::Track { app: "x".into(), title: title.into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_seek: false };
-        st.track = Some(song("Song"));
-        let music = bar::size(&st, &sh, ctx, Island::Pill).0;
-        st.timer = Some(Timer { total: 600, ends, paused: None, focus: false });
-        assert_eq!(st.pill(), Pill::Media);
-        assert!(bar::size(&st, &sh, ctx, Island::Pill).0 > music + 40.0);
+        st.track = Some(smooth_platform::media::Track { app: "x".into(), title: "Song".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_seek: false });
+        let music = there(&st, Island::Pill);
+        st.timer = Some(Timer { total: 600, ends: at + std::time::Duration::from_secs(600), paused: None, focus: false });
+        assert_eq!((there(&st, Island::Pill), st.pill()), (music, Pill::Media));
+        assert!(there(&st, Island::Timer).is_some());
         st.track = None;
-        assert_eq!(st.pill(), Pill::Timer);
+        assert!(there(&st, Island::Pill).is_none() && there(&st, Island::Timer).is_some());
     }
 
     #[test]

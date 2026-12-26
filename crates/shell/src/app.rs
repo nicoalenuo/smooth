@@ -180,6 +180,8 @@ pub struct App {
     before: isize,
     active: bool,
     tray_menu: Option<TrayMenu>,
+    /// When a tray icon was last clicked, and whose it is.
+    pub tray_used: Option<(Instant, u32)>,
     passing: Option<Passing>,
     // The world outside.
     /// Screens covered by something that is full screen, and those where a window reaches the bar.
@@ -280,6 +282,7 @@ impl App {
             passing: None,
             active: false,
             tray_menu: None,
+            tray_used: None,
             covered: vec![],
             reached: vec![],
             revealed: None,
@@ -1064,10 +1067,12 @@ impl App {
     /// Everything about how it looks: language, colours, motion.
     pub fn look(&mut self) {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
-        smooth_core::i18n::set_polish(match cfg.general.language {
-            Lang::Auto => sys.polish,
-            Lang::En => false,
-            Lang::Pl => true,
+        use smooth_core::i18n;
+        i18n::set(match cfg.general.language {
+            Lang::Auto => sys.lang,
+            Lang::En => i18n::Lang::En,
+            Lang::Pl => i18n::Lang::Pl,
+            Lang::Es => i18n::Lang::Es,
         });
         let dark = match cfg.look.theme {
             Theme::Dark => true,
@@ -1336,7 +1341,7 @@ impl App {
         if let Some(m) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
             let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s));
-            let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None);
+            let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.tray_shows();
             if !near && !busy {
                 self.revealed = None;
             } else {
@@ -1345,6 +1350,19 @@ impl App {
         }
         self.covered = covered;
         self.aside();
+    }
+    /// Has a tray icon put a menu on the screen? The bar waits for it, though the pointer is over the menu and not the bar.
+    fn tray_shows(&mut self) -> bool {
+        let Some((at, pid)) = self.tray_used else { return false };
+        let front = wins::foreground();
+        // Some programs draw their menus themselves; their ordinary windows are in the list.
+        let own = wins::pid(util::hwnd(front)) == pid && wins::floats(front) && !self.st.wins.iter().any(|w| w.hwnd == front);
+        let open = own || wins::menu_open();
+        // Not every program is quick to show it.
+        if !open && at.elapsed() > Duration::from_secs(3) {
+            self.tray_used = None;
+        }
+        open || at.elapsed() < Duration::from_secs(1)
     }
     fn catch_up(&mut self, n: usize) {
         if self.screens[n].catch_up(&self.st, self.motion).is_err() {

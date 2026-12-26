@@ -172,6 +172,21 @@ pub fn pid(h: HWND) -> u32 {
 pub fn exists(h: isize) -> bool {
     unsafe { IsWindow(Some(hwnd(h))).as_bool() }
 }
+/// Is a menu of any program open?
+pub fn menu_open() -> bool {
+    let mut last = None;
+    while let Ok(h) = unsafe { FindWindowExW(None, last, w!("#32768"), None) } {
+        if unsafe { IsWindowVisible(h) }.as_bool() {
+            return true;
+        }
+        last = Some(h);
+    }
+    false
+}
+/// Is this window seen, and does it stay above the others, as menus that programs draw themselves do?
+pub fn floats(h: isize) -> bool {
+    unsafe { IsWindowVisible(hwnd(h)).as_bool() && GetWindowLongPtrW(hwnd(h), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
+}
 pub fn activate(h: isize) {
     unsafe {
         let w = hwnd(h);

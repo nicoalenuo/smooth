@@ -17,9 +17,9 @@ pub fn duration(text: &str) -> Option<i64> {
             return Some(());
         }
         let k = match unit.as_str() {
-            "h" | "hr" | "hour" | "hours" | "godz" | "g" => 3600,
-            "m" | "min" | "mins" | "minutes" | "minut" => 60,
-            "s" | "sec" | "secs" | "sek" => 1,
+            "h" | "hr" | "hour" | "hours" | "hora" | "horas" | "godz" | "g" => 3600,
+            "m" | "min" | "mins" | "minutes" | "minut" | "minuto" | "minutos" => 60,
+            "s" | "sec" | "secs" | "sek" | "seg" | "segundo" | "segundos" => 1,
             _ => return None,
         };
         let secs = (num.replace(',', ".").parse::<f64>().ok()? * k as f64).round();
@@ -38,7 +38,7 @@ pub fn duration(text: &str) -> Option<i64> {
             }
             num.push(c);
         } else if matches!(c, '.' | ',') && !num.is_empty() && unit.is_empty() {
-            // "1.5h", or "2,5 min" the way it is written in Polish.
+            // "1.5h", or "2,5 min" the way it is written in Polish and Spanish.
             num.push(c);
         } else if c.is_alphabetic() {
             unit.push(c);
@@ -62,6 +62,7 @@ mod tests {
             ("90s", 90),
             ("1:30", 90),
             ("5 min", 300),
+            ("1 hora 30 minutos", 5400),
             ("0", 0),
             ("abc", 0),
             ("99999999999999999999h", 0),

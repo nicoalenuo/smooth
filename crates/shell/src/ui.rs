@@ -6,6 +6,21 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
+/// How large text is. What plays the same part has the same size everywhere.
+pub mod font {
+    /// Under the small tiles and in charts.
+    pub const TINY: f32 = 11.0;
+    /// Second lines, headings of groups, times.
+    pub const SMALL: f32 = 12.0;
+    /// Names, buttons, and everything on the bar.
+    pub const BODY: f32 = 13.0;
+    /// What a panel is called.
+    pub const TITLE: f32 = 15.0;
+    pub const HEAD: f32 = 20.0;
+    /// The one number a panel is about.
+    pub const BIG: f32 = 28.0;
+}
+
 pub mod g {
     //! Glyphs of Segoe Fluent Icons.
     pub const SETTINGS: char = '\u{E713}';
@@ -267,13 +282,13 @@ impl<'a, 'p> Ui<'a, 'p> {
         match glyph {
             Some(gl) if label.is_empty() => self.p.icon(gl, r, 14.0, fg),
             Some(gl) => {
-                let w = self.p.measure(label, 13.0, 600) + 22.0;
+                let w = self.p.measure(label, font::BODY, 600) + 22.0;
                 let mut row = r.center(w.min(r.w - 12.0), r.h);
                 self.p.icon(gl, row.cut_left(16.0), 14.0, fg);
                 row.cut_left(6.0);
-                self.text(label, row, 13.0, 600, fg);
+                self.text(label, row, font::BODY, 600, fg);
             }
-            None => self.center(label, r.inset(8.0, 0.0), 13.0, 600, fg),
+            None => self.center(label, r.inset(8.0, 0.0), font::BODY, 600, fg),
         }
         self.spot(r, label, q, act)
     }
@@ -284,7 +299,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     fn draw_toggle(&self, r: Rect, pad: f32, on: bool) {
         let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
-        self.p.fill(t, 12.0, if on { self.c.accent } else { self.c.track });
+        self.p.fill(t, font::SMALL, if on { self.c.accent } else { self.c.track });
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
         self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
     }
@@ -310,7 +325,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             if *on {
                 self.p.fill(cell, 9.5, self.c.raised);
             }
-            self.center(label, cell.inset(4.0, 0.0), 12.5, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });
+            self.center(label, cell.inset(4.0, 0.0), font::SMALL, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });
             let s = self.spot(cell, label, 9.5, act.clone());
             s.role = Role::Radio(*on);
         }
@@ -389,8 +404,8 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn empty(&self, r: Rect, glyph: char, title: &str, sub: &str) {
         let a = r.center(r.w - 40.0, 78.0);
         self.p.icon(glyph, rect(a.x, a.y, a.w, 26.0), 22.0, self.c.faint);
-        self.center(title, rect(a.x, a.y + 32.0, a.w, 20.0), 13.0, 600, self.c.dim);
-        self.center(sub, rect(a.x, a.y + 52.0, a.w, 18.0), 12.0, 400, self.c.faint);
+        self.center(title, rect(a.x, a.y + 32.0, a.w, 20.0), font::BODY, 600, self.c.dim);
+        self.center(sub, rect(a.x, a.y + 52.0, a.w, 18.0), font::SMALL, 400, self.c.faint);
     }
 }
 
@@ -426,5 +441,5 @@ pub fn bytes(n: u64) -> String {
         _ => (n / 1024.0, "KB"),
     };
     let s = if v >= 100.0 || u == "KB" { format!("{v:.0}") } else { format!("{v:.1}") };
-    format!("{} {u}", if smooth_core::i18n::polish() { s.replace('.', ",") } else { s })
+    format!("{} {u}", smooth_core::i18n::decimals(s))
 }

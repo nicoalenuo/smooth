@@ -103,7 +103,7 @@ pub fn shot(ui: &mut Ui) {
     }
     foot.cut_left(8.0);
     foot.cut_right(4.0);
-    ui.text(tr("Drag it anywhere"), rect(foot.x, foot.y + 3.0, foot.w, 19.0), 13.0, 600, c.text);
+    ui.text(tr("Drag it anywhere"), rect(foot.x, foot.y + 3.0, foot.w, 19.0), font::BODY, 600, c.text);
     let size = i.picture.map_or(String::new(), |p| format!("{} × {}", p.w, p.h));
-    ui.text(&size, rect(foot.x, foot.y + 21.0, foot.w, 16.0), 11.5, 400, c.dim);
+    ui.text(&size, rect(foot.x, foot.y + 21.0, foot.w, 16.0), font::SMALL, 400, c.dim);
 }

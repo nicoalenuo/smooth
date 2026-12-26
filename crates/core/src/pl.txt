@@ -23,7 +23,6 @@ Good morning = Dzień dobry
 Good afternoon = Dzień dobry
 Good evening = Dobry wieczór
 Good night = Dobranoc
-Paused = Wstrzymano
 Focus = Skupienie
 Continue = Dalej
 Resume = Wznów

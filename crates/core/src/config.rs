@@ -51,7 +51,7 @@ choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
-choice!(Lang { Auto, En, Pl });
+choice!(Lang { Auto, En, Pl, Es });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(
     /// The parts of the home panel, from the top.
@@ -86,6 +86,8 @@ impl Size {
 pub enum Island {
     Status,
     Pill,
+    /// Only there while one runs.
+    Timer,
     Apps,
     /// Processor, memory and disks, which used to have an island each.
     #[serde(alias = "memory", alias = "cpu", alias = "disk")]
@@ -101,10 +103,10 @@ pub enum Island {
 
 impl Island {
     pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::System, Island::Network, Island::Ai, Island::ScreenTime, Island::Wallpaper, Island::Batteries, Island::Tray];
-    /// The pill and the apps are the bar itself; the rest can be switched off.
+        &[Island::Status, Island::Pill, Island::Timer, Island::Apps, Island::System, Island::Network, Island::Ai, Island::ScreenTime, Island::Wallpaper, Island::Batteries, Island::Tray];
+    /// These are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Apps | Island::Status)
+        matches!(self, Island::Pill | Island::Timer | Island::Apps | Island::Status)
     }
 }
 
@@ -324,7 +326,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![System, Status, Pill, Apps, Ai],
+            order: vec![System, Status, Pill, Timer, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -448,6 +450,10 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        if !self.bar.order.contains(&Island::Timer) {
+            let pill = self.bar.order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
+            self.bar.order.insert(pill + 1, Island::Timer);
+        }
         if self.bar.all_tray {
             self.bar.place_tray();
         }
@@ -521,14 +527,14 @@ mod tests {
     #[test]
     fn all_tray_icons_have_an_island_to_be_on() {
         let c = Config::parse("[bar]\norder = [\"pill\", \"status\", \"apps\"]\nall_tray = true");
-        assert_eq!(c.bar.order, [Island::Pill, Island::Tray, Island::Status, Island::Apps]);
+        assert_eq!(c.bar.order, [Island::Pill, Island::Timer, Island::Tray, Island::Status, Island::Apps]);
         assert!(!Config::default().bar.all_tray && !Config::default().bar.order.contains(&Island::Tray));
     }
     #[test]
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Apps, Island::Status] {
+        for must in [Island::Pill, Island::Timer, Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
@@ -548,12 +554,12 @@ mod tests {
         assert_eq!((c.home.calendar, c.home.timer, c.search.recent, c.search.files), (false, true, false, true));
         // An island that is gone does not take the arrangement of the others with it.
         let c = Config::parse("[bar]\norder = [\"github\", \"cpu\", \"apps\", \"pill\", \"status\"]\n[alerts]\nagents = \"all\"\nseconds = 9\n[feeds]\ngithub = \"ada\"\n");
-        assert_eq!((c.bar.order, c.alerts.seconds), (vec![Island::System, Island::Apps, Island::Pill, Island::Status], 9));
+        assert_eq!((c.bar.order, c.alerts.seconds), (vec![Island::System, Island::Apps, Island::Pill, Island::Timer, Island::Status], 9));
     }
     #[test]
     fn three_islands_became_one() {
         let c = Config::parse("[bar]\norder = [\"disk\", \"memory\", \"cpu\", \"apps\", \"pill\", \"tray\", \"status\"]\n");
-        assert_eq!(c.bar.order, [Island::System, Island::Apps, Island::Pill, Island::Tray, Island::Status]);
+        assert_eq!(c.bar.order, [Island::System, Island::Apps, Island::Pill, Island::Timer, Island::Tray, Island::Status]);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]
