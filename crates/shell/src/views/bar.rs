@@ -586,7 +586,9 @@ fn timer(f: &mut Flow, st: &State) {
         ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
     });
     f.gap(7.0);
-    f.sized(&countdown(left.ceil() as i64), &countdown(t.total), font::BODY, 600, if t.paused.is_some() { c.dim } else { c.text });
+    // The room of as many digits as there are now, so that what follows stays close.
+    let now = countdown(left.ceil() as i64);
+    f.sized(&now, &now.replace(|c: char| c.is_ascii_digit(), "0"), font::BODY, 600, if t.paused.is_some() { c.dim } else { c.text });
     if st.timers.len() > 1 {
         f.gap(6.0);
         f.text(&format!("+{}", st.timers.len() - 1), font::SMALL, 600, c.dim);
