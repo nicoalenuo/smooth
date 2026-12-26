@@ -20,14 +20,12 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| !matches!(i.kind, Island::Music | Island::Timer | Island::Tray | Island::Batteries) || i.w > 0.0 || grown.is_some_and(|g| g.0 == i.kind));
+    items.retain(|i| !matches!(i.kind, Island::Music | Island::Timer | Island::Batteries) || i.w > 0.0 || grown.is_some_and(|g| g.0 == i.kind));
     if st.pill_rests() && grown.is_none_or(|g| g.0 != Island::Pill) {
         items.retain(|i| i.kind != Island::Pill);
     }
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
-    // Tray icons that are nowhere else must not be lost.
-    let stays = |i: Island| i.fixed() || st.cfg.bar.all_tray && i == Island::Tray;
     loop {
         let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
         let (least, room) = (10.0 + bar::SLOT, ctx.w - MARGIN * 2.0 - others);
@@ -37,7 +35,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
-        let Some(out) = items.iter().filter(|i| !stays(i.kind)).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
+        let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
         items.retain(|i| i.kind != out);
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
@@ -126,37 +124,25 @@ mod tests {
         icon.pin_key = "app:chat:1".into();
         icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
         st.tray.push(icon);
-        let shown = islands(&st, &sh, &mut ctx, None);
-        assert!(shown.iter().any(|(i, r)| *i == Island::Tray && r.w > 0.0));
+        let width = |st: &State| bar::size(st, &sh, ctx, Island::Status).0;
+        let one = width(&st);
         st.tray[0].hidden = true;
-        assert_eq!(islands(&st, &sh, &mut ctx, None), original);
+        let none = width(&st);
+        assert!(one > none);
         st.tray[0].hidden = false;
-        assert_eq!(islands(&st, &sh, &mut ctx, None), shown);
         for i in 2..=30 {
             let mut other = st.tray[0].clone();
             other.pin_key = format!("app:chat:{i}");
             st.cfg.bar.toggle_tray_pin(&other.pin_key);
             st.tray.push(other);
         }
-        let width = bar::size(&st, &sh, ctx, Island::Tray).0;
-        assert!(width > 42.0 && width <= ctx.w * 0.2);
-    }
-    #[test]
-    fn all_tray_icons_can_be_on_the_bar() {
-        let sh = shared();
-        let (mut ctx, mut st) = screen(1920.0, 1080.0);
-        let mut icon = smooth_platform::tray::Icon::default();
-        icon.pin_key = "app:chat:1".into();
-        icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
-        st.tray.push(icon);
-        let mut on_bar = |st: &State, w: f32| {
-            ctx.w = w;
-            islands(st, &sh, &mut ctx, None).iter().any(|i| i.0 == Island::Tray)
-        };
-        assert!(!on_bar(&st, 1920.0));
+        let all = width(&st) - none;
+        assert!(all > one - none && all <= ctx.w * 0.2);
+        // Without pins there are none, unless all of them belong there.
+        st.cfg.bar.tray_pins.clear();
+        assert_eq!(width(&st), none);
         st.cfg.bar.all_tray = true;
-        st.cfg.repair();
-        assert!(on_bar(&st, 1920.0) && on_bar(&st, 700.0));
+        assert_eq!(width(&st), none + all);
     }
 
     #[test]

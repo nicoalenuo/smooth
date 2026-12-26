@@ -95,11 +95,10 @@ pub enum Island {
     Ai,
     /// Wireless devices and how full their batteries are.
     Batteries,
-    Tray,
 }
 
 impl Island {
-    pub const ALL: &'static [Island] = &[Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries, Island::Tray];
+    pub const ALL: &'static [Island] = &[Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries];
     /// These are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Music | Island::Timer | Island::Apps | Island::Status)
@@ -186,13 +185,6 @@ impl Bar {
             self.tray_pins.retain(|k| k != key);
         } else {
             self.tray_pins.push(key.to_owned());
-            self.place_tray();
-        }
-    }
-    fn place_tray(&mut self) {
-        if !self.order.contains(&Island::Tray) {
-            let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
-            self.order.insert(at, Island::Tray);
         }
     }
 }
@@ -433,9 +425,6 @@ impl Config {
                 self.bar.order.insert(pill + after, own);
             }
         }
-        if self.bar.all_tray {
-            self.bar.place_tray();
-        }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -485,27 +474,15 @@ mod tests {
     }
 
     #[test]
-    fn tray_pins_keep_their_order_and_their_place_on_the_bar() {
-        let mut c = Config::parse("[bar]\norder = [\"status\", \"pill\", \"apps\"]");
-        assert!(c.bar.tray_pins.is_empty() && !c.bar.order.contains(&Island::Tray));
+    fn tray_pins_keep_their_order() {
+        let mut c = Config::default();
+        assert!(c.bar.tray_pins.is_empty() && !c.bar.all_tray);
         c.bar.toggle_tray_pin("app:chat:1");
         c.bar.toggle_tray_pin("guid:2222");
         assert_eq!(c.bar.tray_pins, ["app:chat:1", "guid:2222"]);
-        assert!(c.bar.order.windows(2).any(|pair| pair == [Island::Tray, Island::Status]));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.tray_pins, ["guid:2222"]);
-        c.bar.order.rotate_left(1);
-        c.bar.toggle_tray_pin("guid:2222");
-        c.bar.toggle_tray_pin("app:chat:1");
-        assert_eq!(c.bar.order.last(), Some(&Island::Tray));
-        assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
-    }
-    #[test]
-    fn all_tray_icons_have_an_island_to_be_on() {
-        let c = Config::parse("[bar]\norder = [\"pill\", \"status\", \"apps\"]\nall_tray = true");
-        assert_eq!(c.bar.order, [Island::Music, Island::Pill, Island::Timer, Island::Tray, Island::Status, Island::Apps]);
-        assert!(!Config::default().bar.all_tray && !Config::default().bar.order.contains(&Island::Tray));
     }
     #[test]
     fn one_bad_value_costs_one_value() {
@@ -529,13 +506,14 @@ mod tests {
         let c = Config::parse("[home]\nmedia = false\ntodo = false\ncalendar = false\n[search]\nengine = \"bing\"\nrecent = false\n");
         assert_eq!((c.home.calendar, c.home.timer, c.search.recent, c.search.files), (false, true, false, true));
         // An island that is gone does not take the arrangement of the others with it.
-        let c = Config::parse("[bar]\norder = [\"github\", \"cpu\", \"apps\", \"pill\", \"status\"]\n[alerts]\nagents = \"all\"\nseconds = 9\n[feeds]\ngithub = \"ada\"\n");
+        let c = Config::parse("[bar]\norder = [\"github\", \"cpu\", \"apps\", \"pill\", \"tray\", \"status\"]\nall_tray = true\n[alerts]\nagents = \"all\"\nseconds = 9\n[feeds]\ngithub = \"ada\"\n");
+        assert!(c.bar.all_tray);
         assert_eq!((c.bar.order, c.alerts.seconds), (vec![Island::System, Island::Apps, Island::Music, Island::Pill, Island::Timer, Island::Status], 9));
     }
     #[test]
     fn three_islands_became_one() {
-        let c = Config::parse("[bar]\norder = [\"disk\", \"memory\", \"cpu\", \"apps\", \"pill\", \"tray\", \"status\"]\n");
-        assert_eq!(c.bar.order, [Island::System, Island::Apps, Island::Music, Island::Pill, Island::Timer, Island::Tray, Island::Status]);
+        let c = Config::parse("[bar]\norder = [\"disk\", \"memory\", \"cpu\", \"apps\", \"pill\", \"status\"]\n");
+        assert_eq!(c.bar.order, [Island::System, Island::Apps, Island::Music, Island::Pill, Island::Timer, Island::Status]);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]

@@ -172,7 +172,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Batteries => Some((tr("Device batteries").to_string(), Act::Toggle(What::Quick(Quick::Bluetooth)))),
-        Island::Status | Island::Apps | Island::Tray => None,
+        Island::Status | Island::Apps => None,
     }
 }
 
@@ -301,10 +301,6 @@ pub(super) fn tray_icons(st: &State, ctx: Ctx) -> (Vec<usize>, Vec<usize>) {
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     let (icons, rest) = tray_icons(st, ctx);
-    if icons.is_empty() {
-        return;
-    }
-    f.gap(5.0);
     for i in icons {
         f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
     }
@@ -315,7 +311,6 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
             ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
         });
     }
-    f.gap(5.0);
 }
 
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
@@ -325,7 +320,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Music => return music(f, st),
         Island::Apps => return apps(f, st, ctx),
-        Island::Tray => return tray(f, st, ctx),
         Island::Timer => return timer(f, st),
         Island::Batteries => {
             // As far from the ends as from the top, so that one alone sits in the middle of a circle.
@@ -377,6 +371,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), font::BODY, 600, c.text);
                 });
             }
+            tray(f, st, ctx);
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             let says = vec![net_says(st), sound_says(st), battery_says(st)];
             chunk(f, tr("Quick settings"), now, says, Act::Toggle(What::Quick(Quick::Main)), &mut |f, cuts| {

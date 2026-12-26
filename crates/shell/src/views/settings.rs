@@ -164,18 +164,13 @@ impl List<'_, '_, '_> {
         }
         self.ui.text(name, rect(q.x, q.y, q.w - 140.0, q.h), font::BODY, 400, c.text);
         let from = self.ui.out.spots.len();
-        if !i.fixed() && i != Island::Tray {
+        if !i.fixed() {
             self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, name, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
         } else if on {
             self.ui.spot(r, name, ROW_RADIUS, Act::None);
         }
         if i.fixed() {
             self.ui.right(tr("Always"), q, font::SMALL, 400, c.faint);
-        }
-        if i == Island::Tray && !self.ui.st.cfg.bar.all_tray {
-            let label = tr("Choose");
-            let w = self.ui.p.measure(label, font::BODY, 600) + 32.0;
-            self.ui.button(rect(q.right() - w, q.cy() - 16.0, w, 32.0), None, label, Kind::Normal, Act::Open(What::Quick(Quick::Tray))).detail = name.into();
         }
         if on {
             self.ui.tile(from, r, ROW_RADIUS, Tile::Island(i));
@@ -204,7 +199,6 @@ fn with_limits(n: usize) -> String {
 pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
-        Island::Tray => tr("Tray icons"),
         Island::Pill => tr("Pill"),
         Island::Music => tr("Music"),
         Island::Timer => tr("Timer"),
@@ -284,6 +278,9 @@ fn rows(l: &mut List, p: Page) {
                 l.island(*i, order.contains(i));
             }
             l.toggle(tr("Show all tray icons on the bar"), tr("They leave quick settings; only what does not fit stays there"), cfg.bar.all_tray, |c| c.bar.all_tray ^= true);
+            if !cfg.bar.all_tray {
+                l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
+            }
             if cfg.bar.order.contains(&Island::System) {
                 l.pick(tr("Disk on the system island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
