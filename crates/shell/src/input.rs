@@ -1,5 +1,5 @@
 //! The mouse and the keyboard.
-use crate::acts::At;
+use crate::app::acts::At;
 use crate::app::{App, Tick};
 use crate::overlay::{Cargo, Panel, Side, Slot};
 use crate::state::*;
@@ -649,15 +649,13 @@ impl App {
                     let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 }
                 (self.st.sound.volume, self.st.sound.muted) = (v, false);
-                let _ = self.to.audio.send(audio::Cmd::Volume(v));
-                self.dirty |= topic::SOUND;
+                self.sound(audio::Cmd::Volume(v));
             }
             Slide::App(exe) => {
                 for x in self.st.sound.sessions.iter_mut().filter(|x| x.exe == *exe) {
                     x.volume = v;
                 }
-                let _ = self.to.audio.send(audio::Cmd::Session(exe.clone(), v));
-                self.dirty |= topic::SOUND;
+                self.sound(audio::Cmd::Session(exe.clone(), v));
             }
             Slide::Shown(id) => {
                 let Some(of) = self.st.volume_of.as_mut().filter(|of| of.0 == *id) else { return };
