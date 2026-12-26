@@ -65,7 +65,6 @@ pub enum Tick {
     Haul,
     /// Icons of what is being started hop again.
     Hop,
-    Switcher,
     Apps,
     Files,
     Towns,
@@ -165,8 +164,6 @@ pub struct App {
     pub pointer: Option<(isize, f32, f32)>,
     /// Where the last event had it, on the desktop.
     pub last: (i32, i32),
-    /// Cursor position when the switcher opened; hover selection waits until it moves.
-    pub switch_cursor: Option<(i32, i32)>,
     /// Parts of a wheel step not used yet.
     pub turned: i32,
     pub grab: crate::input::Grab,
@@ -206,7 +203,6 @@ pub struct App {
     pub tray_click: Option<(usize, Instant)>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
-    pub switch_all: Vec<isize>,
     // What waits in the pill; see `clips`.
     pub flight: Option<crate::clips::Flight>,
     pub shots: smooth_core::stash::ShotOffers,
@@ -276,7 +272,6 @@ impl App {
             hover: None,
             pointer: None,
             last: (0, 0),
-            switch_cursor: None,
             turned: 0,
             grab: crate::input::Grab::None,
             focus_tray: false,
@@ -302,7 +297,6 @@ impl App {
             failed: 0,
             tray_click: None,
             starting: vec![],
-            switch_all: vec![],
             flight: None,
             shots: Default::default(),
             sketch: None,
@@ -596,7 +590,6 @@ impl App {
                 }
             }
             Tick::Hop => self.hop(),
-            Tick::Switcher => self.open_switcher(),
             Tick::Apps => {
                 self.apps_at = None;
                 self.refresh_apps();
@@ -675,7 +668,7 @@ impl App {
                     return;
                 }
                 // Clicking anywhere else closes what is open.
-                if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Switcher | What::Welcome(_))) {
+                if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Welcome(_))) {
                     self.close(false);
                 } else if !on {
                     self.close_menu();
@@ -1199,7 +1192,7 @@ impl App {
         let _ = self.to.light.send(power::Cmd::Refresh);
     }
     pub fn start_over(&mut self) {
-        (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
+        (self.shown, self.hover, self.pointer, self.focus) = (Shown::default(), None, None, None);
         (self.grab, self.st.moving) = (crate::input::Grab::None, None);
         self.gfx.recover();
         if self.build().is_ok() {
@@ -1226,9 +1219,8 @@ impl App {
         let g = &self.st.cfg.general;
         let on = !self.run.trial;
         keys::WIN.store(on && g.win_key, Relaxed);
-        keys::ALT_TAB.store(on && g.alt_tab, Relaxed);
         keys::VOLUME.store(on && g.media_keys, Relaxed);
-        if on && !self.game && (g.win_key || g.alt_tab || g.media_keys) {
+        if on && !self.game && (g.win_key || g.media_keys) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1599,14 +1591,11 @@ impl App {
         self.st.monitor = monitor;
         self.focus = None;
         self.set_field(None);
-        if fresh {
-            self.switch_cursor = matches!(what, What::Switcher).then(|| self.pointer());
-        }
         if fresh || was {
             self.prepare(&what);
         }
         self.dirty |= topic::VIEW;
-        if what != What::Switcher && !self.run.hands_off {
+        if !self.run.hands_off {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
                 let front = wins::foreground();
                 if front != h {
@@ -1702,7 +1691,6 @@ impl App {
         let _ = self.to.audio.send(audio::Cmd::Watch(false));
         self.focus = None;
         self.soft = false;
-        self.switch_cursor = None;
         self.dirty |= topic::VIEW;
         self.later(Tick::Trim, 5000);
         let mine = wins::foreground();
@@ -2051,7 +2039,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.media_keys, c.bar.reserve_space, c.bar.hide)
         };
         if g(&was) != g(&now) {
             self.take_over();

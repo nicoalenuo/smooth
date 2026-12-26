@@ -14,7 +14,6 @@ use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item, move_to};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, util, wins};
-use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -113,10 +112,6 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let pos = (self.screens[n].m.x + x, self.screens[n].m.y + y);
         self.last = pos;
-        if self.switch_cursor.is_some() && pointer_moved(&mut self.switch_cursor, pos) && matches!(self.hover, Some((_, Slot::Sheet, _))) {
-            // Re-evaluate hover if a synthetic move already cached the spot under the still cursor.
-            self.hover = None;
-        }
         if matches!(self.grab, Grab::Window) {
             return self.haul();
         }
@@ -279,15 +274,6 @@ impl App {
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
         win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
-        // Pointing chooses in the switcher only after the cursor has moved.
-        if let (Some(What::Switcher), Some(Act::Window(w))) = (self.panel(), spot.as_ref().map(|s| &s.act)) {
-            if self.switch_cursor.is_none() {
-                if let Some(i) = self.st.switch.iter().position(|x| x == w).filter(|i| *i != self.st.selected) {
-                    self.st.selected = i;
-                    self.dirty |= topic::VIEW;
-                }
-            }
-        }
         self.previews(hit, spot.map(|s| (s.act, s.tip)));
     }
 
@@ -809,7 +795,6 @@ impl App {
                 self.dirty |= topic::SEARCH;
             }
             Field::Town => self.later(Tick::Towns, 350),
-            Field::Filter => self.filter_switcher(),
             _ => {}
         }
     }
@@ -828,7 +813,7 @@ impl App {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter) => {
+                    Some(f) if !self.st.draft(f).is_empty() && f == Field::Search => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
@@ -1092,115 +1077,8 @@ impl App {
                 self.st.sound.muted ^= true;
                 self.volume_shown();
             }
-            Key::Switch(back) => {
-                if self.st.switch.is_empty() {
-                    self.windows();
-                    self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
-                    self.st.switch = self.switch_all.clone();
-                    self.st.selected = 0;
-                    self.st.drafts.remove(&Field::Filter);
-                    // A quick press switches at once, without showing anything.
-                    self.after(Tick::Switcher, 90);
-                }
-                self.choose(if back { -1 } else { 1 });
-            }
-            Key::SwitchKey(k) => self.switch_key(VIRTUAL_KEY(k)),
-            Key::SwitchDone => {
-                let to = self.st.switch.get(self.st.selected).copied();
-                self.end_switch();
-                if let Some(h) = to {
-                    wins::activate(h);
-                }
-            }
         }
     }
-    fn choose(&mut self, by: isize) {
-        let n = self.st.switch.len();
-        if n > 0 {
-            self.st.selected = (self.st.selected as isize + by).rem_euclid(n as isize) as usize;
-            self.dirty |= topic::VIEW;
-        }
-    }
-    pub fn open_switcher(&mut self) {
-        if keys::SWITCHING.load(Relaxed) && !self.switch_all.is_empty() {
-            self.open(What::Switcher, Some(self.here()), None);
-        }
-    }
-    pub fn end_switch(&mut self) {
-        self.cancel(Tick::Switcher);
-        keys::SWITCHING.store(false, Relaxed);
-        self.st.switch.clear();
-        self.switch_all.clear();
-        if self.panel() == Some(&What::Switcher) {
-            self.close(false);
-        }
-    }
-    fn switch_key(&mut self, k: VIRTUAL_KEY) {
-        let filter = !self.st.draft(Field::Filter).is_empty();
-        match k {
-            VK_ESCAPE => return self.end_switch(),
-            VK_LEFT => return self.choose(-1),
-            VK_RIGHT => return self.choose(1),
-            VK_UP | VK_DOWN => return self.go_switcher(if k == VK_UP { -1.0 } else { 1.0 }),
-            VK_DELETE => {
-                if let Some(h) = self.st.switch.get(self.st.selected).copied() {
-                    wins::close(h);
-                    self.st.switch.retain(|x| *x != h);
-                    self.switch_all.retain(|x| *x != h);
-                    self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
-                    self.dirty |= topic::VIEW;
-                }
-                return;
-            }
-            VK_RETURN => return self.key(keys::Key::SwitchDone),
-            VIRTUAL_KEY(0x31..=0x39) if !filter => {
-                let i = (k.0 - VK_1.0) as usize;
-                if i < self.st.switch.len() {
-                    self.st.selected = i;
-                    self.key(keys::Key::SwitchDone);
-                }
-                return;
-            }
-            VK_BACK => self.st.drafts.entry(Field::Filter).or_default().delete(Move::Left),
-            _ => {
-                let c = unsafe { char::from_u32(MapVirtualKeyW(k.0 as u32, MAPVK_VK_TO_CHAR) & 0xffff) };
-                let Some(c) = c.filter(|c| c.is_alphanumeric() || *c == ' ') else { return };
-                self.st.drafts.entry(Field::Filter).or_default().insert(&c.to_lowercase().to_string());
-            }
-        }
-        self.filter_switcher();
-    }
-    /// One row up or down.
-    fn go_switcher(&mut self, dy: f32) {
-        let Some((n, slot)) = self.front() else { return };
-        let Some(s) = self.screens[n].surface(slot) else { return };
-        let Some(here) = s.page.out.spots.get(self.st.selected).map(|s| s.r) else { return };
-        let best = s.page.out.spots.iter().enumerate().filter(|(_, s)| (s.r.y - here.y) * dy > 1.0).min_by(|a, b| {
-            let d = |r: &Rect| (r.y - here.y).abs() * 10.0 + (r.cx() - here.cx()).abs();
-            d(&a.1.r).total_cmp(&d(&b.1.r))
-        });
-        if let Some((i, _)) = best {
-            self.st.selected = i;
-            self.dirty |= topic::VIEW;
-        }
-    }
-    fn filter_switcher(&mut self) {
-        let q = self.st.draft(Field::Filter).trim().to_string();
-        let st = &self.st;
-        let fits = |h: &isize| {
-            let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) else { return false };
-            let app = st.owner.get(h).map(|o| st.app_name(o)).unwrap_or_default();
-            q.is_empty() || smooth_core::search::score(&q, &app).max(smooth_core::search::score(&q, &w.title)).is_some()
-        };
-        let v: Vec<isize> = self.switch_all.iter().filter(|h| fits(h)).copied().collect();
-        self.st.switch = v;
-        self.st.selected = 0;
-        self.dirty |= topic::VIEW | topic::EDIT;
-        if self.waiting(Tick::Switcher) {
-            self.later(Tick::Switcher, 0);
-        }
-    }
-
     /// Put a panel that opened by itself under the user's control.
     fn keep_open(&mut self, h: isize) {
         self.soft = false;
@@ -1275,17 +1153,6 @@ fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<P
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
 
-fn pointer_moved(origin: &mut Option<(i32, i32)>, at: (i32, i32)) -> bool {
-    match *origin {
-        Some(start) if (at.0 - start.0).abs().max((at.1 - start.1).abs()) <= 4 => false,
-        Some(_) => {
-            *origin = None;
-            true
-        }
-        None => true,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1296,16 +1163,5 @@ mod tests {
         assert_eq!(first_tray(controls.into_iter()), None);
         let icons = [(Place::Chrome(1), &Act::Tray(3)), (Place::Chrome(2), &Act::Tray(6))];
         assert_eq!(first_tray(controls.into_iter().chain(icons)), Some(Place::Chrome(1)));
-    }
-
-    #[test]
-    fn switcher_ignores_still_cursor_until_it_moves() {
-        let mut origin = Some((500, 300));
-        assert!(!pointer_moved(&mut origin, (500, 300)));
-        assert!(!pointer_moved(&mut origin, (504, 297)));
-        assert_eq!(origin, Some((500, 300)));
-        assert!(pointer_moved(&mut origin, (505, 300)));
-        assert_eq!(origin, None);
-        assert!(pointer_moved(&mut origin, (500, 300)));
     }
 }

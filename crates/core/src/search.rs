@@ -1,4 +1,4 @@
-//! Ranking for Start and Alt+Tab: accent-blind, forgiving, and fast enough to run on every key.
+//! Ranking for Start: accent-blind, forgiving, and fast enough to run on every key.
 
 pub fn fold(c: char) -> char {
     match c.to_lowercase().next().unwrap_or(c) {

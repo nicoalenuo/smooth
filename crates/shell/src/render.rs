@@ -137,7 +137,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.update = new_version(true);
             What::Home
         }
-        "switcher" => What::Switcher,
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
@@ -280,10 +279,6 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
         match (name, number) {
             ("pill-volume", Some(v)) => st.sound.volume = v,
             ("pill-timer", Some(v)) => st.timer = Some(Timer { total: 600, ends: Instant::now(), paused: None, focus: false }).map(|t| Timer { ends: t.ends + Duration::from_secs_f32(v), ..t }),
-            ("switcher", Some(v)) => {
-                st.selected = v as usize;
-                st.switch.truncate(6);
-            }
             ("search", _) if !value.is_empty() => {
                 st.drafts.insert(Field::Search, TextBox::new(value));
                 st.results = crate::search::results(&st, value);
@@ -360,7 +355,7 @@ fn new_version(newer: bool) -> Update {
         item("Smooth updates itself: the pill tells when there is a new version, one click brings it."),
         item("Windows can be moved to another screen by dragging their preview."),
         Note::Head("Better".into()),
-        item("Alt+Tab lays windows out wider than tall."),
+        item("The windows of an app have bigger pictures."),
         item("Notifications show the picture of whoever wrote."),
     ];
     let version = if newer { Version(own.0, own.1 + 1, 0) } else { own };
@@ -529,7 +524,6 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     }
     st.active = 21;
     st.attention.insert(61);
-    st.switch = st.wins.iter().map(|w| w.hwnd).collect();
     st.selected = 1;
     let mut cover = vec![];
     for y in 0..96u32 {

@@ -547,7 +547,7 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Search | Field::Filter => {}
+            Field::Search => {}
             Field::Timer => {
                 if let Some(s) = quickadd::duration(&text) {
                     clear(self);

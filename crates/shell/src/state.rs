@@ -37,7 +37,6 @@ pub enum What {
     Shot,
     /// A new version, and what is new in it.
     Update,
-    Switcher,
     Quick(Quick),
     Widget(Island),
     Weather,
@@ -122,7 +121,6 @@ pub enum Field {
     Limits,
     Name,
     Font,
-    Filter,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -437,11 +435,10 @@ pub struct State {
     pub scope: Scope,
     /// The tile that is being dragged.
     pub moving: Option<Tile>,
-    /// Which of them is chosen, in search and in the switcher.
+    /// Which of them is chosen.
     pub selected: usize,
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
-    pub switch: Vec<isize>,
     pub monitor: isize,
     /// The main one of the screens with a bar.
     pub main: isize,
@@ -533,7 +530,6 @@ impl State {
             selected: 0,
             screen_day: 0,
             wifi_ask: None,
-            switch: vec![],
             monitor: 0,
             main: 0,
             claude_ready: false,

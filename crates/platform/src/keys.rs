@@ -18,22 +18,13 @@ pub enum Key {
     Quick,
     Tray,
     Search,
-    /// Alt+Tab pressed; true goes backwards.
-    Switch(bool),
-    /// Alt released: go to the chosen window.
-    SwitchDone,
-    /// A key pressed while the switcher is open.
-    SwitchKey(u16),
     VolumeUp,
     VolumeDown,
     Mute,
 }
 
 pub static WIN: AtomicBool = AtomicBool::new(false);
-pub static ALT_TAB: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
-/// Set by the shell while the window switcher is open.
-pub static SWITCHING: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
 /// When keys for a screenshot were pressed last, in milliseconds since the start of Windows; 0 for never.
 static SNIP: AtomicU64 = AtomicU64::new(0);
@@ -54,28 +45,25 @@ struct Machine {
     kept: bool,
     alt: bool,
     shift: bool,
-    alt_kept: bool,
     down: [bool; 256],
     /// Keys whose press never got to Windows.
     eaten: [bool; 256],
 }
 impl Default for Machine {
     fn default() -> Self {
-        Self { win: false, used: false, kept: false, alt: false, shift: false, alt_kept: false, down: [false; 256], eaten: [false; 256] }
+        Self { win: false, used: false, kept: false, alt: false, shift: false, down: [false; 256], eaten: [false; 256] }
     }
 }
 #[derive(Debug, PartialEq, Default)]
 struct Verdict {
     swallow: bool,
-    /// Slip a meaningless key in, so that releasing Win or Alt does not count as pressing it alone.
+    /// Slip a meaningless key in, so that releasing Win does not count as pressing it alone.
     mask: bool,
     key: Option<Key>,
 }
 struct On {
     win: bool,
-    alt_tab: bool,
     volume: bool,
-    switching: bool,
 }
 
 /// The modifiers as Windows sees them.
@@ -143,12 +131,6 @@ impl Machine {
                 return out;
             }
             VK_LMENU | VK_RMENU | VK_MENU => {
-                if !down {
-                    if on.switching {
-                        out.key = Some(Key::SwitchDone);
-                    }
-                    out.mask = std::mem::take(&mut self.alt_kept);
-                }
                 self.alt = down;
                 if self.win {
                     self.used = true;
@@ -175,14 +157,6 @@ impl Machine {
             if let Some(k) = k {
                 return Verdict { swallow: true, mask: false, key: (down && !(was && k == Key::Mute)).then_some(k) };
             }
-        }
-        if v == VK_TAB && self.alt && !self.win && on.alt_tab {
-            self.alt_kept = true;
-            return Verdict { swallow: true, mask: false, key: down.then_some(Key::Switch(self.shift)) };
-        }
-        if on.switching && self.alt {
-            self.alt_kept = true;
-            return Verdict { swallow: true, mask: false, key: down.then_some(Key::SwitchKey(vk)) };
         }
         if self.win {
             if !self.alt && !self.down[VK_LCONTROL.0 as usize] && !self.down[VK_RCONTROL.0 as usize] {
@@ -231,7 +205,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
             let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
             if k.dwExtraInfo != OURS {
                 let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
-                let on = On { win: WIN.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), switching: SWITCHING.load(Relaxed) };
+                let on = On { win: WIN.load(Relaxed), volume: VOLUME.load(Relaxed) };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
@@ -239,19 +213,8 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                         SNIP.store(GetTickCount64(), Relaxed);
                     }
                     m.agree(k.vkCode as u16, Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) });
-                    if on.switching && !m.alt && !held(VK_MENU) {
-                        // Alt was released where we could not see it.
-                        SWITCHING.store(false, Relaxed);
-                        if let Some(p) = post.as_ref() {
-                            p(Key::SwitchDone);
-                        }
-                    }
                     let v = m.step(k.vkCode as u16, down, &on);
                     if let (Some(key), Some(p)) = (v.key, post.as_ref()) {
-                        // Before the shell gets to it, so the next key already goes to the switcher.
-                        if matches!(key, Key::Switch(_)) {
-                            SWITCHING.store(true, Relaxed);
-                        }
                         p(key);
                     }
                     v
@@ -302,14 +265,13 @@ pub fn stop() {
             }
             std::thread::sleep(std::time::Duration::from_millis(2));
         }
-        SWITCHING.store(false, Relaxed);
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win: true, alt_tab: true, volume: true, switching: false };
+    const ALL: On = On { win: true, volume: true };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on)).collect()
     }
@@ -338,28 +300,8 @@ mod tests {
         assert_eq!(v[4], Verdict { swallow: false, mask: true, key: None }, "start must not open afterwards");
     }
     #[test]
-    fn alt_tab() {
-        let mut m = Machine::default();
-        let v = run(&mut m, &ALL, &[(ALT, true), (TAB, true)]);
-        assert_eq!(v[1].key, Some(Key::Switch(false)));
-        let on = On { switching: true, ..ALL };
-        let v = run(&mut m, &on, &[(TAB, false), (0x31, true), (ALT, false)]);
-        assert_eq!(v[1], Verdict { swallow: true, mask: false, key: Some(Key::SwitchKey(0x31)) });
-        assert_eq!(v[2], Verdict { swallow: false, mask: true, key: Some(Key::SwitchDone) });
-    }
-    #[test]
     fn releases_follow_their_presses() {
-        const CTRL: u16 = VK_LCONTROL.0;
-        const W: u16 = 0x57;
         let mut m = Machine::default();
-        // AltGr is Ctrl and Alt together; W was held before.
-        run(&mut m, &ALL, &[(W, true), (CTRL, true), (VK_RMENU.0, true), (TAB, true)]);
-        let on = On { switching: true, ..ALL };
-        let v = run(&mut m, &on, &[(W, true), (W, false), (CTRL, false), (TAB, false), (0x31, true), (VK_RMENU.0, false)]);
-        assert!(v[0].swallow, "repeats belong to the switcher");
-        assert!(!v[1].swallow && !v[2].swallow, "Windows saw these go down");
-        assert!(v[3].swallow, "and this one it did not");
-        assert!(run(&mut m, &ALL, &[(0x31, false)])[0].swallow, "even when the switcher is gone");
         // Win+3, and Win is let go first: what repeats now is typed.
         let v = run(&mut m, &ALL, &[(LWIN, true), (0x33, true), (LWIN, false), (0x33, true), (0x33, false)]);
         assert!(v[1].swallow && !v[3].swallow && !v[4].swallow);
@@ -374,7 +316,7 @@ mod tests {
     }
     #[test]
     fn everything_off_changes_nothing() {
-        let off = On { win: false, alt_tab: false, volume: false, switching: false };
+        let off = On { win: false, volume: false };
         let v = run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
     }
