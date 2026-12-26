@@ -5,7 +5,8 @@ use crate::ui::*;
 use smooth_core::config::Switch;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
-use smooth_platform::net::Kind as Device;
+use smooth_platform::audio::Device;
+use smooth_platform::net::Kind as Sort;
 use smooth_platform::power::Mode;
 use space::{GAP, PAD};
 use std::rc::Rc;
@@ -22,6 +23,8 @@ const TRAY_COLS: usize = 8;
 const LINE: f32 = 24.0;
 /// Where a page says why there is no list.
 const NOTHING: f32 = 130.0;
+/// The parts of the sound below the volume scroll when they are taller than this.
+const SOUND: f32 = 440.0;
 /// The password of a network, below it.
 const ASK: f32 = 46.0;
 
@@ -90,7 +93,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             // With no line below it, the gap after the last part goes too.
             let foot = if foot(st).is_some() { LINE } else { -GAP };
             let tiles = st.cfg.quick.tiles.len().div_ceil(COLS) as f32 * (TILE + GAP);
-            PAD * 2.0 + tiles + sliders * (38.0 + GAP) + mixer_height(st) + tray + foot
+            PAD * 2.0 + tiles + sliders * (38.0 + GAP) + mixer_height(st, ctx) + tray + foot
         }
         Quick::Wifi | Quick::Bluetooth => {
             let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
@@ -208,18 +211,6 @@ fn face(st: &State, t: Switch) -> Face<'_> {
         }
         Switch::Project => opens(g::PROJECT, tr("Project"), url("DisplaySwitch.exe")),
         Switch::Cast => opens(g::CAST, tr("Cast"), url("ms-settings-connectabledevices:devicediscovery")),
-        Switch::Sound => {
-            let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
-            Face {
-                glyph: if out.is_some_and(|d| d.headphones) { g::HEADPHONES } else { g::SPEAKER },
-                title: tr("Sound"),
-                label: tr("Sound"),
-                now: out.map_or(tr("No output"), |d| &d.name),
-                on: Some(!st.sound.muted && out.is_some()),
-                act: Act::Mute,
-                more: Some(page(Quick::Sound)),
-            }
-        }
         Switch::Power => {
             let plan = st.mode.map(mode_name).or(st.plans.iter().find(|p| p.active).map(|p| p.name.as_str())).unwrap_or("");
             let saver = st.battery.is_some_and(|b| b.saver) || st.mode == Some(Mode::Efficiency);
@@ -270,18 +261,22 @@ fn main(ui: &mut Ui, mut a: Rect) {
     let button = volume.cut_right(38.0);
     volume.cut_right(6.0);
     ui.slider(volume, if st.sound.muted { 0.0 } else { st.sound.volume }, Some(volume_glyph(st)), tr("Volume"), Slide::Volume);
+    // The sign in it mutes.
+    let label = if st.sound.muted { tr("Unmute") } else { tr("Mute") };
+    let mute = ui.spot(rect(volume.x, volume.y, volume.h, volume.h), label, volume.h / 2.0, Act::Mute);
+    mute.role = Role::Toggle(st.sound.muted);
+    mute.tip = Some(label.into());
     a.cut_top(GAP);
 
-    let label = tr("Volume mixer");
+    let label = tr("Sound");
     let toggle = ui.icon_button(button, if st.mixer { g::UP } else { g::DOWN }, label, Act::Mixer);
     toggle.role = Role::Toggle(st.mixer);
     toggle.tip = Some(label.into());
 
     if st.mixer {
-        let mut all = a.cut_top(mixer_height(st));
-        ui.label(&mut all, label);
+        let mut all = a.cut_top(mixer_height(st, ui.ctx));
         all.cut_bottom(GAP);
-        ui.out.body = Some((all, session_height(st)));
+        ui.out.body = Some((all, sound_height(st)));
     }
     let icons = in_menu(st, ui.ctx);
     if !icons.is_empty() {
@@ -308,10 +303,11 @@ fn main(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-/// The programs that play something, below the volume. They scroll when there are many.
-fn mixer_height(st: &State) -> f32 {
+/// Outputs, inputs and the programs that play something, below the volume.
+fn mixer_height(st: &State, ctx: Ctx) -> f32 {
     if st.mixer {
-        space::LABEL + session_height(st).min(space::group(3.0 * space::LINES)) + GAP
+        // The other parts need their place on a low screen too.
+        sound_height(st).min((ctx.h - 560.0).clamp(160.0, SOUND)) + GAP
     } else {
         0.0
     }
@@ -489,7 +485,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 r.cut_left(12.0);
                 let busy = st.net.linking == Some(d.id);
                 // Headphones can be called from here. A mouse, a keyboard or a gamepad comes by itself.
-                let sounds = matches!(d.kind, Device::Headphones | Device::Speaker);
+                let sounds = matches!(d.kind, Sort::Headphones | Sort::Speaker);
                 if sounds && !busy {
                     let label = if d.connected { tr("Disconnect") } else { tr("Connect") };
                     let w = ui.p.measure(label, font::BODY, 600).ceil() + 28.0;
@@ -510,23 +506,34 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 two_lines(ui, r, &d.name, sub, col);
             }
         }
-        Quick::Sound => {
-            ui.label(&mut a, tr("Play through"));
-            let mut rows = ui.group(&mut a, st.sound.devices.len() as f32 * space::LINE);
-            for d in &st.sound.devices {
-                choice(ui, rows.cut_top(space::LINE), &d.name, d.id == st.sound.device, Act::Output(d.id.clone()));
-            }
-            a.cut_top(GAP);
-            ui.label(&mut a, tr("Apps"));
-            sessions(ui, a);
-        }
-        Quick::Main if st.mixer => sessions(ui, a),
+        Quick::Sound => sound(ui, a),
+        Quick::Main if st.mixer => sound(ui, a),
         _ => {}
     }
 }
 
+/// The name of a list, its devices, the one in use, and what chooses another.
+type End<'a> = (&'static str, &'a [Device], &'a str, fn(String) -> Act);
+/// What sound comes out of and goes into.
+fn ends(st: &State) -> impl Iterator<Item = End<'_>> {
+    let s = &st.sound;
+    let all: [End; 2] = [(tr("Output"), &s.devices, &s.device, Act::Output), (tr("Input"), &s.inputs, &s.input, Act::Input)];
+    all.into_iter().filter(|e| !e.1.is_empty())
+}
 fn sound_height(st: &State) -> f32 {
-    space::LABEL + space::group(st.sound.devices.len() as f32 * space::LINE) + GAP + space::LABEL + session_height(st)
+    ends(st).map(|e| space::LABEL + space::group(e.1.len() as f32 * space::LINE) + GAP).sum::<f32>() + space::LABEL + session_height(st)
+}
+fn sound(ui: &mut Ui, mut a: Rect) {
+    for (name, devices, used, act) in ends(ui.st) {
+        ui.label(&mut a, name);
+        let mut rows = ui.group(&mut a, devices.len() as f32 * space::LINE);
+        for d in devices {
+            choice(ui, rows.cut_top(space::LINE), &d.name, d.id == used, act(d.id.clone()));
+        }
+        a.cut_top(GAP);
+    }
+    ui.label(&mut a, tr("Apps"));
+    sessions(ui, a);
 }
 fn session_height(st: &State) -> f32 {
     space::group(st.sound.sessions.len().max(1) as f32 * space::LINES)
@@ -591,7 +598,7 @@ mod tests {
         assert_eq!(size(&st, ctx, Quick::Main), empty);
     }
     #[test]
-    fn the_mixer_takes_what_it_needs_up_to_a_limit() {
+    fn the_sound_takes_what_it_needs_up_to_a_limit() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
@@ -600,8 +607,11 @@ mod tests {
         let one = size(&st, ctx, Quick::Main).1;
         assert!(one > closed);
         assert_eq!(session_height(&st), space::group(space::LINES));
+        let device = |id: &str| Device { id: id.into(), name: id.into() };
+        st.sound.inputs = vec![device("a"), device("b")];
+        assert_eq!(size(&st, ctx, Quick::Main).1, one + space::LABEL + space::group(2.0 * space::LINE) + GAP);
         st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 10];
-        assert_eq!(size(&st, ctx, Quick::Main).1, one + 2.0 * space::LINES);
+        assert_eq!(size(&st, ctx, Quick::Main).1, closed + SOUND + GAP);
         assert_eq!(session_height(&st), space::group(10.0 * space::LINES));
     }
 }

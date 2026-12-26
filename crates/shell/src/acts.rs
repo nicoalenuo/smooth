@@ -309,6 +309,11 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::Device(id));
                 self.dirty |= topic::SOUND;
             }
+            Act::Input(id) => {
+                self.st.sound.input.clone_from(&id);
+                let _ = self.to.audio.send(audio::Cmd::Device(id));
+                self.dirty |= topic::SOUND;
+            }
             Act::Mixer => {
                 self.st.mixer ^= true;
                 let _ = self.to.audio.send(audio::Cmd::Watch(self.st.mixer));

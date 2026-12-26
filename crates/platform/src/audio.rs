@@ -1,4 +1,4 @@
-//! Volume, outputs, per-app volume, and the live levels behind the music animation.
+//! Volume, outputs and inputs, per-app volume, and the live levels behind the music animation.
 #![allow(non_snake_case)] // for `IPolicyConfig`, whose names are not ours
 use crate::util::{process_path, take};
 use crate::Post;
@@ -18,7 +18,6 @@ use windows::Win32::System::Com::*;
 pub struct Device {
     pub id: String,
     pub name: String,
-    pub headphones: bool,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub struct Session {
@@ -35,6 +34,9 @@ pub struct Sound {
     /// Id of the output in use; empty when there is none.
     pub device: String,
     pub devices: Vec<Device>,
+    /// The same for the inputs; only while someone is looking at them.
+    pub input: String,
+    pub inputs: Vec<Device>,
     pub sessions: Vec<Session>,
 }
 #[derive(Clone, Debug)]
@@ -44,10 +46,11 @@ pub enum Cmd {
     /// Change by hundredths.
     Step(i32),
     ToggleMute,
+    /// Use this output or input from now on.
     Device(String),
     Session(String, f32),
     SessionMute(String, bool),
-    /// Keep the per-app list fresh; only while someone is looking at it.
+    /// Keep the per-app list and the inputs fresh; only while someone is looking at them.
     Watch(bool),
 }
 
@@ -98,16 +101,15 @@ impl IMMNotificationClient_Impl for Listener_Impl {
 fn enumerator() -> Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
-fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
+fn devices(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Vec<Device>> {
     unsafe {
-        let c = e.EnumAudioEndpoints(eRender, DEVICE_STATE_ACTIVE)?;
+        let c = e.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
         let mut out = vec![];
         for i in 0..c.GetCount()? {
             let d = c.Item(i)?;
             let p = d.OpenPropertyStore(STGM_READ)?;
             let key = PROPERTYKEY { fmtid: DEVPKEY_Device_FriendlyName.fmtid, pid: DEVPKEY_Device_FriendlyName.pid };
-            let form = p.GetValue(&PKEY_AudioEndpoint_FormFactor).ok().and_then(|v| u32::try_from(&v).ok()).unwrap_or(1);
-            out.push(Device { id: take(d.GetId()?), name: p.GetValue(&key)?.to_string(), headphones: matches!(form as i32, 3 | 5) });
+            out.push(Device { id: take(d.GetId()?), name: p.GetValue(&key)?.to_string() });
         }
         Ok(out)
     }
@@ -256,7 +258,11 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), ..Default::default() };
+            let mut now = Sound { device: id, devices: devices(&e, eRender).unwrap_or_default(), ..Default::default() };
+            if watch {
+                now.input = e.GetDefaultAudioEndpoint(eCapture, eMultimedia).and_then(|d| d.GetId()).map(take).unwrap_or_default();
+                now.inputs = devices(&e, eCapture).unwrap_or_default();
+            }
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());

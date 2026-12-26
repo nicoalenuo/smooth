@@ -203,6 +203,7 @@ pub enum Act {
     Connect(String, bool),
     Disconnect,
     Output(String),
+    Input(String),
     Mixer,
     Mute,
     MuteApp(String, bool),
