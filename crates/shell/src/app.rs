@@ -475,6 +475,9 @@ impl App {
         } else if !stats {
             self.cancel(Tick::Stats);
         }
+        if self.needs_clock() && !self.waiting(Tick::Minute) {
+            self.after(Tick::Minute, 0);
+        }
         // Windows does not say when a battery changes. This comes by every minute at the least.
         let batteries = bar && self.st.cfg.bar.order.contains(&Island::Batteries);
         if batteries && self.batteries_at.is_none_or(|t| t.elapsed().as_secs() >= 55) {
@@ -514,11 +517,9 @@ impl App {
     fn tick(&mut self, t: Tick) {
         match t {
             Tick::Minute => {
-                self.st.now = util::local_now();
-                self.dirty |= topic::CLOCK | topic::AGENDA;
-                self.power();
-                self.screen_time();
-                self.after(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
+                if self.needs_clock() {
+                    self.clock();
+                }
             }
             Tick::Second => {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
@@ -1426,6 +1427,10 @@ impl App {
                 news: pointed || shot || self.news(full),
             });
             if s.side != side {
+                // Out of sight the time stood still.
+                if side == Side::Here && !self.waiting(Tick::Minute) {
+                    self.clock();
+                }
                 self.catch_up(n);
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);
@@ -1482,6 +1487,23 @@ impl App {
         self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
     }
 
+    /// Is there anyone to see the time, or anything that waits for it? `demand` starts it again.
+    fn needs_clock(&self) -> bool {
+        let seen = self.visible && !self.game && (self.shown.panel.is_some() || self.screens.iter().any(|s| s.side == Side::Here));
+        seen || !self.st.events.is_empty() || self.counts()
+    }
+    /// What changes with the minute, now and at the next one.
+    fn clock(&mut self) {
+        self.st.now = util::local_now();
+        self.dirty |= topic::CLOCK | topic::AGENDA;
+        self.power();
+        self.screen_time();
+        self.later(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
+    }
+    /// The time in front of each app is kept only for those who have the island for it.
+    fn counts(&self) -> bool {
+        self.st.cfg.bar.order.contains(&Island::ScreenTime)
+    }
     fn power(&mut self) {
         let b = power::battery();
         if b != self.st.battery {
@@ -1494,7 +1516,7 @@ impl App {
         let now = util::now();
         let secs = now - self.used.1;
         self.used.1 = now;
-        if self.visible && (1..=300).contains(&secs) && util::idle_seconds() < 180 && !self.used.0.is_empty() {
+        if self.counts() && self.visible && (1..=300).contains(&secs) && util::idle_seconds() < 180 && !self.used.0.is_empty() {
             let id = self.used.0.clone();
             self.st.screen.add(self.st.today(), &id, secs);
             self.unsaved.screen = true;
