@@ -696,13 +696,8 @@ impl Page {
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
         let k = cx.scale;
         let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
-        let (time, spring) = (cx.motion.content_in().mul_f32(0.6), cx.motion.feedback());
-        // Within a list the highlight slides, across the page it does not.
-        let near = |f: &Frame, r: Rect| {
-            spring.filter(|_| {
-                f.at().is_some_and(|a| (a.w - r.w).abs() < 1.0 && (a.cx() - r.cx()).abs().min((a.cy() - r.cy()).abs()) < 1.0 && (a.cx() - r.cx()).hypot(a.cy() - r.cy()) < r.w.max(r.h) * 1.6)
-            })
-        };
+        // It is at once where the pointer is. Sliding there from the last place, it would lag behind.
+        let time = cx.motion.content_in().mul_f32(0.6);
         let mut done = [false; 2];
         match glow {
             Some((Place::Chrome(_), r, q)) => {
@@ -712,14 +707,12 @@ impl Page {
                     self.hover = Some(f);
                 }
                 let f = self.hover.as_ref().unwrap();
-                let r = px(r, k);
-                f.go(r, q * k, near(f, r), time)?;
+                f.go(px(r, k), q * k, None, time)?;
                 done[0] = true;
             }
             Some((Place::Body(_), r, q)) => {
                 if let Some(b) = &self.body {
-                    let r = px(r, k);
-                    b.hover.go(r, q * k, near(&b.hover, r), time)?;
+                    b.hover.go(px(r, k), q * k, None, time)?;
                     done[1] = true;
                 }
             }
