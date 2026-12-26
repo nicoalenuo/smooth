@@ -1,6 +1,7 @@
 //! What is playing, from whichever app plays it.
 use crate::image::{self, Pixels};
 use crate::Post;
+use smooth_core::i18n::one_line;
 use std::sync::mpsc::{channel, Sender};
 use std::sync::Arc;
 use std::time::Instant;
@@ -96,8 +97,8 @@ type Song = (String, String, Option<Arc<Pixels>>);
 /// What a session plays now. The same picture object stays when nothing changed, so nothing is redrawn.
 fn song(s: &Session, was: &Song) -> Song {
     let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) else { return was.clone() };
-    let title = p.Title().map(|t| t.to_string()).unwrap_or_default();
-    let artist = p.Artist().map(|t| t.to_string()).unwrap_or_default();
+    let title = p.Title().map(|t| one_line(&t.to_string())).unwrap_or_default();
+    let artist = p.Artist().map(|t| one_line(&t.to_string())).unwrap_or_default();
     let new = p.Thumbnail().ok().and_then(|t| cover(&t));
     if was.0 == title && was.1 == artist && was.2.as_deref() == new.as_ref() {
         was.clone()

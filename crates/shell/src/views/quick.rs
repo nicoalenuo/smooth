@@ -218,7 +218,7 @@ fn face(st: &State, t: Switch) -> Face<'_> {
         }
         Switch::Quiet => {
             let on = st.cfg.alerts.do_not_disturb;
-            Face { now: state(Some(on)), on: Some(on), ..opens(g::BELL, tr("Quiet"), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))) }
+            Face { now: state(Some(on)), on: Some(on), ..opens(g::BELL, tr("Do not disturb"), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))) }
         }
     }
 }

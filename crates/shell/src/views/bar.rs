@@ -591,7 +591,8 @@ fn music(f: &mut Flow, st: &State) {
     }
     f.gap(10.0);
     let w = f.sh.measure(&t.title, font::BODY, 600, None).0.max(f.sh.measure(&t.artist, font::SMALL, 400, None).0).ceil() + 2.0;
-    let shown = w.clamp(60.0, 210.0);
+    // A name that almost fits gets the little more it needs, as passing by would be for nothing.
+    let shown = if w <= 240.0 { w } else { 210.0 };
     f.add(shown, |ui, r| {
         let full = ui.p.measure(&t.title, font::BODY, 600);
         let (title, artist) = if t.artist.is_empty() { (r, None) } else { (lines(r).0, Some(lines(r).1)) };

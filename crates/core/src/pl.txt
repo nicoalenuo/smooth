@@ -97,7 +97,6 @@ On = Włączone
 Power = Zasilanie
 Brightness = Jasność
 Volume = Głośność
-Quiet = Cisza
 Dark = Ciemny
 Light = Jasny
 Screenshot = Zrzut ekranu

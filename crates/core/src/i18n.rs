@@ -114,6 +114,11 @@ pub fn month(m: u8) -> &'static str {
         Lang::Es => MONTHS_ES[i],
     }
 }
+/// Words of others for a single line. What takes up space without being seen, such as a line break, counts as one space.
+pub fn one_line(s: &str) -> String {
+    let unseen = |c: char| c.is_whitespace() || c.is_control() || matches!(c, '\u{2800}' | '\u{3164}' | '\u{115F}' | '\u{1160}' | '\u{FFA0}');
+    s.split(unseen).filter(|w| !w.is_empty()).collect::<Vec<_>>().join(" ")
+}
 /// Names of days are written small in Polish and Spanish, but not at the beginning of a line.
 pub fn capital(s: &str) -> String {
     let mut c = s.chars();
@@ -132,6 +137,12 @@ pub fn long_date(d: crate::date::Date) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn nothing_unseen_makes_a_line_longer() {
+        assert_eq!(one_line("Ana on X\r\n\r\n  second\tline"), "Ana on X second line");
+        assert_eq!(one_line("Nuptials   \u{2800}\u{3164}\u{A0}"), "Nuptials");
+        assert_eq!((one_line(" \n"), one_line("👩\u{200D}🚀 ok")), (String::new(), "👩\u{200D}🚀 ok".into()));
+    }
     #[test]
     fn plurals_and_dates() {
         let f = |n| plural(n, "file", "files", ["plik", "pliki", "plików"], ["archivo", "archivos"]);

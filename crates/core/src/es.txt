@@ -97,7 +97,6 @@ On = Activado
 Power = Energía
 Brightness = Brillo
 Volume = Volumen
-Quiet = Silencio
 Dark = Oscuro
 Light = Claro
 Screenshot = Captura
