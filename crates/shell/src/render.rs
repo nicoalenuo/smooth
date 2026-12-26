@@ -213,7 +213,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
                     "toast" => st.toast = st.notes.first().map(|n| Toast::new(n.clone(), soon)),
-                    "buttons" => st.toast = st.notes.get(1).map(|n| Toast { buttons: ["Snooze", "Join the meeting", "Dismiss"].map(String::from).into(), ..Toast::new(n.clone(), soon) }),
+                    "buttons" => st.toast = st.notes.get(1).map(|n| Toast { offer: offer(None, &["Snooze", "Join the meeting", "Dismiss"]), ..Toast::new(n.clone(), soon) }),
+                    "reply" => st.toast = st.notes.first().map(|n| Toast { offer: offer(Some("Reply to Olek"), &["Like", "Mark as read"]), ..Toast::new(n.clone(), soon) }),
+                    "writing" => {
+                        st.toast = st.notes.first().map(|n| Toast { offer: offer(Some("Reply to Olek"), &[]), ..Toast::new(n.clone(), soon) });
+                        st.field = Some(Field::Reply);
+                        st.drafts.insert(Field::Reply, smooth_core::edit::TextBox::new("Yes, at eight. Bring them all, and the big frame too if it still fits"));
+                    }
                     "volume" => st.volume_until = Some(soon),
                     "app" => (st.volume_until, st.volume_of) = (Some(soon), Some(("Microsoft.Windows.Explorer".into(), 0.4))),
                     "device" | "mic" | "drive" | "song" => {
@@ -624,4 +630,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
     st.towns = vec![];
     st
+}
+
+fn offer(field: Option<&str>, buttons: &[&str]) -> smooth_platform::banner::Offer {
+    smooth_platform::banner::Offer { field: field.map(String::from), send: field.map(|_| "Send".into()), buttons: buttons.iter().map(|b| b.to_string()).collect() }
 }

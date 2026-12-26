@@ -113,7 +113,7 @@ impl App {
     /// What the pill says stays under the pointer, and next to an open menu.
     fn pill_held(&self) -> bool {
         let pointed = matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _)));
-        pointed || self.shown.menu.is_some() || !self.soft && self.panel().is_some_and(|w| !in_the_middle(w))
+        pointed || self.st.field == Some(Field::Reply) || self.shown.menu.is_some() || !self.soft && self.panel().is_some_and(|w| !in_the_middle(w))
     }
     /// The time of something in the pill is up.
     pub fn pill_expires(&mut self) {

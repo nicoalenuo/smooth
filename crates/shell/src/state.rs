@@ -114,6 +114,8 @@ pub enum Field {
     Calendar,
     /// A file or address with limits.
     Limits,
+    /// The answer to the notification in the pill.
+    Reply,
     Name,
     Font,
 }
@@ -278,11 +280,15 @@ pub struct Toast {
     pub until: Instant,
     /// Windows has it on show too, out of sight. As long as it does, its buttons work.
     pub up: bool,
-    pub buttons: Vec<String>,
+    pub offer: os::banner::Offer,
 }
 impl Toast {
     pub fn new(note: os::notify::Note, until: Instant) -> Toast {
-        Toast { note, since: Instant::now(), until, up: false, buttons: vec![] }
+        Toast { note, since: Instant::now(), until, up: false, offer: Default::default() }
+    }
+    /// How long Windows does not yet listen to what is done with it, because it is still coming in.
+    pub fn coming_in(&self) -> std::time::Duration {
+        std::time::Duration::from_millis(500).saturating_sub(self.since.elapsed())
     }
     /// Said by Smooth itself and not by another program.
     pub fn ours(&self) -> bool {
@@ -624,7 +630,10 @@ impl State {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if self.volume_until.is_some_and(|t| t > now) {
+        if self.field == Some(Field::Reply) && self.toast.is_some() {
+            // Nothing comes between somebody and what they are writing.
+            Pill::Toast
+        } else if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
             Pill::Hint

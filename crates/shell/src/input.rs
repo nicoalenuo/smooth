@@ -488,7 +488,7 @@ impl App {
             self.resume_tray_input(h);
         }
         // Using a panel that opened by itself makes it stay, and gives it the keyboard.
-        if self.soft && button == Button::Left && matches!(spot.act, Act::Field(_)) {
+        if self.soft && button == Button::Left && matches!(spot.act, Act::Field(f) if f != Field::Reply) {
             self.keep_open(h);
         }
         win::capture(Some(h));
@@ -866,6 +866,9 @@ impl App {
         if self.st.field == f {
             return;
         }
+        if f == Some(Field::Reply) && !self.begin_reply() {
+            return;
+        }
         self.commit_field();
         self.st.field = f;
         if let Some(f) = f {
@@ -954,6 +957,15 @@ impl App {
     fn key_down(&mut self, k: u16) {
         let k = VIRTUAL_KEY(k);
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
+        if self.st.field == Some(Field::Reply) && self.shown.menu.is_none() {
+            // The pill is not a panel: there is nothing in it to go to.
+            match k {
+                VK_ESCAPE => self.set_field(None),
+                VK_RETURN => self.submit(Field::Reply),
+                _ => drop(self.edit_key(Field::Reply, k, ctrl, shift)),
+            }
+            return;
+        }
         if self.shown.panel.is_none() && self.shown.menu.is_none() {
             return;
         }
@@ -1172,7 +1184,8 @@ impl App {
             }
         }
         if self.st.field.is_some() {
-            if let Some((n, slot)) = self.front() {
+            let pill = self.hover.and_then(|h| self.index(h.0)).unwrap_or(0);
+            if let Some((n, slot)) = self.front().or(Some((pill, Slot::Bar(Island::Pill))).filter(|p| p.0 < self.screens.len())) {
                 let s = &self.screens[n];
                 if let Some(r) = s.surface(slot).and_then(|f| Some(f.page.caret()?.offset(f.rect.x, f.rect.y))) {
                     let r = crate::surface::px(r, s.scale);

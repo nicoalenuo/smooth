@@ -173,7 +173,9 @@ pub struct App {
     /// The surface whose scroll bar the pointer is on, and in which window.
     pub rail: Option<(isize, Slot)>,
     /// Whose keyboard it was before a panel took it.
-    before: isize,
+    pub before: isize,
+    /// The notification that is being answered, by its title.
+    pub replying: Option<String>,
     active: bool,
     tray_menu: Option<TrayMenu>,
     /// When a tray icon was last clicked, and whose it is.
@@ -287,6 +289,7 @@ impl App {
             part: None,
             rail: None,
             before: 0,
+            replying: None,
             passing: None,
             active: false,
             tray_menu: None,
@@ -413,6 +416,7 @@ impl App {
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
         self.hush();
+        self.check_reply();
         // Shown twice they would be a nuisance. Those we cannot read Windows has to show, and over something full screen it decides.
         os::banner::hide(self.st.cfg.alerts.in_pill && !self.st.notes_denied && !self.full() && !self.run.trial && !self.run.hands_off);
         let now = Instant::now();
@@ -696,6 +700,9 @@ impl App {
                     self.tray_foreground(false);
                     return;
                 }
+                if !on && self.st.field == Some(Field::Reply) {
+                    self.set_field(None);
+                }
                 // Clicking anywhere else closes what is open.
                 if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Welcome(_))) {
                     self.close(false);
@@ -964,9 +971,9 @@ impl App {
             Msg::AppVolume(_) if matches!(&self.grab, crate::input::Grab::Slide(Slide::Shown(_), ..)) => {}
             Msg::AppVolume(of) => self.volume_shown(Some(of)),
             Msg::Notes(e) => self.notes(e),
-            Msg::Buttons(id, v) => {
+            Msg::Offer(id, o) => {
                 if let Some(t) = st.toast.as_mut().filter(|t| t.note.id == id) {
-                    (t.up, t.buttons) = (true, v);
+                    (t.up, t.offer) = (true, o);
                     self.dirty |= topic::NOTES;
                 }
             }
@@ -1797,13 +1804,14 @@ impl App {
             return;
         }
         let secs = Duration::from_secs(self.st.look.seconds as u64);
-        if self.st.cfg.alerts.in_pill && !self.st.quiet && !self.full() {
+        // While an answer is being written the next one waits in the list.
+        if self.st.cfg.alerts.in_pill && !self.st.quiet && !self.full() && self.st.field != Some(Field::Reply) {
             // Windows shows it as well, and knows what can be done with it.
             if n.id != 0 {
-                let (id, title, post) = (n.id, n.title.clone(), self.link.post(|(id, v)| Msg::Buttons(id, v)));
-                util::thread("buttons", move || {
-                    if let Some(v) = os::banner::buttons(&title) {
-                        post((id, v));
+                let (id, title, post) = (n.id, n.title.clone(), self.link.post(|(id, o)| Msg::Offer(id, o)));
+                util::thread("offer", move || {
+                    if let Some(o) = os::banner::offer(&title) {
+                        post((id, o));
                     }
                 });
             }
@@ -1817,7 +1825,7 @@ impl App {
             let _ = self.to.notes.send(notify::Cmd::Look);
         } else if let Some(t) = self.st.toast.as_mut().filter(|t| t.up) {
             t.up = false;
-            t.buttons.clear();
+            t.offer = Default::default();
             // Those that waited for an answer have it, or nobody waits any more.
             self.dirty |= topic::NOTES;
             self.later(Tick::Pill, 0);

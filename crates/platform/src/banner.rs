@@ -55,39 +55,51 @@ pub fn up() -> bool {
     window().is_some_and(|h| !cloaked(h))
 }
 
-/// A notification in the window: its words, and the buttons that go with it.
+/// What can be done with a notification.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Offer {
+    /// A field to write in, by what it says while it is empty.
+    pub field: Option<String>,
+    /// The button next to the field.
+    pub send: Option<String>,
+    pub buttons: Vec<String>,
+}
+/// A notification in the window: its words and what goes with them.
+#[derive(Default)]
 struct View {
     words: Vec<String>,
-    buttons: Vec<(String, IUIAutomationElement)>,
+    field: Option<Part>,
+    send: Option<Part>,
+    buttons: Vec<Part>,
+    close: Option<IUIAutomationElement>,
 }
+type Part = (String, IUIAutomationElement);
+
 /// What is in the window, read the way a screen reader does. That works while it is out of sight, and whatever program
-/// sent it. A button beside a field needs what is typed there, so it is left out.
+/// sent it.
 fn views() -> Result<Vec<View>> {
     let mut out: Vec<View> = vec![];
     let Some(h) = window().filter(|h| !cloaked(*h)) else { return Ok(out) };
     unsafe {
         let ui: IUIAutomation = CoCreateInstance(&CUIAutomation, None, CLSCTX_ALL)?;
         let all = ui.ElementFromHandle(h)?.FindAll(TreeScope_Subtree, &ui.CreateTrueCondition()?)?;
-        let mut fields = vec![];
         for i in 0..all.Length()? {
             let e = all.GetElement(i)?;
             // They come in the order of the tree: what follows a notification belongs to it.
             if e.CurrentClassName()? == "FlexibleToastView" {
-                out.push(View { words: vec![], buttons: vec![] });
+                out.push(View::default());
                 continue;
             }
             let Some(v) = out.last_mut() else { continue };
             let (kind, name) = (e.CurrentControlType()?, e.CurrentName()?.to_string().trim().to_string());
-            if kind == UIA_EditControlTypeId {
-                fields.push(e.CurrentBoundingRectangle()?);
-            } else if kind == UIA_TextControlTypeId {
-                v.words.push(name);
-            } else if e.CurrentAutomationId()? == "VerbButton" && !name.is_empty() {
-                v.buttons.push((name, e));
+            match e.CurrentAutomationId()?.to_string().as_str() {
+                _ if kind == UIA_TextControlTypeId => v.words.push(name),
+                _ if kind == UIA_EditControlTypeId && v.field.is_none() => v.field = Some((name, e)),
+                "BuddyButton" if v.send.is_none() => v.send = Some((name, e)),
+                "VerbButton" if !name.is_empty() => v.buttons.push((name, e)),
+                "DismissButton" => v.close = Some(e),
+                _ => {}
             }
-        }
-        for v in &mut out {
-            v.buttons.retain(|(_, e)| e.CurrentBoundingRectangle().is_ok_and(|b| !fields.iter().any(|f| f.top < b.bottom && b.top < f.bottom)));
         }
     }
     Ok(out)
@@ -95,12 +107,36 @@ fn views() -> Result<Vec<View>> {
 fn find(title: &str) -> Option<View> {
     views().ok()?.into_iter().find(|v| v.words.iter().any(|w| w == title.trim()))
 }
-/// The buttons of the notification with this title. `None`: Windows does not show it, or no longer.
-pub fn buttons(title: &str) -> Option<Vec<String>> {
-    find(title).map(|v| v.buttons.into_iter().map(|b| b.0).collect())
+/// Unlike the newer ways to write and to press, this one leaves the keyboard with whoever has it.
+fn old(e: &IUIAutomationElement) -> Result<IUIAutomationLegacyIAccessiblePattern> {
+    unsafe { e.GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId) }
 }
-/// Press one of them. Windows tells the program that sent it, as if it had been pressed there.
-pub fn press(title: &str, button: &str) -> bool {
-    let Some(b) = find(title).and_then(|v| v.buttons.into_iter().find(|b| b.0 == button)) else { return false };
-    unsafe { b.1.GetCurrentPatternAs::<IUIAutomationInvokePattern>(UIA_InvokePatternId).and_then(|p| p.Invoke()) }.is_ok()
+/// What can be done with the notification with this title. `None`: Windows does not show it, or no longer.
+pub fn offer(title: &str) -> Option<Offer> {
+    let v = find(title)?;
+    Some(Offer { field: v.field.map(|p| p.0), send: v.send.map(|p| p.0), buttons: v.buttons.into_iter().map(|p| p.0).collect() })
+}
+/// Press one of its buttons, after writing `text` in its field. Windows tells the program that sent it, as if it had
+/// been done there.
+pub fn press(title: &str, button: &str, text: Option<&str>) -> bool {
+    let Some(v) = find(title) else { return false };
+    if let (Some((_, e)), Some(t)) = (&v.field, text) {
+        if unsafe { old(e).and_then(|p| p.SetValue(&HSTRING::from(t))) }.is_err() {
+            return false;
+        }
+    }
+    let Some((_, b)) = v.send.into_iter().chain(v.buttons).find(|b| b.0 == button) else { return false };
+    unsafe { old(&b).and_then(|p| p.DoDefaultAction()) }.is_ok()
+}
+/// Somebody is writing an answer. Windows keeps a notification for as long as there is something in its field.
+pub fn hold(title: &str) {
+    if let Some((_, e)) = find(title).and_then(|v| v.field) {
+        let _ = unsafe { old(&e).and_then(|p| p.SetValue(w!(" "))) };
+    }
+}
+/// Nobody is any more: it goes to the list, where it would have been long ago.
+pub fn release(title: &str) {
+    if let Some(e) = find(title).and_then(|v| v.close) {
+        let _ = unsafe { old(&e).and_then(|p| p.DoDefaultAction()) };
+    }
 }

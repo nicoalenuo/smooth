@@ -19,6 +19,8 @@ pub const SLOT: f32 = 42.0;
 const FAR: f32 = 28.0;
 /// How far the buttons of a notification are from its edge.
 const AROUND: f32 = 14.0;
+/// How wide it is at least when it can be answered.
+const REPLY: f32 = 360.0;
 /// How tall a notification is, without its buttons.
 const TOAST: f32 = 62.0;
 /// How tall the number of notifications is.
@@ -72,8 +74,10 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
 }
 pub fn pill_height(st: &State) -> f32 {
     match st.pill() {
-        Pill::Toast if st.toast.as_ref().is_some_and(|t| !t.buttons.is_empty()) => TOAST + space::BUTTON + space::ROW,
-        Pill::Toast => TOAST,
+        Pill::Toast => {
+            let rows = st.toast.as_ref().map_or(0, |t| t.offer.field.is_some() as u8 + !t.offer.buttons.is_empty() as u8);
+            TOAST + rows as f32 * (space::BUTTON + space::SIDE) + if rows > 0 { space::ROW - space::SIDE } else { 0.0 }
+        }
         _ => H,
     }
 }
@@ -742,7 +746,8 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(20.0);
         }
         Pill::Toast => {
-            let Some(Toast { note: n, buttons, .. }) = &st.toast else { return };
+            let Some(Toast { note: n, offer, .. }) = &st.toast else { return };
+            let buttons = &offer.buttons;
             f.h = TOAST;
             f.gap(16.0);
             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
@@ -758,6 +763,7 @@ fn pill(f: &mut Flow, st: &State) {
             let widest = buttons.iter().map(|b| f.sh.measure(b, font::BODY, 400, None).0).fold(0.0, f32::max).min(150.0).ceil() + 20.0;
             let count = buttons.len() as f32;
             let all = if count > 0.0 { count * widest + (count - 1.0) * space::SIDE + 2.0 * AROUND } else { 0.0 };
+            let all = if offer.field.is_some() { all.max(REPLY) } else { all };
             // The picture and the cross with what is around them are 111 wide.
             let w = w.max(all - 111.0);
             f.add(w, |ui, r| {
@@ -770,9 +776,20 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(12.0);
             let one = (f.x - 2.0 * AROUND - (count - 1.0) * space::SIDE) / count;
+            let send = offer.send.as_ref().filter(|s| !s.is_empty()).map(|s| (s, f.sh.measure(s, font::BODY, 600, None).0.clamp(40.0, 110.0).ceil() + 28.0));
             if let Some(ui) = &mut f.ui {
+                let mut top = TOAST;
+                if let Some(hint) = &offer.field {
+                    let mut r = rect(AROUND, top, f.x - 2.0 * AROUND, space::BUTTON);
+                    if let Some((s, w)) = send {
+                        ui.button(r.cut_right(w), None, s, Kind::Primary, Act::Submit(Field::Reply));
+                        r.cut_right(space::SIDE);
+                    }
+                    ui.field(r, Field::Reply, hint, None, font::BODY);
+                    top += space::BUTTON + space::SIDE;
+                }
                 for (i, b) in buttons.iter().enumerate() {
-                    let r = rect(AROUND + i as f32 * (one + space::SIDE), TOAST, one, space::BUTTON);
+                    let r = rect(AROUND + i as f32 * (one + space::SIDE), top, one, space::BUTTON);
                     ui.button(r, None, b, Kind::Normal, Act::NoteButton(b.clone()));
                 }
             }

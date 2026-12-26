@@ -189,6 +189,7 @@ impl App {
             }
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
+                self.end_reply();
                 self.dismiss(vec![id]);
                 match note {
                     Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
@@ -196,21 +197,7 @@ impl App {
                     _ => {}
                 }
             }
-            Act::NoteButton(name) => {
-                let Some(t) = self.st.toast.take() else { return };
-                self.dirty |= topic::NOTES;
-                // The program may want to come forward.
-                self.expect();
-                let failed = self.link.post(crate::jobs::Msg::Unpressed);
-                // Windows does not listen to its buttons while the notification is still coming in.
-                let early = Duration::from_millis(500).saturating_sub(t.since.elapsed());
-                util::thread("press", move || {
-                    std::thread::sleep(early);
-                    if !smooth_platform::banner::press(&t.note.title, &name) {
-                        failed(t.note.id);
-                    }
-                });
-            }
+            Act::NoteButton(name) => self.press_note(name),
             Act::NoteDismiss(id) => self.dismiss(vec![id]),
             Act::NotesDismiss(from) => self.dismiss(self.st.notes.iter().filter(|n| sent_by(n) == from).map(|n| n.id).collect()),
             Act::NotesFold(from) => {
@@ -482,6 +469,68 @@ impl App {
             self.close(true);
         }
     }
+    /// Press a button of the notification in the pill, with what was written there.
+    fn press_note(&mut self, name: String) {
+        let Some(t) = self.st.toast.take() else { return };
+        let text = t.offer.field.is_some().then(|| self.st.draft(Field::Reply).to_string());
+        self.end_reply();
+        self.dirty |= topic::NOTES;
+        // The program may want to come forward.
+        self.expect();
+        let failed = self.link.post(crate::jobs::Msg::Unpressed);
+        util::thread("press", move || {
+            std::thread::sleep(t.coming_in());
+            if !smooth_platform::banner::press(&t.note.title, &name, text.as_deref()) {
+                failed(t.note.id);
+            }
+        });
+    }
+    /// The field of the notification in the pill gets the keyboard. `false`: there is none.
+    pub fn begin_reply(&mut self) -> bool {
+        let Some((title, wait)) = self.st.toast.as_ref().filter(|t| t.offer.field.is_some()).map(|t| (t.note.title.clone(), t.coming_in())) else { return false };
+        let Some(h) = self.hover.map(|h| h.0).or(self.screens.first().map(|s| s.input)) else { return false };
+        let front = wins::foreground();
+        let before = if self.screens.iter().any(|s| s.input == front) { self.before } else { front };
+        self.close(false);
+        self.before = before;
+        if !self.run.hands_off {
+            crate::win::focus(h);
+        }
+        self.st.drafts.insert(Field::Reply, TextBox::default());
+        self.replying = Some(title.clone());
+        self.dirty |= topic::NOTES;
+        util::thread("reply", move || {
+            std::thread::sleep(wait);
+            smooth_platform::banner::hold(&title);
+        });
+        true
+    }
+    /// The answer is on its way, or there will be none: the keyboard goes back to whoever had it.
+    fn end_reply(&mut self) -> Option<String> {
+        let title = self.replying.take()?;
+        if self.st.field == Some(Field::Reply) {
+            self.set_field(None);
+        }
+        self.st.drafts.remove(&Field::Reply);
+        self.dirty |= topic::NOTES;
+        if self.shown.panel.is_none() && self.shown.menu.is_none() {
+            let (mine, before) = (wins::foreground(), std::mem::take(&mut self.before));
+            if before != 0 && self.screens.iter().any(|s| s.input == mine) && wins::exists(before) {
+                wins::activate(before);
+            }
+        }
+        Some(title)
+    }
+    /// See whether the answer was given up: something else was clicked, or the notification is gone.
+    pub fn check_reply(&mut self) {
+        let there = self.st.toast.as_ref().is_some_and(|t| t.offer.field.is_some() && Some(&t.note.title) == self.replying.as_ref());
+        if self.replying.is_none() || there && self.st.field == Some(Field::Reply) {
+            return;
+        }
+        if let Some(title) = self.end_reply() {
+            util::thread("reply", move || smooth_platform::banner::release(&title));
+        }
+    }
     fn dismiss(&mut self, mut ids: Vec<u32>) {
         if self.st.toast.as_ref().is_some_and(|t| ids.contains(&t.note.id)) {
             self.st.toast = None;
@@ -577,6 +626,14 @@ impl App {
                     });
                 } else if !from.is_empty() {
                     self.say(tr("There is no such file"), &from);
+                }
+            }
+            Field::Reply => {
+                let Some(o) = self.st.toast.as_ref().map(|t| &t.offer).filter(|_| !text.is_empty()) else { return };
+                // With one button it is clear what it is for.
+                let only = Some(&o.buttons).filter(|b| b.len() == 1).map(|b| b[0].clone());
+                if let Some(b) = o.send.clone().or(only) {
+                    self.press_note(b);
                 }
             }
             Field::Name | Field::Font => self.set_field(None),
