@@ -9,9 +9,7 @@ use smooth_core::config::{Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
-use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
-use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, StashKind};
 use smooth_core::tasks::Task;
@@ -110,32 +108,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.results = crate::search::results(st, "no");
             What::Start
         }
-        "code" => What::Code,
-        "update" | "updating" | "updated" | "stuck" => {
-            st.update = new_version(name != "updated");
-            match name {
-                "updating" => st.update.stage = Stage::Fetching(0.46),
-                "stuck" => st.update.stage = Stage::Failed(tr("What arrived is not what was published").into()),
-                _ => {}
-            }
-            What::Update
-        }
         "shot" | "pill-shot" => {
             snap(st);
             if name == "shot" {
                 What::Shot
             } else {
-                (st.track, st.code) = (None, None);
+                st.track = None;
                 What::Island(Island::Pill)
             }
-        }
-        "about" => {
-            st.update = new_version(true);
-            What::Settings(Page::About)
-        }
-        "newer" => {
-            st.update = new_version(true);
-            What::Home
         }
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {
@@ -174,9 +154,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             match name {
                 "tray-bar" => {
-                    st.cfg.bar.order.retain(|i| !matches!(i, Island::Wallpaper | Island::Ai));
+                    st.cfg.bar.order.retain(|i| *i != Island::Ai);
                     st.tasks.retain(|t| matches!(t.id.as_str(), "Microsoft.Windows.Explorer" | "MSEdge" | "Notes"));
-                    st.code = None;
                     return Some(vec![]);
                 }
                 "tray-quick" => What::Quick(Quick::Main),
@@ -213,14 +192,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
-                    "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
-                    "code" => {}
+                    "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon }),
                     "volume" | "music-volume" => st.volume_until = Some(soon),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
-                }
-                if mode != "code" {
-                    st.code = None;
                 }
                 if mode == "next" {
                     st.events[0].start = st.now + 720;
@@ -347,22 +322,6 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
     Ok(())
 }
 
-fn new_version(newer: bool) -> Update {
-    let own = Version::own();
-    let item = |t: &str| Note::Item(t.into());
-    let notes = vec![
-        Note::Head("New".into()),
-        item("Smooth updates itself: the pill tells when there is a new version, one click brings it."),
-        item("Windows can be moved to another screen by dragging their preview."),
-        Note::Head("Better".into()),
-        item("The windows of an app have bigger pictures."),
-        item("Notifications show the picture of whoever wrote."),
-    ];
-    let version = if newer { Version(own.0, own.1 + 1, 0) } else { own };
-    let release = Release { version, notes, url: String::new(), api: String::new(), size: 1, sum: String::new(), page: String::new() };
-    Update { release: Some(release), stage: Stage::Rest, looked: Some(Date::new(2026, 5, 14).at(16 * 60)) }
-}
-
 fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
     for i in (1..=14).rev() {
         let g = i as f32 * 1.6;
@@ -458,7 +417,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::System, Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::Ai];
+    cfg.bar.order = vec![Island::System, Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::Ai];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None });
@@ -471,13 +430,11 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     };
     if let (None, Some(a)) = (&picture, accent) {
         st.accent = a;
-        st.cfg.bar.order.retain(|i| *i != Island::Wallpaper);
     }
     if let Some(mut p) = picture {
         match accent {
             Some(a) => {
                 st.accent = a;
-                st.cfg.bar.order.retain(|i| *i != Island::Wallpaper);
             }
             None => {
                 st.accent = smooth_core::color::accent(&p.rgba()).unwrap_or(st.accent);
@@ -601,7 +558,6 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),
         note(2, "Calendar", "Microsoft.WindowsNotepad_8wekyb3d8bbwe!App", "Design review", "Starts in 15 minutes in the small room", 3000),
     ];
-    st.code = Some(Code { digits: "482913".into(), from: "Messages".into(), copied: false, until: Instant::now() + Duration::from_secs(60) });
     for (t, k) in [
         (500, StashKind::Text("https://www.rust-lang.org/learn".into())),
         (90, StashKind::Files(vec![r"C:\Windows\notepad.exe".into(), "b".into()])),
@@ -629,13 +585,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         plan("codex", "Codex", "Codex", vec![win("", 81.0, 9000, 18000), win("", 61.0, 2 * 86400, 7 * 86400)], 4000),
     ];
     st.found = crate::jobs::Found { t3: Some(2), own: vec![] };
-    for d in 0..7 {
-        for (i, a) in ids.iter().enumerate().take(5) {
-            st.screen.add(day.add(-d), a, 900 * (5 - i as i64) + d * 700);
-        }
-    }
     st.recent = vec![("notepad.exe".into(), r"C:\Windows\notepad.exe".into()), ("win.ini".into(), r"C:\Windows\win.ini".into())];
-    st.wallpapers = os::wallpaper::choices(12);
     st.towns = vec![];
     st
 }

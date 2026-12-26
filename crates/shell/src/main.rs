@@ -18,7 +18,6 @@ mod surface;
 mod take;
 mod ui;
 mod uia;
-mod update;
 mod views;
 mod win;
 
@@ -66,7 +65,6 @@ fn main() {
         "--guard" => guard::detach(arg(1).parse().unwrap_or(0)),
         "--watch" => guard::watch(arg(1).parse().unwrap_or(0)),
         taskbar::PLACE => taskbar::place(&args[1..]),
-        "--handover" => update::hand_over(arg(1).parse().unwrap_or(0), arg(2), &args[3.min(args.len())..]),
         "--restore" => taskbar::restore(),
         "--quit" => {
             // Come back only when it is gone, so that whatever follows can start a new one.

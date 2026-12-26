@@ -81,7 +81,7 @@ impl Size {
 #[serde(rename_all = "kebab-case")]
 pub enum Island {
     Status,
-    /// Notifications, the volume, codes: whatever has something to say for a moment.
+    /// Notifications, the volume: whatever has something to say for a moment.
     Pill,
     /// Only there while something plays or could go on playing.
     Music,
@@ -93,28 +93,13 @@ pub enum Island {
     System,
     Network,
     Ai,
-    ScreenTime,
-    Wallpaper,
     /// Wireless devices and how full their batteries are.
     Batteries,
     Tray,
 }
 
 impl Island {
-    pub const ALL: &'static [Island] = &[
-        Island::Status,
-        Island::Music,
-        Island::Pill,
-        Island::Timer,
-        Island::Apps,
-        Island::System,
-        Island::Network,
-        Island::Ai,
-        Island::ScreenTime,
-        Island::Wallpaper,
-        Island::Batteries,
-        Island::Tray,
-    ];
+    pub const ALL: &'static [Island] = &[Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries, Island::Tray];
     /// These are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Music | Island::Timer | Island::Apps | Island::Status)
@@ -149,8 +134,6 @@ pub struct General {
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
-    /// Ask GitHub for new versions.
-    pub updates: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -262,7 +245,6 @@ pub struct SearchCfg {
 pub struct Alerts {
     pub do_not_disturb: bool,
     pub in_pill: bool,
-    pub codes: bool,
     pub seconds: u32,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
@@ -300,18 +282,7 @@ pub struct Ai {
 
 impl Default for General {
     fn default() -> Self {
-        Self {
-            language: Lang::Auto,
-            name: String::new(),
-            size: Size::Normal,
-            replace_taskbar: true,
-            win_key: true,
-            media_keys: true,
-            clock: Clock::Auto,
-            week_starts_monday: true,
-            welcomed: false,
-            updates: true,
-        }
+        Self { language: Lang::Auto, name: String::new(), size: Size::Normal, replace_taskbar: true, win_key: true, media_keys: true, clock: Clock::Auto, week_starts_monday: true, welcomed: false }
     }
 }
 impl Default for Look {
@@ -376,7 +347,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, seconds: 6, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {

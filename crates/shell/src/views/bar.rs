@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
-use smooth_core::date::{countdown, minutes, span, Date};
+use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
 use smooth_core::{rect, Rect};
@@ -21,7 +21,6 @@ const SHOT_GAP: f32 = 5.0;
 pub const SHOT_ROUND: f32 = 10.0;
 /// How far the cover of another player looks out from behind.
 const PEEK: f32 = 16.0;
-pub const CODE_SIZE: (f32, f32) = (392.0, 192.0);
 
 /// Lays things out from left to right. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
@@ -99,7 +98,6 @@ fn detail(st: &State, i: Island) -> String {
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
             what + &all.join(", ")
         }
-        Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
         Island::Batteries => charged(st).map(|(d, b)| format!("{} {b}%", d.name)).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
@@ -113,16 +111,9 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Pill => Some(match st.pill() {
             Pill::Toast => {
                 let t = st.toast.as_ref()?;
-                (
-                    format!("{}: {}. {}", t.note.app, t.note.title, t.note.body),
-                    match &t.to {
-                        To::Sender => Act::NoteOpen(t.note.id),
-                        To::Update => Act::Open(What::Update),
-                    },
-                )
+                (format!("{}: {}. {}", t.note.app, t.note.title, t.note.body), Act::NoteOpen(t.note.id))
             }
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
-            Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
             Pill::Idle => (tr("Home").to_string(), Act::Toggle(What::Home)),
             Pill::Volume => sound(),
             Pill::Next(_) => (tr("Home").to_string(), Act::Toggle(What::Home)),
@@ -133,8 +124,6 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::System => w("System"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
-        Island::ScreenTime => w("Screen time"),
-        Island::Wallpaper => w("Wallpaper"),
         Island::Batteries => Some((tr("Device batteries").to_string(), Act::Toggle(What::Quick(Quick::Bluetooth)))),
         Island::Status | Island::Apps | Island::Tray => None,
     }
@@ -442,26 +431,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.text(tr("AI limits"), font::SMALL, 400, c.dim);
             }
         }
-        Island::ScreenTime => {
-            for (id, _) in st.screen.top(day, 3) {
-                f.add(20.0, |ui, r| ui.picture(&IconRef::App(id), r.center(20.0, 20.0)));
-                f.gap(3.0);
-            }
-            f.gap(5.0);
-            f.text(&span(st.screen.total(day)), font::BODY, 600, c.text);
-        }
-        Island::Wallpaper => {
-            f.x = 5.0;
-            f.add(74.0, |ui, r| {
-                let r = r.inset(0.0, 5.0);
-                match &st.wallpaper {
-                    Some(b) => ui.p.image(b, r, r.h / 2.0, 1.0),
-                    None => ui.p.fill(r, r.h / 2.0, c.track),
-                }
-            });
-            f.gap(5.0);
-            return;
-        }
         _ => {}
     }
     f.gap(14.0);
@@ -720,16 +689,6 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(20.0);
         }
-        Pill::Code => {
-            let Some(k) = &st.code else { return };
-            f.gap(18.0);
-            f.icon(g::KEY, 14.0, c.dim);
-            f.gap(9.0);
-            f.text(&spaced(&k.digits), font::TITLE, 600, c.text);
-            f.gap(10.0);
-            f.icon(if k.copied { g::CHECK } else { g::COPY }, 14.0, if k.copied { c.good } else { c.dim });
-            f.gap(18.0);
-        }
         Pill::Volume => volume(f, st, None),
         Pill::Next(i) => {
             let e = &st.events[i];
@@ -743,52 +702,5 @@ fn pill(f: &mut Flow, st: &State) {
             f.text(&if min > 0 { format!("{} {min} min", tr("in")) } else { tr("now").to_string() }, font::SMALL, 400, c.dim);
             f.gap(18.0);
         }
-    }
-}
-
-/// `482913` → `482 913`.
-pub fn spaced(d: &str) -> String {
-    let n = d.chars().count();
-    if n < 5 || d.contains(['-', ' ']) {
-        return d.into();
-    }
-    d.chars().take(n / 2).chain([' ']).chain(d.chars().skip(n / 2)).collect()
-}
-
-/// A one-time code from a notification.
-pub fn code(ui: &mut Ui) {
-    let Some(k) = &ui.st.code else { return };
-    let c = ui.c;
-    let mut a = ui.p.area().inset(space::PAD, space::PAD);
-    let mut head = a.cut_top(22.0);
-    ui.icon_button(head.cut_right(24.0), g::CLOSE, tr("Close"), Act::Close);
-    ui.p.icon(g::KEY, head.cut_left(18.0), 14.0, c.dim);
-    head.cut_left(8.0);
-    ui.text(&format!("{} {}", tr("Code from"), k.from), head, font::BODY, 400, c.dim);
-    a.cut_top(16.0);
-    let row = a.cut_top(60.0);
-    let n = k.digits.chars().count();
-    let half = if n >= 5 { n / 2 } else { n };
-    let (w, gap, mid) = (((row.w - 16.0) / n as f32 - 6.0).min(48.0), 6.0, 14.0);
-    let total = n as f32 * w + (n as f32 - 1.0) * gap + if half < n { mid - gap } else { 0.0 };
-    let mut x = row.cx() - total / 2.0;
-    for (i, ch) in k.digits.chars().enumerate() {
-        let r = rect(x, row.y, w, row.h);
-        ui.p.fill(r, 13.0, if k.copied { c.good.alpha(0.22) } else { c.card });
-        ui.center(&ch.to_string(), r, font::BIG, 600, if k.copied { c.good } else { c.text });
-        x += w + if i + 1 == half { mid } else { gap };
-    }
-    let b = a.cut_bottom(space::BUTTON);
-    let (gl, l) = if k.copied { (g::CHECK, tr("Copied")) } else { (g::COPY, tr("Copy")) };
-    ui.button(b, Some(gl), l, if k.copied { Kind::Normal } else { Kind::Primary }, Act::CopyCode);
-}
-
-#[cfg(test)]
-mod tests {
-    #[test]
-    fn codes_are_split_in_half() {
-        assert_eq!(super::spaced("482913"), "482 913");
-        assert_eq!(super::spaced("1234"), "1234");
-        assert_eq!(super::spaced("AB-12-CD"), "AB-12-CD");
     }
 }

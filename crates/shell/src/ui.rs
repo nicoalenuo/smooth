@@ -76,7 +76,6 @@ pub mod g {
     pub const BELL: char = '\u{EA8F}';
     pub const CALENDAR: char = '\u{E787}';
     pub const ADD: char = '\u{E710}';
-    pub const DOWNLOAD: char = '\u{E896}';
     pub const DELETE: char = '\u{E74D}';
     pub const PIN: char = '\u{E718}';
     pub const UNPIN: char = '\u{E77A}';
@@ -131,7 +130,6 @@ pub mod g {
     pub const AIRPLANE: char = '\u{E709}';
     pub const HOTSPOT: char = '\u{E88A}';
     pub const PROJECT: char = '\u{EBC6}';
-    pub const PICKER: char = '\u{EF3C}';
     pub const EDIT: char = '\u{E70F}';
     pub const KEY: char = '\u{E8D7}';
     pub const STOP: char = '\u{E71A}';

@@ -6,9 +6,7 @@ use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
-use smooth_core::release::{Release, Version};
 use smooth_core::stash::Stash;
-use smooth_core::store::ScreenTime;
 use smooth_core::tasks::Task;
 use smooth_core::usage::Plan;
 use smooth_platform as os;
@@ -32,11 +30,8 @@ pub enum What {
     /// Everything that is playing, and nothing else.
     Music,
     Start,
-    Code,
     /// The screenshot that was just taken.
     Shot,
-    /// A new version, and what is new in it.
-    Update,
     Quick(Quick),
     Widget(Island),
     Weather,
@@ -191,7 +186,6 @@ pub enum Act {
     /// Show all of that, or only the newest again.
     NotesFold(String),
     NotesClear,
-    CopyCode,
     Day(Date),
     Month,
     Field(Field),
@@ -217,8 +211,6 @@ pub enum Act {
     Plan(u128),
     Tray(usize),
     TrayMenu(usize),
-    Wallpaper(String),
-    ScreenDay(i64),
     Url(String),
     Setting(smooth_core::catalog::Go),
     /// Connect or disconnect a Bluetooth device.
@@ -229,10 +221,6 @@ pub enum Act {
     Set(Change),
     Autostart(bool),
     ClaudeSetup,
-    /// Ask for a new version now.
-    LookForUpdate,
-    Update,
-    ColorPicker,
     Quit,
     RestartExplorer,
 }
@@ -283,51 +271,6 @@ impl Timer {
 pub struct Toast {
     pub note: os::notify::Note,
     pub until: Instant,
-    /// Where a click leads.
-    pub to: To,
-}
-#[derive(Clone, Debug, PartialEq)]
-pub enum To {
-    /// Whoever sent it.
-    Sender,
-    Update,
-}
-
-/// What is known about new versions.
-#[derive(Clone, Debug, Default)]
-pub struct Update {
-    /// The newest one, which may be the one that is running.
-    pub release: Option<Release>,
-    pub stage: Stage,
-    /// When GitHub answered last, in local time.
-    pub looked: Option<i64>,
-}
-#[derive(Clone, Debug, Default, PartialEq)]
-pub enum Stage {
-    #[default]
-    Rest,
-    Looking,
-    Fetching(f32),
-    /// In place; this copy is about to end.
-    Ready,
-    Failed(String),
-}
-impl Update {
-    /// A version newer than this one.
-    pub fn newer(&self) -> Option<&Release> {
-        self.release.as_ref().filter(|r| r.version > Version::own())
-    }
-    pub fn busy(&self) -> bool {
-        matches!(self.stage, Stage::Fetching(_) | Stage::Ready)
-    }
-}
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Code {
-    pub digits: String,
-    pub from: String,
-    pub copied: bool,
-    pub until: Instant,
 }
 
 /// A screenshot the pill has on offer.
@@ -345,7 +288,6 @@ pub enum Pill {
     Volume,
     Toast,
     Shot,
-    Code,
     Next(usize),
     Idle,
 }
@@ -405,7 +347,6 @@ pub struct State {
     /// Programs whose notifications are all in the list, not only the newest.
     pub unfolded: HashSet<String>,
     pub toast: Option<Toast>,
-    pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
     /// Is the bar on a screen, and not only the pill?
@@ -416,12 +357,10 @@ pub struct State {
     pub towns: Vec<Town>,
     pub events: Vec<Event>,
     pub stash: Stash,
-    pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
-    pub update: Update,
+    /// The desktop behind a view that is drawn into a file.
     pub wallpaper: Option<Rc<Bitmap>>,
-    pub wallpapers: Vec<String>,
     pub recent: Vec<(String, String)>,
     pub timer: Option<Timer>,
 
@@ -437,7 +376,6 @@ pub struct State {
     pub moving: Option<Tile>,
     /// Which of them is chosen.
     pub selected: usize,
-    pub screen_day: i64,
     pub wifi_ask: Option<String>,
     pub monitor: isize,
     /// The main one of the screens with a bar.
@@ -502,7 +440,6 @@ impl State {
             notes_denied: false,
             unfolded: Default::default(),
             toast: None,
-            code: None,
             shot: None,
             volume_until: None,
             bar_out: true,
@@ -511,12 +448,9 @@ impl State {
             towns: vec![],
             events: vec![],
             stash: Default::default(),
-            screen: Default::default(),
             accounts: vec![],
             found: Default::default(),
-            update: Update::default(),
             wallpaper: None,
-            wallpapers: vec![],
             recent: vec![],
             timer: None,
             tab: Tab::Stash,
@@ -528,7 +462,6 @@ impl State {
             scope: Scope::All,
             moving: None,
             selected: 0,
-            screen_day: 0,
             wifi_ask: None,
             monitor: 0,
             main: 0,
@@ -639,8 +572,6 @@ impl State {
             Pill::Shot
         } else if toast.is_some() {
             Pill::Toast
-        } else if self.code.as_ref().is_some_and(|c| c.until > now) {
-            Pill::Code
         } else if let Some(i) = self.next_event() {
             Pill::Next(i)
         } else {

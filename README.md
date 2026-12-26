@@ -13,7 +13,7 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 ## What it does
 
 **The bar** has one island per thing: apps, date and weather, the system (processor, memory and disks), network, AI plan limits,
-screen time, wallpaper, batteries of Bluetooth devices. Drag islands and apps to reorder them, or drag the islands in the list under *Settings → Bar*. Icons grow under the pointer, windows show live
+batteries of Bluetooth devices. Drag islands and apps to reorder them, or drag the islands in the list under *Settings → Bar*. Icons grow under the pointer, windows show live
 previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
 screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
 while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
@@ -29,7 +29,7 @@ three speeds.
 **The music** has its own place, with a live sound wave and a button to pause it; only the volume takes its place for a moment. A click opens
 every app that has something to play, each with its own buttons.
 
-**The pill** next to it shows what matters now: the next event, a notification, a volume change, a login code to copy. With nothing to tell it leaves the
+**The pill** next to it shows what matters now: the next event, a notification, a volume change. With nothing to tell it leaves the
 bar, unless the stash is on: then it stays, to drop things on. The clock has a dot next to it while there are notifications, and opens the home panel:
 
 - timer and focus mode;
@@ -50,8 +50,8 @@ quiet until little is left. A click shows how much of every limit is left, when 
 this pace. The numbers come from what other programs keep on your computer: [T3 Code](https://github.com/pingdotgg/t3code)
 (every account you use in it), Claude Code, Codex, or [any file or address of your own](#limits-from-anywhere).
 
-**Quick settings** hold Wi-Fi, Bluetooth, sound output, a volume for every app, brightness (external monitors too), power
-mode, colour picker, night light, and the icons other programs keep in the notification area.
+**Quick settings** hold Wi-Fi, Bluetooth, airplane mode, a mobile hotspot, projecting and casting, sound output, a volume for every app,
+brightness (external monitors too), power mode, and the icons other programs keep in the notification area.
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
@@ -110,10 +110,6 @@ Visual Studio C++ build tools, and run `cargo build --release`; the program is t
 
 Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.
 
-**Updates** come from inside. When there is a new version, the pill says so; a click shows what is new, and *Update now* brings
-it. Smooth is back within a second or two, with a running timer still running. If the new version does not start, the old one takes its place
-again. Nothing is installed without that click, and *Settings → About* has a switch to stop looking.
-
 ## What it costs
 
 Release build, Ryzen 7 9800X3D, Radeon RX 7900 XTX, Windows 11 build 26300, December 2026:
@@ -132,18 +128,15 @@ time at rest comes from reading the load for the islands every two seconds, and 
 
 ## Privacy
 
-There is no telemetry and no account. One thing is on from the start, and can be switched off under *Settings → About*: a few times a
-day Smooth asks GitHub whether there is a new version. GitHub sees what it sees of every visitor, an address and the name of the program. Everything
-else talks to the network only once you switch it on:
+There is no telemetry and no account. Smooth talks to the network only once you switch it on:
 
 | | |
 |---|---|
-| New versions | nothing about you or your computer, to [GitHub](https://github.com/fursonek/smooth/releases) |
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
 | Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
 
-Login codes are found by looking at notifications on your computer, and are not kept. Screenshots wait in a folder on your computer and nothing
+Screenshots wait in a folder on your computer and nothing
 else, unless you switch that off under *Notifications*. What you copy is not kept. AI plan limits come from files T3 Code and Codex keep on your computer and from the
 status line of Claude Code, which you can connect in the settings; Smooth never signs in anywhere for them. The pictures of
 people in notifications come from the list of notifications Windows keeps.
@@ -166,7 +159,7 @@ may be left out. For several accounts, give a list of these, or `{"accounts": [.
 ## Known limits
 
 - Virtual desktops, Alt+Tab and Win+Tab stay with Windows.
-- Night light and casting have no public interface, so those tiles open the page Windows has for them.
+- Casting has no public interface, so that tile opens the page Windows has for it.
 - While a program that runs as administrator is in front, Windows keeps its keys from normal programs, so the Windows key
   behaves as usual there.
 - Some parts have only been tested with made-up data, because the computer they were written on does not have the hardware:

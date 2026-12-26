@@ -4,7 +4,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
 use smooth_core::date::{span, DAY};
-use smooth_core::i18n::{capital, plural, tr, weekday, weekday_short};
+use smooth_core::i18n::{capital, plural, tr, weekday};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::Player;
@@ -33,11 +33,6 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st)).min(max)),
             Island::Network => (space::WIDE, PAD * 2.0 + NAME + 138.0 + GAP + 66.0),
             Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - GAP }).min(max).min(620.0)),
-            Island::ScreenTime => {
-                let apps = st.screen.top(st.today().add(st.screen_day), TOP).len().max(1);
-                (space::WIDE, PAD * 2.0 + NAME + WEEK + GAP + space::group(apps as f32 * space::LINE))
-            }
-            Island::Wallpaper => (space::WIDE, 460.0f32.min(max)),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 2.0 * TILES, (n.div_ceil(5) as f32 * 86.0 + 2.0 * TILES).min(max))
@@ -54,8 +49,6 @@ const TILES: f32 = PAD - 2.0;
 /// The weather right now, and one of the days to come.
 const NOW: f32 = 64.0;
 const DAY_ROW: f32 = 32.0;
-/// The time in front of the screen, and the week.
-const WEEK: f32 = space::CARD + 53.0 + GAP + 118.0 + 8.0;
 
 /// The name of a panel, and something short on the other side.
 fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
@@ -109,14 +102,6 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
         }
         Island::Ai => limits(ui, a),
-        Island::ScreenTime => screen(ui, a),
-        Island::Wallpaper => {
-            title(ui, &mut a, tr("Wallpaper"), "");
-            let foot = a.cut_bottom(space::BUTTON);
-            a.cut_bottom(GAP);
-            ui.button(foot, None, tr("Personalisation"), Kind::Normal, Act::Url("ms-settings:personalization-background".into()));
-            ui.out.body = Some((a, st.wallpapers.len().div_ceil(3) as f32 * 90.0));
-        }
         Island::Apps => {
             let tasks = st.tasks_on(ui.ctx.monitor);
             let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
@@ -366,66 +351,6 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     }
 }
 
-fn screen(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let today = st.today();
-    let day = today.add(st.screen_day);
-    let h = ui.head(&mut a, tr("Screen time"), None);
-    if st.screen_day < 0 {
-        ui.icon_button(rect(h.right() - 24.0, h.y, h.h, h.h), g::RIGHT, tr("Next day"), Act::ScreenDay(st.screen_day + 1));
-    }
-    ui.icon_button(rect(h.right() - 56.0, h.y, h.h, h.h), g::LEFT, tr("Previous day"), Act::ScreenDay(st.screen_day - 1));
-    let name = match st.screen_day {
-        0 => tr("Today").to_string(),
-        -1 => tr("Yesterday").to_string(),
-        _ => smooth_core::i18n::long_date(day),
-    };
-    let card = a.cut_top(WEEK);
-    a.cut_top(GAP);
-    ui.card(card);
-    let mut q = card.inset(space::CARD, 0.0);
-    q.cut_top(space::CARD);
-    let mut t = q.cut_top(53.0);
-    q.cut_top(GAP);
-    ui.text(&span(st.screen.total(day)), rect(t.x, t.y, t.w, 34.0), font::BIG, 600, c.text);
-    ui.text(&name, rect(t.x, t.y + 35.0, t.w, 18.0), font::SMALL, 400, c.dim);
-    t = q.cut_top(118.0);
-    let first = day.week_start(st.cfg.general.week_starts_monday);
-    let week: Vec<_> = (0..7).map(|i| first.add(i)).collect();
-    let max = week.iter().map(|d| st.screen.total(*d)).max().unwrap_or(0).max(3600) as f32;
-    for (d, r) in week.into_iter().zip(t.columns(7, 8.0)) {
-        let v = st.screen.total(d) as f32 / max;
-        let bar = rect(r.x + 4.0, r.y, r.w - 8.0, r.h - 24.0);
-        ui.p.fill(bar, 8.0, c.card);
-        let q = rect(bar.x, bar.bottom() - (bar.h * v).max(if v > 0.0 { 8.0 } else { 0.0 }), bar.w, (bar.h * v).max(8.0));
-        if v > 0.0 {
-            ui.p.fill(q, 8.0, if d == day { c.accent } else { c.accent.alpha(0.38) });
-        }
-        ui.center(
-            weekday_short(d.weekday()).trim_end_matches('.'),
-            rect(r.x - 4.0, r.bottom() - 19.0, r.w + 8.0, 16.0),
-            font::TINY,
-            if d == day { 600 } else { 400 },
-            if d == day { c.text } else { c.faint },
-        );
-        if d <= today {
-            ui.spot(r, &format!("{}: {}", weekday(d.weekday()), span(st.screen.total(d))), 9.0, Act::ScreenDay(d.days() - today.days())).role = Role::Radio(d == day);
-        }
-    }
-    let top = st.screen.top(day, TOP);
-    let mut rows = ui.group(&mut a, top.len().max(1) as f32 * space::LINE);
-    if top.is_empty() {
-        ui.text(tr("Nothing recorded that day"), rows.inset(space::ROW, 0.0), font::BODY, 400, c.faint);
-    }
-    for (id, s) in top {
-        let mut r = rows.cut_top(space::LINE).inset(space::ROW, 0.0);
-        ui.picture(&IconRef::App(id.clone()), r.cut_left(24.0).center(24.0, 24.0));
-        r.cut_left(12.0);
-        ui.right(&span(s), r.cut_right(74.0), font::SMALL, 600, c.text);
-        ui.text(&st.app_name(&id), r, font::BODY, 400, c.text);
-    }
-}
-
 /// A preview represents the whole app. Never guess between two sessions or use the current player as a fallback.
 fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
     let mut matches = st.players.iter().filter(|p| st.player_owner(p) == Some(id));
@@ -495,21 +420,6 @@ pub fn body(ui: &mut Ui, w: &What) {
         for p in &all {
             let r = a.cut_top(plan_height(p, utc(st)));
             plan(ui, rect(r.x, r.y, r.w, r.h - GAP), p);
-        }
-        return;
-    }
-    if *w != What::Widget(Island::Wallpaper) {
-        return;
-    }
-    for row in st.wallpapers.chunks(3) {
-        for (p, r) in row.iter().zip(a.cut_top(90.0).columns(3, GAP)) {
-            let r = rect(r.x, r.y, r.w, r.h - GAP);
-            match st.icon(&format!("wall:{p}")) {
-                Some(b) => ui.p.image(&b, r, 12.0, 1.0),
-                None => ui.p.fill(r, 12.0, ui.c.card),
-            }
-            let name = smooth_platform::util::file_stem(p);
-            ui.spot(r, &name, 12.0, Act::Wallpaper(p.clone()));
         }
     }
 }

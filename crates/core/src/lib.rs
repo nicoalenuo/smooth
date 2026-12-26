@@ -1,7 +1,6 @@
 //! Everything the shell decides without asking Windows. All of it is unit-tested.
 pub mod calc;
 pub mod catalog;
-pub mod codes;
 pub mod config;
 pub mod date;
 pub mod edit;
@@ -10,7 +9,6 @@ pub mod i18n;
 pub mod ics;
 pub mod layout;
 pub mod quickadd;
-pub mod release;
 pub mod removal;
 pub mod search;
 pub mod stash;

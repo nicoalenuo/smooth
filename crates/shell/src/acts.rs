@@ -9,7 +9,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
+use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wins};
 use std::time::{Duration, Instant};
 
 /// Where an action was started.
@@ -218,14 +218,6 @@ impl App {
                 self.st.toast = None;
                 self.dirty |= topic::NOTES;
             }
-            Act::CopyCode => {
-                if let Some(c) = self.st.code.clone() {
-                    if self.copy(&c.digits) {
-                        self.st.code = Some(Code { copied: true, until: Instant::now() + Duration::from_millis(1800), ..c });
-                        self.dirty |= topic::PILL;
-                    }
-                }
-            }
 
             Act::Day(d) => {
                 self.st.day = d;
@@ -361,13 +353,6 @@ impl App {
             }
             Act::TrayMenu(i) => self.tray_icon(i, at, tray::Click::Right),
 
-            Act::Wallpaper(p) => util::thread("set wallpaper", move || {
-                wallpaper::set(&p);
-            }),
-            Act::ScreenDay(d) => {
-                self.st.screen_day = d.clamp(-59, 0);
-                self.dirty |= topic::VIEW | topic::SCREEN;
-            }
             Act::Url(u) => {
                 self.expect();
                 self.close(false);
@@ -418,18 +403,6 @@ impl App {
                 }
                 self.st.claude_ready = crate::install::claude_ready();
                 self.dirty |= topic::VIEW | topic::LIMITS;
-            }
-            Act::LookForUpdate => self.look_for_update(),
-            Act::Update => {
-                if let (Some(r), false) = (self.st.update.newer().cloned(), self.st.update.busy()) {
-                    self.st.update.stage = Stage::Fetching(0.0);
-                    self.dirty |= topic::UPDATE;
-                    crate::update::fetch(&self.link, r, self.run.trial);
-                }
-            }
-            Act::ColorPicker => {
-                self.close(false);
-                crate::pick::colour(&self.link);
             }
             Act::Quit => self.quit(),
             Act::RestartExplorer => util::thread("explorer", || {
@@ -612,20 +585,6 @@ impl App {
             Field::Name => self.set(|c| c.general.name = t),
             Field::Font => self.set(|c| c.look.font = t),
             _ => {}
-        }
-    }
-
-    /// The colour under the pointer, and the click that takes it.
-    pub fn picked(&mut self, p: Option<(smooth_core::color::Color, i32, i32, bool)>) {
-        self.shown.picker = None;
-        self.dirty |= topic::VIEW;
-        let Some((c, x, y, taken)) = p else { return };
-        let hex = c.hex();
-        if taken {
-            self.copy(&hex);
-            self.say(tr("Copied"), &hex);
-        } else {
-            self.cursor_tip(hex, x, y);
         }
     }
 }

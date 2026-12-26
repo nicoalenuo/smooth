@@ -12,7 +12,7 @@ use smooth_core::config::{Bar, Card, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item, move_to};
-use smooth_core::{rect, Rect};
+use smooth_core::Rect;
 use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -1136,16 +1136,6 @@ impl App {
             }
             _ => self.act(s.act, At { monitor: self.screens[n].m.id, slot, from: r, x: r.x, y: r.bottom() }),
         }
-    }
-
-    /// Beside the pointer, far enough for its shadow not to change the colour being picked.
-    pub fn cursor_tip(&mut self, text: String, x: i32, y: i32) {
-        let id = util::monitor_at(x, y);
-        let Some(s) = self.screens.iter().find(|s| s.m.id == id) else { return };
-        let (ux, uy) = s.point(x - s.m.x, y - s.m.y);
-        let side = if ux + 180.0 > s.ctx.w { -90.0 } else { 90.0 };
-        self.shown.picker = Some(Panel { what: What::Tip(text), monitor: id, from: rect(ux + side - 20.0, uy + 10.0, 40.0, 20.0) });
-        self.dirty |= topic::VIEW;
     }
 }
 

@@ -54,17 +54,9 @@ pub enum Msg {
     Towns(Vec<Town>),
     Events(Vec<Event>),
     Limits(Vec<Plan>, Found),
-    Release(crate::update::Answer),
-    /// How much of the new version is here, 0–1.
-    Fetched(f32),
-    /// It is in place, or what went wrong.
-    Updated(Result<(), String>),
-    /// A small picture of the desktop, its colour, and blurred ones for glass, by screen.
-    Wallpaper(Pixels, Option<Color>, Vec<(isize, Pixels)>),
-    Wallpapers(Vec<String>),
+    /// The colour of the desktop, and blurred pictures of it for glass, by screen.
+    Wallpaper(Option<Color>, Vec<(isize, Pixels)>),
     ChosenIcon(String, String),
-    /// Colour under the pointer while picking; `true` when it was clicked.
-    Picked(Option<(Color, i32, i32, bool)>),
 }
 
 /// A way back to the interface's thread, which it wakes up.
@@ -259,10 +251,6 @@ pub fn recent(link: &Link) {
     let link = link.clone();
     thread("recent", move || link.send(Msg::Recent(os::apps::recent(6))));
 }
-pub fn wallpapers(link: &Link) {
-    let link = link.clone();
-    thread("wallpapers", move || link.send(Msg::Wallpapers(os::wallpaper::choices(60))));
-}
 
 /// The settings of Windows, once: they do not change while it runs.
 pub fn settings(link: &Link) {
@@ -443,7 +431,7 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
                 (id, p)
             })
             .collect();
-        link.send(Msg::Wallpaper(small, accent, blurred));
+        link.send(Msg::Wallpaper(accent, blurred));
     });
 }
 

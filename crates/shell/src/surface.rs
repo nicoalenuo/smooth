@@ -830,7 +830,7 @@ impl Surface {
         let key = views::key(cx.st, what);
         let mut change = views::change(&self.key, &key);
         let other = self.what != *what;
-        if change == views::Change::InPlace && other && !views::flows(&self.what, what) {
+        if change == views::Change::InPlace && other {
             change = views::Change::Page;
         }
         self.what = what.clone();
