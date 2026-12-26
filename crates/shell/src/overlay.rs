@@ -612,7 +612,8 @@ impl Overlay {
             // A thread at the edge brings the bar back.
             let strip = (2.0 * k).round().max(2.0) as i32;
             let y = if st.cfg.bar.edge == Edge::Bottom { self.m.h - strip } else { 0 };
-            v.push((0, y, self.m.w, y + strip, 0));
+            let (left, right) = layout::calling(self.m.w);
+            v.push((left, y, right, y + strip, 0));
         }
         let resting: Vec<Rect> = self.bar.iter().filter(|b| self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| b.1.rect).collect();
         for r in resting {
@@ -799,6 +800,11 @@ impl Overlay {
         if std::mem::replace(&mut self.kept_off, on) != on {
             self.mask(st);
         }
+    }
+    /// Is this place, in pixels from the left of the screen, where the edge brings the bar back?
+    pub fn calls(&self, x: i32) -> bool {
+        let (left, right) = layout::calling(self.m.w);
+        (left..right).contains(&x)
     }
     /// The pointer touches the edge where the bar is hidden: answer at once.
     pub fn touched(&mut self, st: &State, motion: Motion, x: f32) {

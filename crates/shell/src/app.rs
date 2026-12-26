@@ -583,7 +583,7 @@ impl App {
             // The pointer may be here before the news that the window was let go of. If that never comes, never mind.
             Tick::Reveal if std::mem::take(&mut self.held) => self.after(Tick::Reveal, 300),
             Tick::Reveal => {
-                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
+                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s) && s.calls(self.pointer().0 - s.m.x)) {
                     self.revealed = Some(s.m.id);
                     self.look_around();
                 }

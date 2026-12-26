@@ -13,6 +13,12 @@ pub const MARGIN: f32 = 8.0;
 /// The strip kept free for the bar.
 pub const STRIP: f32 = bar::H + MARGIN * 2.0 - 4.0;
 
+/// The part of the edge that brings a hidden bar back, on a screen this wide: the middle half. What windows have in
+/// their corners, such as the button that closes them, stays out of it.
+pub fn calling(w: i32) -> (i32, i32) {
+    (w / 4, w - w / 4)
+}
+
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
@@ -125,6 +131,11 @@ mod tests {
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
+    }
+    #[test]
+    fn the_corners_do_not_call_the_bar() {
+        assert_eq!(calling(2560), (640, 1920));
+        assert_eq!(calling(1366), (341, 1025));
     }
     #[test]
     fn tray_only_takes_space_for_visible_pins() {
