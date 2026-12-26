@@ -171,7 +171,8 @@ fn lists(ui: &mut Ui, mut a: Rect) {
 
 /// One line for each timer, and one to start another.
 pub(super) fn timers_height(st: &State) -> f32 {
-    st.timers.len() as f32 * space::LINE + space::BUTTON
+    let gap = if st.timers.is_empty() { 0.0 } else { space::SIDE };
+    st.timers.len() as f32 * space::LINE + gap + space::BUTTON
 }
 fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     let c = ui.c;
@@ -192,6 +193,9 @@ pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
     let (st, c) = (ui.st, ui.c);
     for t in &st.timers {
         timer(ui, r.cut_top(space::LINE), t);
+    }
+    if !st.timers.is_empty() {
+        r.cut_top(space::SIDE);
     }
     let mut a = r.cut_top(space::BUTTON).inset(ROW, 0.0);
     if !st.timers.iter().any(|t| t.focus) {
