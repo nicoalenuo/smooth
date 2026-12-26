@@ -17,7 +17,7 @@ const COLS: usize = 3;
 const BUTTON: f32 = 48.0;
 const TILE: f32 = BUTTON + 22.0;
 /// The volume, and the brightness.
-const SLIDER: f32 = 38.0;
+const SLIDER: f32 = 36.0;
 /// The name of a page and what follows it.
 const HEAD: f32 = space::HEAD + GAP;
 const TRAY: f32 = 42.0;
@@ -94,7 +94,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let tray = if n > 0.0 { GAP + space::LABEL + n * TRAY } else { 0.0 };
             let foot = if foot(st).is_some() { GAP + LINE } else { 0.0 };
             let tiles = st.cfg.quick.tiles.len().div_ceil(COLS) as f32 * (TILE + GAP);
-            PAD * 2.0 + tiles + sliders * (SLIDER + GAP) - GAP + mixer_height(st, ctx) + tray + foot
+            PAD * 2.0 + tiles + sliders * SLIDER + mixer_height(st, ctx) + tray + foot
         }
         Quick::Wifi | Quick::Bluetooth => {
             let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
@@ -254,17 +254,20 @@ fn main(ui: &mut Ui, mut a: Rect) {
         }
         a.cut_top(GAP);
     }
+    // The sign of a slider, the slider, and what is behind it.
+    let split = |mut r: Rect| {
+        let (sign, more) = (r.cut_left(SLIDER), r.cut_right(SLIDER));
+        (sign, r.inset(6.0, 0.0), more)
+    };
     if let Some(s) = brightness(st, ui.ctx) {
-        ui.thick_slider(a.cut_top(SLIDER).inset(ROW, 0.0), s.level, g::SUN, tr("Brightness"), Slide::Brightness(s.monitor));
-        a.cut_top(GAP);
+        let (sign, r, _) = split(a.cut_top(SLIDER));
+        ui.p.icon(g::SUN, sign, 16.0, c.dim);
+        ui.slider(r, s.level, tr("Brightness"), Slide::Brightness(s.monitor));
     }
-    let mut volume = a.cut_top(SLIDER).inset(ROW, 0.0);
-    let button = volume.cut_right(SLIDER);
-    volume.cut_right(6.0);
-    ui.thick_slider(volume, if st.sound.muted { 0.0 } else { st.sound.volume }, volume_glyph(st), tr("Volume"), Slide::Volume);
-    // The sign in it mutes.
+    let (sign, r, button) = split(a.cut_top(SLIDER));
+    ui.slider(r, if st.sound.muted { 0.0 } else { st.sound.volume }, tr("Volume"), Slide::Volume);
     let label = if st.sound.muted { tr("Unmute") } else { tr("Mute") };
-    let mute = ui.spot(rect(volume.x, volume.y, volume.h, volume.h), label, space::ROUND, Act::Mute);
+    let mute = ui.icon_button(sign, volume_glyph(st), label, Act::Mute);
     mute.role = Role::Toggle(st.sound.muted);
     mute.tip = Some(label.into());
     let label = tr("Sound");
