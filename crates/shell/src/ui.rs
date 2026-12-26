@@ -43,9 +43,8 @@ pub mod space {
     pub const WIDE: f32 = 420.0;
     /// How tall the name of a panel is, with the buttons next to it.
     pub const HEAD: f32 = 32.0;
-    /// How tall a row of a list is, and one with a second line.
-    pub const LINE: f32 = 40.0;
-    pub const LINES: f32 = 52.0;
+    /// How tall a row of a list is, whether it has a second line or not.
+    pub const LINE: f32 = 48.0;
     /// Between a row and the light behind it, so that those of two neighbours do not touch.
     pub const APART: f32 = 2.0;
     /// The picture or sign at the start of a row, and from there to the text.
@@ -306,14 +305,6 @@ impl<'a, 'p> Ui<'a, 'p> {
     /// The heading of a group.
     pub fn label(&self, a: &mut Rect, s: &str) {
         self.text(s, a.cut_top(space::LABEL).inset(space::ROW, 0.0), font::SMALL, 600, self.c.dim);
-    }
-    /// How tall a row of a list is: more if there is something to say below its name.
-    pub fn row_height(sub: &str) -> f32 {
-        if sub.is_empty() {
-            space::LINE
-        } else {
-            space::LINES
-        }
     }
     /// The name in a row of a list, and below it what there is to say, if anything.
     pub fn row_text(&self, r: Rect, name: &str, sub: &str, color: Color) {

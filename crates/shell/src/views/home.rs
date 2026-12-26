@@ -13,7 +13,7 @@ const W: f32 = space::WIDE;
 /// The list: three notifications.
 const LIST: f32 = 3.0 * 62.0;
 /// Someone who uses the microphone or the camera.
-const USE: f32 = space::LINES;
+const USE: f32 = space::LINE;
 /// An event of the day.
 const EVENT: f32 = 34.0;
 
@@ -120,8 +120,7 @@ fn in_use(ui: &mut Ui, a: &mut Rect) {
         let mut r = a.cut_top(USE).inset(ROW, 0.0);
         ui.p.icon(glyph, r.cut_left(34.0).center(32.0, 32.0), 18.0, color);
         r.cut_left(10.0);
-        ui.text(&names, rect(r.x, r.cy() - 19.0, r.w, 20.0), font::BODY, 400, ui.c.text);
-        ui.text(what, rect(r.x, r.cy() + 1.0, r.w, 17.0), font::SMALL, 400, ui.c.dim);
+        ui.row_text(r, &names, what, ui.c.dim);
     }
 }
 
@@ -170,7 +169,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
         }
     } else {
         let tall = match on {
-            Tab::Stash => rows as f32 * KEPT,
+            Tab::Stash => rows as f32 * space::LINE,
             Tab::Notes => st.note_rows().iter().map(|(n, more)| message(ui, n, *more, list.w).1).sum(),
         };
         ui.out.body = Some((list, tall + 34.0));
@@ -229,8 +228,6 @@ fn rows(st: &State, t: Tab) -> usize {
         Tab::Notes => st.note_rows().len(),
     }
 }
-/// Something kept.
-const KEPT: f32 = 46.0;
 /// Who sent a notification, and how many more there are.
 const FACE: f32 = 34.0;
 const MORE: f32 = 38.0;
@@ -243,7 +240,7 @@ fn message(ui: &Ui, n: &smooth_platform::notify::Note, more: usize, w: f32) -> (
     let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
     let w = w - 2.0 * ROW + OUT - FACE - 2.0 * GAP - keys(more);
     let two = ui.p.shared().measure(&body, font::SMALL, 400, Some(w)).1 > 20.0;
-    (body, space::LINES + if two { 16.0 } else { 0.0 })
+    (body, space::LINE + if two { 16.0 } else { 0.0 })
 }
 pub fn ago(st: &State, utc: i64) -> String {
     let s = (super::bar::utc(st) - utc).max(0);
@@ -262,7 +259,7 @@ pub fn body(ui: &mut Ui) {
     match t {
         Tab::Stash => {
             for i in &st.stash.items {
-                let mut r = a.cut_top(KEPT);
+                let mut r = a.cut_top(space::LINE);
                 let hit = r.inset(0.0, space::APART);
                 let title = super::clips::title(i);
                 let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), space::ROW_ROUND, Act::StashCopy(i.id));
@@ -306,7 +303,7 @@ pub fn body(ui: &mut Ui) {
                 }
                 r.cut_right(GAP);
                 // When it came belongs to what it says, so it comes right after the title.
-                let mut r = r.center(r.w, tall - space::LINES + 36.0);
+                let mut r = r.center(r.w, tall - space::LINE + 36.0);
                 let (mut top, ago) = (r.cut_top(20.0), ago(st, n.at));
                 let w = ui.p.measure(&ago, font::SMALL, 400).ceil() + 1.0;
                 let title = ui.p.measure(&n.title, font::BODY, 600).ceil() + 1.0;

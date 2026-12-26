@@ -10,9 +10,6 @@ const W: f32 = space::WIDE;
 const FIELD: f32 = 42.0;
 const COLS: usize = 6;
 const TILE: f32 = 84.0;
-/// An app in the list of all of them.
-const LINE: f32 = space::LINE;
-const RECENT: f32 = 44.0;
 /// The part below the line: who is signed in, and the buttons. They are in the middle of it.
 const FOOT: f32 = 56.0;
 pub const ROWS: usize = 7;
@@ -42,7 +39,7 @@ fn searching(st: &State) -> bool {
 /// How tall the list is with this many rows of pins and of all apps.
 fn tall(st: &State, pins: usize, apps: f32) -> f32 {
     let group = |h: f32| if h > 0.0 { GAP + space::LABEL + h } else { 0.0 };
-    space::LABEL + pins as f32 * TILE + group(recent(st).div_ceil(2) as f32 * RECENT) + group(if listed(st).is_empty() { 0.0 } else { apps * LINE })
+    space::LABEL + pins as f32 * TILE + group(recent(st).div_ceil(2) as f32 * space::LINE) + group(if listed(st).is_empty() { 0.0 } else { apps * space::LINE })
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
@@ -133,9 +130,9 @@ pub fn body(ui: &mut Ui) {
     if recent(st) > 0 {
         a.cut_top(GAP);
         ui.label(&mut a, tr("Recent"));
-        let mut rows = a.cut_top(recent(st).div_ceil(2) as f32 * RECENT);
+        let mut rows = a.cut_top(recent(st).div_ceil(2) as f32 * space::LINE);
         for row in st.recent[..recent(st)].chunks(2) {
-            for ((name, path), r) in row.iter().zip(rows.cut_top(RECENT).columns(2, 0.0)) {
+            for ((name, path), r) in row.iter().zip(rows.cut_top(space::LINE).columns(2, 0.0)) {
                 let r = r.inset(space::APART, space::APART);
                 ui.spot(r, name, space::ROW_ROUND, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
                 let mut r = r.inset(space::ROW - space::APART, 0.0);
@@ -152,7 +149,7 @@ pub fn body(ui: &mut Ui) {
     a.cut_top(GAP);
     ui.label(&mut a, tr("All apps"));
     for x in listed(st) {
-        let r = a.cut_top(LINE).inset(0.0, space::APART);
+        let r = a.cut_top(space::LINE).inset(0.0, space::APART);
         let name = app(ui, r, space::ROW_ROUND, &x.id);
         let mut r = r.inset(space::ROW, 0.0);
         ui.picture(&IconRef::App(x.id.clone()), r.cut_left(24.0).center(24.0, 24.0));
@@ -161,8 +158,8 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
-/// The results there is room for. With each: does a group begin there, what its second line says, and how tall it is.
-fn lines(st: &State) -> impl Iterator<Item = (&Hit, bool, String, f32)> {
+/// The results there is room for. With each: does a group begin there, and what its second line says.
+fn lines(st: &State) -> impl Iterator<Item = (&Hit, bool, String)> {
     let shown = &st.results[..st.results.len().min(ROWS)];
     shown.iter().enumerate().map(move |(i, h)| {
         let best = i == 0;
@@ -173,15 +170,14 @@ fn lines(st: &State) -> impl Iterator<Item = (&Hit, bool, String, f32)> {
             s if best => format!("{} · {s}", h.kind),
             s => s.to_string(),
         };
-        let tall = Ui::row_height(&sub);
-        (h, begins, sub, tall)
+        (h, begins, sub)
     })
 }
 fn found(st: &State) -> f32 {
     if st.results.is_empty() {
         return NOTHING;
     }
-    lines(st).map(|(_, begins, _, tall)| tall + if begins { GAP + space::LABEL } else { 0.0 }).sum::<f32>() - GAP
+    lines(st).map(|(_, begins, _)| space::LINE + if begins { GAP + space::LABEL } else { 0.0 }).sum::<f32>() - GAP
 }
 
 fn results(ui: &mut Ui, mut a: Rect) {
@@ -205,7 +201,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.empty(a, g::SEARCH, tr("Nothing found"), "");
         return;
     }
-    for (i, (h, begins, sub, tall)) in lines(st).enumerate() {
+    for (i, (h, begins, sub)) in lines(st).enumerate() {
         let best = i == 0;
         if begins {
             let name = match h.scope {
@@ -220,7 +216,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
             }
             ui.label(&mut a, name);
         }
-        let q = a.cut_top(tall).inset(0.0, space::APART);
+        let q = a.cut_top(space::LINE).inset(0.0, space::APART);
         if i == st.selected {
             ui.out.ring = Some((q, space::ROW_ROUND));
         }

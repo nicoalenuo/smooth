@@ -103,19 +103,15 @@ impl List<'_, '_, '_> {
         self.line(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
     }
     fn line(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
-        let r = self.place(if sub.is_empty() { 48.0 } else { 60.0 });
+        let r = self.place(space::LINE);
         if self.dry {
             return None;
         }
         let c = self.ui.c;
         let q = r.inset(ROW_PAD, 0.0);
         let w = q.w - ctl - 14.0;
-        if sub.is_empty() {
-            self.ui.text(title, rect(q.x, q.y, w, q.h), font::BODY, 400, c.text);
-        } else {
-            self.ui.text(title, rect(q.x, q.y + 9.0, w, 20.0), font::BODY, 400, c.text);
-            self.ui.text(sub, rect(q.x, q.y + 29.0, w, 18.0), font::SMALL, 400, c.faint);
-        }
+        self.ui.row_text(rect(q.x, q.y, w, q.h), title, sub, c.faint);
+
         Some(r)
     }
     fn toggle(&mut self, title: &str, sub: &str, on: bool, f: fn(&mut Config)) {
@@ -155,7 +151,7 @@ impl List<'_, '_, '_> {
     }
     /// An island. What is on the bar can be dragged to another place, and what need not be there has a switch.
     fn island(&mut self, i: Island, on: bool) {
-        let r = self.place(48.0);
+        let r = self.place(space::LINE);
         if self.dry {
             return;
         }
@@ -183,7 +179,7 @@ impl List<'_, '_, '_> {
     }
     /// A tray icon, and whether it is on the bar.
     fn tray(&mut self, i: usize) {
-        let r = self.place(48.0);
+        let r = self.place(space::LINE);
         if self.dry {
             return;
         }

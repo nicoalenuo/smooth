@@ -398,13 +398,13 @@ fn networks_height(st: &State) -> f32 {
     }
     let label = if st.net.blocked { space::LABEL } else { 0.0 };
     let ask = if st.wifi_ask.is_some() { ASK } else { 0.0 };
-    label + st.net.networks.iter().map(|w| Ui::row_height(network_sub(st, w))).sum::<f32>() + ask
+    label + st.net.networks.len() as f32 * space::LINE + ask
 }
 fn devices_height(st: &State) -> f32 {
     if !st.net.bluetooth.unwrap_or(false) || st.net.devices.is_empty() {
         return 0.0;
     }
-    st.net.devices.len() as f32 * space::LINES
+    st.net.devices.len() as f32 * space::LINE
 }
 
 pub fn body(ui: &mut Ui, q: Quick) {
@@ -416,8 +416,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 ui.label(&mut a, tr("Saved networks"));
             }
             for w in &st.net.networks {
-                let sub = network_sub(st, w);
-                let r = a.cut_top(Ui::row_height(sub)).inset(0.0, space::APART);
+                let r = a.cut_top(space::LINE).inset(0.0, space::APART);
                 let ask = w.secure && !w.known;
                 if w.connected {
                     ui.chosen(r);
@@ -432,7 +431,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                     ui.p.icon(g::LOCK, r.cut_right(12.0), 11.0, c.faint);
                     r.cut_right(8.0);
                 }
-                ui.row_text(r, &w.ssid, sub, if w.connected { c.dim } else { c.warn });
+                ui.row_text(r, &w.ssid, network_sub(st, w), if w.connected { c.dim } else { c.warn });
 
                 if st.wifi_ask.as_deref() == Some(&w.ssid) {
                     let mut f = a.cut_top(ASK).inset(space::ROW, (ASK - space::BUTTON) / 2.0);
@@ -444,7 +443,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
         }
         Quick::Bluetooth => {
             for d in &st.net.devices {
-                let r = a.cut_top(space::LINES).inset(0.0, space::APART);
+                let r = a.cut_top(space::LINE).inset(0.0, space::APART);
                 if d.connected {
                     ui.chosen(r);
                 }
@@ -499,7 +498,7 @@ fn sound(ui: &mut Ui, mut a: Rect) {
     sessions(ui, a);
 }
 fn session_height(st: &State) -> f32 {
-    st.sound.sessions.len().max(1) as f32 * space::LINES
+    st.sound.sessions.len().max(1) as f32 * space::LINE
 }
 
 fn sessions(ui: &mut Ui, mut a: Rect) {
@@ -508,7 +507,7 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
         ui.text(tr("Nothing is playing"), a.inset(space::ROW, 0.0), font::BODY, 400, c.faint);
     }
     for s in &st.sound.sessions {
-        let mut r = a.cut_top(space::LINES).inset(space::ROW, 4.0);
+        let mut r = a.cut_top(space::LINE).inset(space::ROW, 4.0);
         let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
         let i = r.cut_left(space::SIGN).center(space::SIGN, space::SIGN);
         if s.exe.is_empty() {
@@ -557,12 +556,12 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let one = size(&st, ctx, Quick::Sound).1;
-        assert_eq!(session_height(&st), space::LINES);
+        assert_eq!(session_height(&st), space::LINE);
         let device = |id: &str| Device { id: id.into(), name: id.into() };
         st.sound.inputs = vec![device("a"), device("b")];
         assert_eq!(size(&st, ctx, Quick::Sound).1, one + space::LABEL + 2.0 * space::LINE + GAP);
         st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 20];
         assert_eq!(size(&st, ctx, Quick::Sound).1, 620.0);
-        assert_eq!(session_height(&st), 20.0 * space::LINES);
+        assert_eq!(session_height(&st), 20.0 * space::LINE);
     }
 }
