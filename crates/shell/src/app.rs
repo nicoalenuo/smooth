@@ -988,6 +988,11 @@ impl App {
                         self.dirty |= topic::NOTES;
                     }
                 }
+                let waits = st.toasts.iter().any(|t| t.note.id != 0 && t.up.is_none());
+                let first = st.toasts.iter().find(|t| waits && t.note.offer == Default::default() && v.iter().any(|s| s.is(&t.note)));
+                if let Some(note) = first.map(|t| t.note.clone()) {
+                    util::thread("pass", move || os::banner::pass(&note));
+                }
             }
             Msg::Unheld(key) => {
                 if let Some(t) = st.toasts.iter_mut().find(|t| t.key == key) {

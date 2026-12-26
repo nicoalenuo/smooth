@@ -205,6 +205,12 @@ pub fn press(w: &Wanted, button: &str, text: Option<&str>) -> bool {
 pub fn hold(w: &Wanted) -> bool {
     bring(w, |v| unsafe { old(v.field.as_ref().ok_or_else(Error::empty)?)?.SetValue(w!(" ")) })
 }
+/// Others wait for their turn, and Windows makes their sound only then. One that nothing can be done with makes way as
+/// soon as it has been heard.
+pub fn pass(n: &Note) {
+    sleep(COMING);
+    views().unwrap_or_default().iter().filter(|v| v.shown.is(n) && v.shown.offer == Offer::default()).for_each(View::send_away);
+}
 /// Nobody is any more: it goes to the list, where it would have been long ago.
 pub fn release(n: &Note) {
     views().unwrap_or_default().iter().filter(|v| v.shown.is(n)).for_each(View::send_away);
