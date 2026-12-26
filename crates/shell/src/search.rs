@@ -41,9 +41,8 @@ fn hit(title: &str, sub: &str, icon: IconRef, (kind, scope): (&'static str, Scop
 }
 
 pub fn app_hit(st: &State, id: &str, score: i32) -> Hit {
-    let key = st.cfg.bar.icons.get(id).cloned().unwrap_or(id.into());
     let kind = if id.starts_with("steam:") { tr("Game") } else { tr("App") };
-    hit(&st.app_name(id), "", IconRef::App(key), (kind, Scope::Apps), Act::Launch(id.into()), score)
+    hit(&st.app_name(id), "", IconRef::App(id.into()), (kind, Scope::Apps), Act::Launch(id.into()), score)
 }
 /// The menu with everything else that can be done with a result.
 pub fn menu(h: &Hit) -> Option<Menu> {

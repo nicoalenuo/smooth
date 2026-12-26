@@ -383,7 +383,7 @@ impl Overlay {
                         if *i == Island::Apps {
                             // Pictures take a while to load, so they are asked for all the same.
                             for t in st.tasks_on(self.m.id) {
-                                let _ = st.icon(st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id));
+                                let _ = st.icon(&t.id);
                             }
                         }
                         self.bar.push((*i, s));

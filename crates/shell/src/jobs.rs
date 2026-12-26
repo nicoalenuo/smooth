@@ -62,7 +62,6 @@ pub enum Msg {
     Limits(Vec<Plan>, Found),
     /// The colour of the desktop, and blurred pictures of it for glass, by screen.
     Wallpaper(Option<Color>, Vec<(isize, Pixels)>),
-    ChosenIcon(String, String),
 }
 
 /// A way back to the interface's thread, which it wakes up.
@@ -456,15 +455,5 @@ pub fn wallpaper(link: &Link, main: (i32, i32), screens: Vec<(isize, i32, i32, i
             })
             .collect();
         link.send(Msg::Wallpaper(accent, blurred));
-    });
-}
-
-/// Let the user choose a picture for an app.
-pub fn choose_icon(link: &Link, id: String) {
-    let link = link.clone();
-    thread("icon", move || {
-        if let Some(p) = crate::pick::file() {
-            link.send(Msg::ChosenIcon(id, p));
-        }
     });
 }

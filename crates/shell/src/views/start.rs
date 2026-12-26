@@ -101,7 +101,7 @@ fn recent(st: &State) -> usize {
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
     let q = r.inset(4.0, 3.0);
     let name = app(ui, q, space::ROUND, id);
-    ui.picture(&icon(ui.st, id), rect(q.cx() - 17.0, q.y + 12.0, 34.0, 34.0));
+    ui.picture(&IconRef::App(id.into()), rect(q.cx() - 17.0, q.y + 12.0, 34.0, 34.0));
     ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), font::SMALL, 400, ui.c.text);
 }
 /// Makes an area start an app. Returns what the app is called.
@@ -109,9 +109,6 @@ fn app(ui: &mut Ui, r: Rect, round: f32, id: &str) -> String {
     let name = ui.st.app_name(id);
     ui.spot(r, &name, round, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
     name
-}
-fn icon(st: &State, id: &str) -> IconRef {
-    IconRef::App(st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str()).into())
 }
 
 pub fn body(ui: &mut Ui) {
@@ -160,7 +157,7 @@ pub fn body(ui: &mut Ui) {
         let r = rows.cut_top(LINE);
         let name = app(ui, r, space::ROW_ROUND, &x.id);
         let mut r = r.inset(space::ROW, 0.0);
-        ui.picture(&icon(st, &x.id), r.cut_left(24.0).center(24.0, 24.0));
+        ui.picture(&IconRef::App(x.id.clone()), r.cut_left(24.0).center(24.0, 24.0));
         r.cut_left(12.0);
         ui.text(&name, r, font::BODY, 400, c.text);
     }

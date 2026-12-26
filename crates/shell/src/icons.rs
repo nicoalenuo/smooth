@@ -27,7 +27,7 @@ pub fn load(key: &str) -> Option<Pixels> {
         return None;
     }
     let ext = std::path::Path::new(key).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
-    // An icon chosen by the user.
+    // A picture is its own icon.
     if key.contains(":\\") && ["png", "jpg", "jpeg", "ico", "webp", "bmp"].contains(&ext.as_str()) {
         return image::load(key, 96).ok();
     }
