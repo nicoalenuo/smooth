@@ -199,6 +199,21 @@ fn item(id: &str) -> Result<IShellItem> {
 
 /// The icon of an app id or of any file. `px` is the wanted size in pixels.
 pub fn icon(id: &str, px: i32) -> Option<Pixels> {
+    if is_link(id) || id.to_lowercase().ends_with(".url") {
+        // What knows the icon of a link answers only in an apartment of its own. Everywhere else it is a blank page.
+        let ask = || {
+            let ready = unsafe { CoInitializeEx(None, COINIT_APARTMENTTHREADED) }.is_ok();
+            let p = icon_here(id, px);
+            if ready {
+                unsafe { CoUninitialize() };
+            }
+            p
+        };
+        return std::thread::scope(|s| s.spawn(ask).join().ok()?);
+    }
+    icon_here(id, px)
+}
+fn icon_here(id: &str, px: i32) -> Option<Pixels> {
     unsafe {
         let it = item(id).ok()?;
         if let Some(p) = drawn(&it, px) {
@@ -512,6 +527,18 @@ mod tests {
         let v = own_targets(vec![(a("Build prompt", &cmd), true), (a("Mail", r"C:\B\brave.exe"), true), (a("Brave", r"C:\B\brave.exe"), false), (a("Discord", r"C:\D\Update.exe"), true)]);
         assert_eq!(v.iter().map(|a| a.target.is_empty()).collect::<Vec<_>>(), [true, true, false, false]);
         assert_eq!((v[1].place.as_str(), v[2].place.as_str()), (r"C:\B", ""));
+    }
+    #[test]
+    fn a_link_shows_its_own_icon() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let dir = std::env::temp_dir().join(format!("smooth-link-icon-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let explorer = format!("{}\\explorer.exe", std::env::var("SystemRoot").unwrap());
+        let link = dir.join("Game.url");
+        std::fs::write(&link, format!("[InternetShortcut]\r\nURL=shop://game/1\r\nIconFile={explorer}\r\nIconIndex=0\r\n")).unwrap();
+        let (its, real) = (icon(&link.to_string_lossy(), 32), icon(&explorer, 32));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert!(its.is_some() && its == real, "not a blank page");
     }
     #[test]
     fn the_shortcut_of_a_deleted_program_is_found() {
