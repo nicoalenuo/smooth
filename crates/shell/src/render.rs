@@ -452,7 +452,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     cfg.general.name = "Ada".into();
     cfg.bar.order = vec![Island::System, Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::Ai];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
-    let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None });
+    let mut st = State::new(cfg, os::util::SystemLook { dark, ..Default::default() });
     let day = Date::new(2026, 5, 14);
     (st.now, st.day) = (day.at(16 * 60 + 29), day);
     st.user = "Ada Nowak".into();

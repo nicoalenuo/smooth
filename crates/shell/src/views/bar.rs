@@ -173,7 +173,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Next(_) => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Music => Some((st.track.as_ref().map(|t| if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) })?, Act::Toggle(What::Music))),
-        Island::Timer => Some((if st.timer()?.focus { tr("Focus") } else { tr("Timer") }.to_string(), Act::Toggle(What::Widget(i)))),
+        Island::Timer => Some((if st.timer()?.focus { tr("Do not disturb") } else { tr("Timer") }.to_string(), Act::Toggle(What::Widget(i)))),
         Island::System => w("System"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -245,7 +245,7 @@ pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
     }
 }
 pub fn degrees(st: &State, t: f32) -> String {
-    let t = if st.cfg.weather.units == smooth_core::config::Units::Fahrenheit { t * 1.8 + 32.0 } else { t };
+    let t = if st.look.fahrenheit { t * 1.8 + 32.0 } else { t };
     format!("{}°", t.round() as i32)
 }
 pub fn net_glyph(st: &State) -> char {

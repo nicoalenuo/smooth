@@ -321,6 +321,7 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::MuteInputs(on));
                 self.dirty |= topic::SOUND;
             }
+            Act::Quiet(on) => self.set_quiet(on),
             Act::MuteApp(exe, on) => {
                 for s in self.st.sound.sessions.iter_mut().filter(|s| s.exe == exe) {
                     s.muted = on;

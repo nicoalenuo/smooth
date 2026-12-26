@@ -124,7 +124,7 @@ mod tests {
     use super::*;
     #[test]
     fn every_player_has_its_own_place() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
+        let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
         let empty = size(&st, ctx).1;
@@ -142,7 +142,7 @@ mod tests {
     }
     #[test]
     fn a_player_leads_to_its_window() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
+        let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
         let at = std::time::Instant::now();
         let track = Track { app: "web.exe".into(), title: "A Video".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_seek: false };

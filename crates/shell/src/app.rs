@@ -193,6 +193,8 @@ pub struct App {
     pub dropped: bool,
     /// The app or window that something is being dragged over.
     pub spring: Option<crate::input::Over>,
+    /// A timer keeps things quiet, and whether it was the one that turned do not disturb on.
+    hush: Option<bool>,
     visible: bool,
     listening: bool,
     /// The last notification shown, and when.
@@ -296,6 +298,7 @@ impl App {
             held: false,
             dropped: false,
             spring: None,
+            hush: None,
             visible: true,
             listening: false,
             said: (String::new(), Instant::now()),
@@ -324,6 +327,7 @@ impl App {
         // Everything else arrives while the bar is already there.
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
+        os::quiet::watch(a.link.post(Msg::Quiet));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
         a.wallpaper();
@@ -408,6 +412,7 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        self.hush();
         let now = Instant::now();
         if self.screens.iter().any(|s| s.behind.is_some_and(|t| now >= t)) {
             self.dirty |= topic::CLOCK;
@@ -944,6 +949,14 @@ impl App {
             Msg::InUse(v) => {
                 st.in_use = v;
                 self.dirty |= topic::PRIVACY;
+            }
+            Msg::Quiet(on) => {
+                st.quiet = on;
+                if !on {
+                    // Turned off by hand while the timer runs: then that is how it stays.
+                    self.hush = self.hush.map(|_| false);
+                }
+                self.dirty |= topic::VIEW;
             }
             // While its slider is being dragged that knows better.
             Msg::AppVolume(_) if matches!(&self.grab, crate::input::Grab::Slide(Slide::Shown(_), ..)) => {}
@@ -1733,8 +1746,29 @@ impl App {
         }
         self.dirty |= topic::NOTES;
     }
-    pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timers.iter().any(|t| t.focus && t.paused.is_none())
+    /// Turn do not disturb of Windows on or off.
+    pub fn set_quiet(&mut self, on: bool) {
+        self.st.quiet = on;
+        self.dirty |= topic::VIEW;
+        if !self.run.hands_off {
+            util::thread("quiet", move || os::quiet::set(on));
+        }
+    }
+    /// Do not disturb for as long as its timer runs. What was on before stays on.
+    fn hush(&mut self) {
+        let runs = self.st.timers.iter().any(|t| t.focus && t.paused.is_none());
+        if runs == self.hush.is_some() {
+            return;
+        }
+        if runs {
+            let ours = !self.st.quiet;
+            self.hush = Some(ours);
+            if ours {
+                self.set_quiet(true);
+            }
+        } else if self.hush.take() == Some(true) {
+            self.set_quiet(false);
+        }
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -1746,8 +1780,8 @@ impl App {
         if again || self.told_by_shot(&n.aumid) {
             return;
         }
-        let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
-        if self.st.cfg.alerts.in_pill && !self.quiet() && !self.full() {
+        let secs = Duration::from_secs(self.st.look.seconds as u64);
+        if self.st.cfg.alerts.in_pill && !self.st.quiet && !self.full() {
             self.st.toast = Some(Toast { note: n, until: Instant::now() + secs });
             self.dirty |= topic::NOTES;
         }
@@ -1755,7 +1789,7 @@ impl App {
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
         let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
-        self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.cfg.alerts.seconds as u64) });
+        self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.look.seconds as u64) });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }
@@ -1901,7 +1935,7 @@ impl App {
                 }
             }
         }
-        if self.st.cfg.ai.warn && !self.quiet() {
+        if self.st.cfg.ai.warn && !self.st.quiet {
             for (name, t, w) in news {
                 let what = crate::views::widgets::window_name(&w);
                 let limit = |used| crate::views::bar::limit(&self.st.cfg.ai, used);
@@ -1923,7 +1957,7 @@ impl App {
             let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
         }
         let len: Vec<_> = done.iter().map(|t| smooth_core::date::exact(t.total)).collect();
-        self.say(if first.focus { tr("Focus is over") } else { tr("Time is up") }, &len.join(", "));
+        self.say(if first.focus { tr("Do not disturb is over") } else { tr("Time is up") }, &len.join(", "));
         self.dirty |= topic::TIMER;
     }
 
@@ -2013,6 +2047,9 @@ impl App {
     }
     fn leave(&mut self) {
         self.save();
+        if self.hush == Some(true) && !self.run.hands_off {
+            os::quiet::set(false);
+        }
         audio::stop_listening();
         keys::stop();
         tray::stop();

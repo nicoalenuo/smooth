@@ -35,7 +35,7 @@ fn weeks(st: &State) -> usize {
         return 1;
     }
     let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1);
-    let start = first.week_start(st.cfg.general.week_starts_monday);
+    let start = first.week_start(st.look.monday);
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
 fn agenda_height(st: &State) -> f32 {
@@ -186,7 +186,7 @@ fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     a.cut_right(4.0);
     let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
     ui.icon_button(a.cut_right(34.0).center(34.0, 34.0), gl, l, Act::TimerPause(t.id));
-    let name = if t.focus { tr("Focus: alerts are quiet").to_string() } else { format!("{} {}", tr("Timer"), exact(t.total)) };
+    let name = if t.focus { tr("Do not disturb").to_string() } else { format!("{} {}", tr("Timer"), exact(t.total)) };
     ui.text(&name, a, font::SMALL, 400, c.dim);
 }
 pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
@@ -199,9 +199,9 @@ pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
     }
     let mut a = r.cut_top(space::BUTTON).inset(ROW, 0.0);
     if !st.timers.iter().any(|t| t.focus) {
-        let focus = a.cut_right(118.0);
-        let m = st.cfg.home.focus_minutes;
-        ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Normal, Act::Focus);
+        let name = format!("{} {}", tr("Do not disturb"), st.cfg.home.focus_minutes);
+        let w = ui.p.measure(&name, font::BODY, 400).ceil() + 46.0;
+        ui.button(a.cut_right(w), Some(g::FOCUS), &name, Kind::Normal, Act::Focus);
         a.cut_right(6.0);
     }
     for n in [15, 5] {
@@ -299,7 +299,7 @@ pub fn body(ui: &mut Ui) {
 
 fn calendar(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let monday = st.cfg.general.week_starts_monday;
+    let monday = st.look.monday;
     let today = st.today();
     let mut head = a.cut_top(34.0);
     // The arrows end where the days do; the buttons around them cannot be seen.
@@ -355,7 +355,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         let past = if all_day { st.day < today } else { *end.max(start) < st.now };
         ui.p.fill(rect(r.x, r.cy() - 8.0, 3.0, 16.0), 1.5, if past { c.faint } else { c.accent });
         r.cut_left(13.0);
-        let when = if all_day { tr("All day").to_string() } else { clock(minutes(*start), st.h24()) };
+        let when = if all_day { tr("All day").to_string() } else { clock(minutes(*start), st.look.h24) };
         ui.text(&when, r.cut_left(62.0), font::SMALL, 400, c.dim);
         if i == 3 && list.len() > 4 {
             ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0), font::SMALL, 400, c.dim);
@@ -370,7 +370,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
 
 #[test]
 fn everyone_who_listens_is_named() {
-    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
+    let look = smooth_platform::util::SystemLook::default();
     let mut st = State::new(Default::default(), look);
     let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let quiet = size(&st, ctx).1;

@@ -31,6 +31,8 @@ pub enum Msg {
     Net(os::net::Net),
     Screens(Vec<os::power::Screen>),
     InUse(os::privacy::InUse),
+    /// Do not disturb was turned on or off.
+    Quiet(bool),
     Notes(os::notify::Event),
     /// A drive that was connected, and its name.
     Drive(char, String),

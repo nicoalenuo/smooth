@@ -95,14 +95,14 @@ impl App {
     pub fn glance(&self) -> Duration {
         let there = self.screens.iter().any(|s| s.side == Side::Here);
         if there {
-            Duration::from_secs(self.st.cfg.alerts.seconds as u64)
+            Duration::from_secs(self.st.look.seconds as u64)
         } else {
             GLANCE
         }
     }
     /// The rest of the bar has joined the pill: what it says stays for as long as it would have with the bar there.
     pub fn linger(&mut self) {
-        let (now, whole) = (Instant::now(), Duration::from_secs(self.st.cfg.alerts.seconds as u64));
+        let (now, whole) = (Instant::now(), Duration::from_secs(self.st.look.seconds as u64));
         let more = whole.saturating_sub(GLANCE);
         for t in [self.st.volume_until.as_mut(), self.st.hint.as_mut().map(|h| &mut h.until)].into_iter().flatten().filter(|t| **t > now) {
             *t = (*t + more).min(now + whole);

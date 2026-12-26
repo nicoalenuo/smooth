@@ -77,7 +77,7 @@ fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
 
 #[test]
 fn brightness_never_controls_a_different_screen() {
-    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
+    let look = smooth_platform::util::SystemLook::default();
     let mut st = State::new(Default::default(), look);
     let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     st.screens.push(smooth_platform::power::Screen { monitor: 2, level: 0.5 });
@@ -223,8 +223,8 @@ fn face(st: &State, t: Switch) -> Face<'_> {
             Face { now: state(there.then_some(muted)), on: Some(there && muted), ..opens(if muted { g::MIC_OFF } else { g::MIC }, tr("Mute microphone"), act) }
         }
         Switch::Quiet => {
-            let on = st.cfg.alerts.do_not_disturb;
-            Face { now: state(Some(on)), on: Some(on), ..opens(g::BELL, tr("Do not disturb"), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))) }
+            let on = st.quiet;
+            Face { now: state(Some(on)), on: Some(on), ..opens(g::BELL, tr("Do not disturb"), Act::Quiet(!on)) }
         }
     }
 }
@@ -569,7 +569,7 @@ mod tests {
 
     #[test]
     fn icons_on_the_bar_leave_the_menu_unless_they_do_not_fit() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
+        let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let empty = size(&st, ctx, Quick::Main);
@@ -591,7 +591,7 @@ mod tests {
     }
     #[test]
     fn the_sound_takes_what_it_needs_up_to_a_limit() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
+        let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let closed = size(&st, ctx, Quick::Main).1;

@@ -32,7 +32,7 @@ every app that has something to play, each with its own buttons.
 **The pill** next to it shows what matters now: the next event, a notification, a volume change, a device that came or went. With nothing to tell it leaves the
 bar, unless the stash is on: then it stays, to drop things on. The clock has a dot next to it while there are notifications, and opens the home panel:
 
-- timer and focus mode;
+- timers, also with do not disturb;
 - stash: your last screenshots, and the files and texts you dropped on the pill, ready to be dragged out again into any program;
 - notifications, one row for each program until you unfold it, and a calendar with the events of the addresses you add.
 

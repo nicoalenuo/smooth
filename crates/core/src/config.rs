@@ -49,8 +49,6 @@ choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
-choice!(Clock { Auto, H24, H12 });
-choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl, Es });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(
@@ -129,8 +127,6 @@ pub struct General {
     pub replace_taskbar: bool,
     pub win_key: bool,
     pub media_keys: bool,
-    pub clock: Clock,
-    pub week_starts_monday: bool,
     pub welcomed: bool,
 }
 
@@ -213,11 +209,10 @@ pub struct QuickCfg {
     pub tiles: Vec<Switch>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct WeatherCfg {
     pub town: Option<Town>,
-    pub units: Units,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -234,9 +229,7 @@ pub struct SearchCfg {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Alerts {
-    pub do_not_disturb: bool,
     pub in_pill: bool,
-    pub seconds: u32,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     pub muted: Vec<String>,
@@ -266,7 +259,7 @@ pub struct Ai {
 
 impl Default for General {
     fn default() -> Self {
-        Self { language: Lang::Auto, name: String::new(), size: Size::Normal, replace_taskbar: true, win_key: true, media_keys: true, clock: Clock::Auto, week_starts_monday: true, welcomed: false }
+        Self { language: Lang::Auto, name: String::new(), size: Size::Normal, replace_taskbar: true, win_key: true, media_keys: true, welcomed: false }
     }
 }
 impl Default for Look {
@@ -317,11 +310,6 @@ impl Default for QuickCfg {
         Self { tiles: Switch::ALL.to_vec() }
     }
 }
-impl Default for WeatherCfg {
-    fn default() -> Self {
-        Self { town: None, units: Units::Celsius }
-    }
-}
 impl Default for SearchCfg {
     fn default() -> Self {
         Self { files: true, recent: true, all_apps: true, windows_pins: true }
@@ -329,7 +317,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, seconds: 6, shots: true, muted: vec![] }
+        Self { in_pill: true, shots: true, muted: vec![] }
     }
 }
 
@@ -416,7 +404,6 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
-        self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         complete(&mut self.home.cards, Card::ALL);
         complete(&mut self.home.tabs, Tab::ALL);
@@ -494,7 +481,7 @@ mod tests {
         // An island that is gone does not take the arrangement of the others with it.
         let c = Config::parse("[bar]\norder = [\"github\", \"cpu\", \"apps\", \"pill\", \"tray\", \"status\"]\nall_tray = true\n[alerts]\nagents = \"all\"\nseconds = 9\n[feeds]\ngithub = \"ada\"\n");
         assert!(c.bar.all_tray);
-        assert_eq!((c.bar.order, c.alerts.seconds), (vec![Island::System, Island::Apps, Island::Music, Island::Pill, Island::Timer, Island::Status], 9));
+        assert_eq!(c.bar.order, [Island::System, Island::Apps, Island::Music, Island::Pill, Island::Timer, Island::Status]);
     }
     #[test]
     fn three_islands_became_one() {
@@ -518,8 +505,8 @@ mod tests {
     }
     #[test]
     fn values_are_clamped() {
-        let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
-        assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
+        let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[home]\nfocus_minutes = 0\n");
+        assert_eq!((c.look.tint, c.look.accent.as_str(), c.home.focus_minutes), (0.95, "", 1));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
 }

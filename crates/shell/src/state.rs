@@ -207,6 +207,7 @@ pub enum Act {
     Mixer,
     Mute,
     MuteMicrophone(bool),
+    Quiet(bool),
     MuteApp(String, bool),
     Mode(os::power::Mode),
     Plan(u128),
@@ -324,6 +325,8 @@ pub enum TownSearch {
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
+    /// Do not disturb is on in Windows.
+    pub quiet: bool,
     pub pal: Palette,
     /// Taken from the wallpaper.
     pub accent: Color,
@@ -439,6 +442,7 @@ impl State {
             pal: Palette::new(true, accent, cfg.look.tint),
             cfg,
             look,
+            quiet: false,
             accent,
             now,
             user: String::new(),
@@ -516,16 +520,8 @@ impl State {
     pub fn today(&self) -> Date {
         Date::of(self.now)
     }
-    pub fn h24(&self) -> bool {
-        use smooth_core::config::Clock;
-        match self.cfg.general.clock {
-            Clock::Auto => self.look.h24,
-            Clock::H24 => true,
-            Clock::H12 => false,
-        }
-    }
     pub fn clock(&self, minutes: i64) -> String {
-        smooth_core::date::clock(minutes, self.h24())
+        smooth_core::date::clock(minutes, self.look.h24)
     }
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
@@ -696,7 +692,7 @@ mod tests {
     use super::*;
     #[test]
     fn the_timer_that_ends_first_is_on_the_bar() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook::default());
         assert!(st.timer().is_none());
         let now = Instant::now();
         let secs = std::time::Duration::from_secs;
@@ -709,7 +705,7 @@ mod tests {
     }
     #[test]
     fn only_notifications_wait_until_nothing_is_full_screen() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook::default());
         let soon = Instant::now() + std::time::Duration::from_secs(60);
         assert!(!st.news(false) && !st.news(true));
         let note = |id, aumid: &str| os::notify::Note { id, app: "x".into(), aumid: aumid.into(), title: "x".into(), body: String::new(), at: 0, face: None, link: None };
@@ -728,7 +724,7 @@ mod tests {
     }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook::default());
         st.main = 1;
         for (hwnd, id, monitor) in [(10, "a", 1), (11, "a", 2), (12, "b", 1)] {
             st.wins.push(os::wins::Win { hwnd, title: "x".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: false, monitor });
@@ -751,7 +747,7 @@ mod tests {
     }
     #[test]
     fn a_program_with_much_to_say_takes_one_row() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook::default());
         let note = |id, app: &str, aumid: &str| os::notify::Note { id, app: app.into(), aumid: aumid.into(), title: "x".into(), body: String::new(), at: 0, face: None, link: None };
         st.notes = vec![note(5, "Chat", "chat"), note(4, "Mail", ""), note(3, "Chat", "chat"), note(2, "Chat", "chat"), note(1, "Other", "")];
         let rows = |st: &State| st.note_rows().iter().map(|r| (r.0.id, r.1)).collect::<Vec<_>>();
@@ -761,7 +757,7 @@ mod tests {
     }
     #[test]
     fn a_holiday_lasts_all_day() {
-        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None });
+        let mut st = State::new(Config::default(), os::util::SystemLook::default());
         let d = Date::new(2026, 12, 24);
         st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
         for day in [d, d.add(1)] {

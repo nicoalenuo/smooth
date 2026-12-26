@@ -151,9 +151,19 @@ pub struct SystemLook {
     pub transparency: bool,
     pub animations: bool,
     pub h24: bool,
+    /// The week begins on a Monday rather than a Sunday.
+    pub monday: bool,
+    pub fahrenheit: bool,
+    /// How many seconds a notification stays.
+    pub seconds: u32,
     pub lang: Lang,
     /// The accent colour of Windows as `0xrrggbb`. Programs with moving wallpapers can keep it in step with the picture.
     pub accent: Option<u32>,
+}
+impl Default for SystemLook {
+    fn default() -> Self {
+        SystemLook { dark: true, transparency: true, animations: true, h24: true, monday: true, fahrenheit: false, seconds: 5, lang: Lang::default(), accent: None }
+    }
 }
 pub fn system_look() -> SystemLook {
     const P: &str = r"Software\Microsoft\Windows\CurrentVersion\Themes\Personalize";
@@ -162,12 +172,19 @@ pub fn system_look() -> SystemLook {
         let _ = SystemParametersInfoW(SPI_GETCLIENTAREAANIMATION, 0, Some(&mut anim as *mut _ as _), Default::default());
         let mut lang = [0u16; 85];
         windows::Win32::Globalization::GetUserDefaultLocaleName(&mut lang);
-        let h24 = reg_text(HKEY_CURRENT_USER, r"Control Panel\International", "sShortTime").is_none_or(|f| f.contains('H'));
+        let region = |v| reg_text(HKEY_CURRENT_USER, r"Control Panel\International", v);
+        let mut seconds = 5u32;
+        let _ = SystemParametersInfoW(SPI_GETMESSAGEDURATION, 0, Some(&mut seconds as *mut _ as _), Default::default());
         SystemLook {
             dark: reg_u32(HKEY_CURRENT_USER, P, "SystemUsesLightTheme") != Some(1),
             transparency: reg_u32(HKEY_CURRENT_USER, P, "EnableTransparency") != Some(0),
             animations: anim.as_bool(),
-            h24,
+            h24: region("sShortTime").is_none_or(|f| f.contains('H')),
+            // 0 is Monday, 6 is Sunday.
+            monday: region("iFirstDayOfWeek").is_none_or(|d| d != "6"),
+            // Only where the system of measurement is that of the United States.
+            fahrenheit: region("iMeasure").is_some_and(|m| m == "1"),
+            seconds: seconds.max(1),
             lang: match (windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff, text(&lang)) {
                 (0x15, _) => Lang::Pl,
                 (0x0a, _) => Lang::Es,
