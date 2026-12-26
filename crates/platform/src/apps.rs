@@ -3,7 +3,7 @@ use crate::image::{self, Pixels};
 use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
 use crate::Post;
 use smooth_core::removal::{self, Entries, Entry, Remove};
-use smooth_core::tasks::{start_layout, Shortcut, StartPin};
+use smooth_core::tasks::{is_link, start_layout, Shortcut, StartPin};
 use std::path::{Path, PathBuf};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -19,12 +19,12 @@ use windows::Win32::UI::WindowsAndMessaging::{DestroyIcon, HICON};
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct App {
-    /// The name Windows knows it by, valid under `shell:AppsFolder`; a `steam:` link for games.
+    /// The name Windows knows it by, valid under `shell:AppsFolder`. For a shortcut to a link it is that link.
     pub id: String,
     pub name: String,
     /// The program behind the shortcut, if there is one.
     pub target: String,
-    /// The folder of a package or a game.
+    /// The folder of a package, or where something without a program was installed to.
     pub place: String,
     pub remove: Remove,
 }
@@ -58,23 +58,6 @@ fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
         .collect()
 }
 
-/// All apps and games.
-pub fn all() -> Vec<App> {
-    with_games(installed(), steam())
-}
-/// Steam puts shortcuts of its own into the Start menu, but only Steam knows where a game is and how it is spelled:
-/// the name of a file has no colon.
-fn with_games(mut v: Vec<App>, games: Vec<App>) -> Vec<App> {
-    use smooth_core::search::words;
-    for g in games {
-        if let Some(a) = v.iter_mut().find(|a| a.id == g.id) {
-            *a = g;
-        } else if !v.iter().any(|a| words(&a.name) == words(&g.name)) {
-            v.push(g);
-        }
-    }
-    v
-}
 /// The shortcut in the Start menu that leads to this program.
 pub(crate) fn shortcut_to(target: &str) -> Option<PathBuf> {
     [&FOLDERID_StartMenu, &FOLDERID_CommonStartMenu].into_iter().filter_map(known_dir).find_map(|d| shortcut_in(&d, target))
@@ -86,7 +69,7 @@ fn shortcut_in(dir: &Path, target: &str) -> Option<PathBuf> {
 }
 
 /// Everything in the Start menu's app list.
-pub fn installed() -> Vec<App> {
+pub fn all() -> Vec<App> {
     let read = || -> Result<Vec<(App, bool)>> {
         unsafe {
             let folder: IShellItem = SHGetKnownFolderItem(&FOLDERID_AppsFolder, KF_FLAG_DEFAULT, None)?;
@@ -124,9 +107,12 @@ pub fn installed() -> Vec<App> {
     for a in v.iter_mut().filter(|a| !a.id.contains('!')) {
         // What only starts a part of Windows can still have been installed.
         let own = a.target.get(1..3) == Some(":\\") && !a.target.to_lowercase().starts_with(&windows);
-        a.remove = match (a.id.strip_prefix(STEAM), entries.find(&a.name, if own { &a.target } else { "" })) {
-            (Some(n), _) => Remove::Steam(n.into()),
-            (_, Some(e)) => Remove::Entry(e.clone()),
+        let entry = entries.find(&a.name, if own { &a.target } else { "" });
+        if let Some(e) = entry.filter(|_| is_link(&a.id)) {
+            a.place = e.place.clone();
+        }
+        a.remove = match entry {
+            Some(e) => Remove::Entry(e.clone()),
             _ if own => Remove::List,
             _ => Remove::No,
         };
@@ -190,7 +176,6 @@ pub fn uninstall(r: &Remove) -> std::result::Result<bool, String> {
             let error = gone.and_then(|d| Ok((d.ExtendedErrorCode()?, d.ErrorText()?))).map_err(|e| e.message())?;
             return if error.0.is_ok() { Ok(true) } else { Err(Error::from(error.0).message()) };
         }
-        Remove::Steam(n) => (format!("steam://uninstall/{n}"), String::new()),
         Remove::Entry(e) => removal::split(&e.command, |p| Path::new(p).is_file()),
     };
     if crate::util::run(&program, &args, false) {
@@ -204,42 +189,6 @@ pub fn uninstall(r: &Remove) -> std::result::Result<bool, String> {
     }
 }
 
-const STEAM: &str = "steam://rungameid/";
-fn steam_libs() -> Vec<PathBuf> {
-    use smooth_core::feeds::vdf;
-    let Some(root) = reg_text(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath") else { return vec![] };
-    let mut libs = vec![PathBuf::from(&root)];
-    if let Ok(t) = std::fs::read_to_string(PathBuf::from(&root).join("steamapps/libraryfolders.vdf")) {
-        libs.extend(vdf(&t, "path").into_iter().map(|p| PathBuf::from(p.replace("\\\\", "\\"))));
-    }
-    let mut seen = std::collections::HashSet::new();
-    libs.retain(|p| seen.insert(p.to_string_lossy().replace('/', "\\").trim_end_matches('\\').to_lowercase()));
-    libs
-}
-/// Installed Steam games.
-pub fn steam() -> Vec<App> {
-    use smooth_core::feeds::vdf;
-    let mut out: Vec<App> = vec![];
-    for l in steam_libs() {
-        for f in std::fs::read_dir(l.join("steamapps")).into_iter().flatten().flatten() {
-            let n = f.file_name().to_string_lossy().into_owned();
-            if !(n.starts_with("appmanifest_") && n.ends_with(".acf")) {
-                continue;
-            }
-            let Ok(t) = std::fs::read_to_string(f.path()) else { continue };
-            if let (Some(id), Some(name)) = (vdf(&t, "appid").first(), vdf(&t, "name").first()) {
-                let place = vdf(&t, "installdir").first().map(|d| l.join("steamapps/common").join(d).to_string_lossy().replace('/', "\\")).unwrap_or_default();
-                let remove = Remove::Steam(id.to_string());
-                let id = format!("{STEAM}{id}");
-                if !name.starts_with("Steamworks") && !out.iter().any(|a| a.id == id) {
-                    out.push(App { id, name: name.to_string(), place, remove, ..Default::default() });
-                }
-            }
-        }
-    }
-    out
-}
-
 fn item(id: &str) -> Result<IShellItem> {
     unsafe {
         let direct = id.contains(":\\") || id.starts_with("\\\\") || id.starts_with("::");
@@ -250,9 +199,6 @@ fn item(id: &str) -> Result<IShellItem> {
 
 /// The icon of an app id or of any file. `px` is the wanted size in pixels.
 pub fn icon(id: &str, px: i32) -> Option<Pixels> {
-    if let Some(app) = id.strip_prefix(STEAM) {
-        return steam_icon(app, px);
-    }
     unsafe {
         let it = item(id).ok()?;
         if let Some(p) = drawn(&it, px) {
@@ -316,21 +262,8 @@ pub fn sender_icon(id: &str) -> Option<Pixels> {
     let path = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().find_map(|root| reg_text(root, &key, "IconUri"))?;
     image::load(&path, 128).ok()
 }
-fn steam_icon(app: &str, px: i32) -> Option<Pixels> {
-    let root = PathBuf::from(reg_text(HKEY_CURRENT_USER, r"Software\Valve\Steam", "SteamPath")?);
-    let dir = root.join("appcache/librarycache").join(app);
-    // Newer Steam keeps the square icon under a hashed name.
-    let hashed = std::fs::read_dir(&dir).into_iter().flatten().flatten().map(|f| f.path()).find(|p| p.extension().is_some_and(|e| e == "jpg") && p.file_stem().is_some_and(|s| s.len() == 40));
-    let old = root.join(format!("appcache/librarycache/{app}_icon.jpg"));
-    let file = hashed.or(old.exists().then_some(old));
-    match file {
-        Some(f) => image::load(&f.to_string_lossy(), px as u32).ok(),
-        None => icon(&root.join("steam.exe").to_string_lossy().replace('/', "\\"), px),
-    }
-}
-
 pub fn launch(id: &str, admin: bool) -> bool {
-    if id.starts_with("steam:") {
+    if is_link(id) {
         return crate::util::open(id);
     }
     let direct = id.contains(":\\");
@@ -455,7 +388,7 @@ pub fn recent(max: usize) -> Vec<(String, String)> {
     }
     out
 }
-/// What a shortcut leads to: a file, or a link such as those of Steam.
+/// What a shortcut leads to: a file, or a link.
 pub(crate) fn link_target(lnk: &str) -> Option<String> {
     if lnk.to_lowercase().ends_with(".url") {
         let text = std::fs::read(lnk).ok()?;
@@ -533,9 +466,6 @@ impl Drop for Source {
 fn known_dir(id: &GUID) -> Option<PathBuf> {
     unsafe { SHGetKnownFolderPath(id, KF_FLAG_DEFAULT, None).ok().map(take).filter(|p| !p.is_empty()).map(PathBuf::from) }
 }
-fn steam_dirs() -> Vec<PathBuf> {
-    steam_libs().into_iter().map(|l| l.join("steamapps")).filter(|d| d.is_dir()).take(8).collect()
-}
 
 fn wait_loop(mut sources: Vec<Source>, stop: Option<HANDLE>, post: Post<()>) {
     while !sources.is_empty() {
@@ -564,9 +494,6 @@ pub fn watch(post: Post<()>) {
                 sources.extend(Source::dir(&dir, true));
             }
         }
-        for dir in steam_dirs() {
-            sources.extend(Source::dir(&dir, false));
-        }
         const PACKAGES: &str = r"Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\Repository\Packages";
         for (root, path) in [(HKEY_CURRENT_USER, PACKAGES)].into_iter().chain(LISTS) {
             sources.extend(Source::reg(root, path));
@@ -587,13 +514,6 @@ mod tests {
         assert_eq!((v[1].place.as_str(), v[2].place.as_str()), (r"C:\B", ""));
     }
     #[test]
-    fn a_game_is_listed_once_and_knows_its_place() {
-        let start = |n: &str, id: &str| App { id: id.into(), name: n.into(), target: id.into(), ..Default::default() };
-        let game = |n: &str, id: &str| App { id: format!("{STEAM}{id}"), name: n.into(), place: format!(r"D:\{id}"), ..Default::default() };
-        let v = with_games(vec![start("Gate II Enhanced", "steam://rungameid/1"), start("Ring", r"C:\ring.exe")], vec![game("Gate II: Enhanced", "1"), game("RING", "2"), game("Other", "3")]);
-        assert_eq!(v.iter().map(|a| (a.name.as_str(), a.place.as_str())).collect::<Vec<_>>(), [("Gate II: Enhanced", r"D:\1"), ("Ring", ""), ("Other", r"D:\3")]);
-    }
-    #[test]
     fn the_shortcut_of_a_deleted_program_is_found() {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         let dir = std::env::temp_dir().join(format!("smooth-left-behind-{}", std::process::id()));
@@ -610,6 +530,9 @@ mod tests {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         for a in all() {
             println!("{} | {} | {}", a.name, a.target, a.place);
+            if is_link(&a.id) {
+                println!("    a link, icon {:?}, {:?}", icon(&a.id, 64).map(|p| (p.w, p.h)), a.remove);
+            }
             if a.target.contains(":\\") && !Path::new(&a.target).exists() {
                 let t = std::time::Instant::now();
                 println!("    deleted, left behind: {:?} ({} ms)", shortcut_to(&a.target), t.elapsed().as_millis());

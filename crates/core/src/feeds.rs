@@ -1,4 +1,4 @@
-//! Parsers for the few things that come from the network, and for Steam's own files.
+//! Parsers for the few things that come from the network.
 use crate::date::Date;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -96,20 +96,6 @@ pub fn weather(json: &str) -> Option<Weather> {
     })
 }
 
-/// `"key" "value"` pairs anywhere in a Valve KeyValues file.
-pub fn vdf<'a>(text: &'a str, key: &str) -> Vec<&'a str> {
-    text.lines()
-        .filter_map(|l| {
-            let mut q = l.split('"');
-            q.next()?;
-            let k = q.next()?;
-            q.next()?;
-            let v = q.next()?;
-            k.eq_ignore_ascii_case(key).then_some(v)
-        })
-        .collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -131,9 +117,5 @@ mod tests {
         .unwrap();
         assert_eq!((w.sky, w.hours.len(), w.hours[0].0, w.days[0].3), (Sky::Rain, 2, 11, Sky::Storm));
         assert!(weather("{}").is_none());
-    }
-    #[test]
-    fn reads_steam() {
-        assert_eq!(vdf("\"AppState\"\n{\n\t\"appid\"\t\t\"322170\"\n\t\"name\"\t\t\"Geometry Dash\"\n}", "name"), ["Geometry Dash"]);
     }
 }

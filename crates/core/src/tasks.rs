@@ -2,6 +2,11 @@
 
 /// The app that is also the desktop.
 pub const EXPLORER: &str = "Microsoft.Windows.Explorer";
+/// Some shortcuts in the Start menu are links that another program follows, such as those of a game shop. There is no
+/// program to be found behind them.
+pub fn is_link(id: &str) -> bool {
+    id.contains("://")
+}
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Task {

@@ -66,7 +66,6 @@ fn network_answers() {
         ],
         |t| drop(feeds::weather(t)),
     );
-    feed(&["\"libraryfolders\"\n{\n \"0\"\n {\n  \"path\"\t\t\"C:\\\\Games\"\n }\n}"], |t| assert!(feeds::vdf(t, "path").len() < 100));
 }
 
 #[test]

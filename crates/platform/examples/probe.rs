@@ -32,7 +32,7 @@ fn main() {
                 println!("second listing {:?}", t.elapsed());
             }
             "apps" => {
-                let v = apps::installed();
+                let v = apps::all();
                 println!("{} apps, {:?}", v.len(), t.elapsed());
                 for a in v.iter().step_by((v.len() / 12).max(1)) {
                     println!("{a:?}");
@@ -40,14 +40,12 @@ fn main() {
                 for a in v.iter().filter(|a| std::env::args().skip(2).any(|n| a.name.to_lowercase().contains(&n.to_lowercase()) || a.target.to_lowercase().contains(&n.to_lowercase()))) {
                     println!("asked for {a:?}");
                 }
-                println!("games: {:?}", apps::steam().iter().map(|a| &a.name).collect::<Vec<_>>());
                 println!("pins: {:#?}", apps::taskbar_pins());
                 println!("in Start: {:#?}", apps::start_pins());
                 println!("recent: {}", apps::recent(8).len());
             }
             "icons" => {
-                for id in
-                    apps::taskbar_pins().into_iter().map(|p| p.id).chain(apps::installed().into_iter().rev().take(std::env::var("ICONS").ok().and_then(|n| n.parse().ok()).unwrap_or(24)).map(|a| a.id))
+                for id in apps::taskbar_pins().into_iter().map(|p| p.id).chain(apps::all().into_iter().rev().take(std::env::var("ICONS").ok().and_then(|n| n.parse().ok()).unwrap_or(24)).map(|a| a.id))
                 {
                     let t = Instant::now();
                     println!("{id}: {:?} {:?}", apps::icon(&id, 64), t.elapsed());

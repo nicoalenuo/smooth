@@ -136,7 +136,6 @@ System sounds = Dźwięki systemowe
 Unmute = Wyłącz wyciszenie
 Mute = Wycisz
 Muted = Wyciszono
-Game = Gra
 App = Aplikacja
 Run as administrator = Uruchom jako administrator
 Unpin from the bar = Odepnij od paska

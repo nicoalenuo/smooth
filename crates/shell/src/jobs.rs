@@ -243,7 +243,6 @@ pub fn uninstall(link: &Link, a: os::apps::App) {
     thread("uninstall", move || {
         let there = || match &a.remove {
             Remove::Entry(e) => os::apps::listed(e),
-            Remove::Steam(_) => os::apps::steam().iter().any(|g| g.id == a.id),
             _ => false,
         };
         let done = match os::apps::uninstall(&a.remove) {

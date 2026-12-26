@@ -41,8 +41,7 @@ fn hit(title: &str, sub: &str, icon: IconRef, (kind, scope): (&'static str, Scop
 }
 
 pub fn app_hit(st: &State, id: &str, score: i32) -> Hit {
-    let kind = if id.starts_with("steam:") { tr("Game") } else { tr("App") };
-    hit(&st.app_name(id), "", IconRef::App(id.into()), (kind, Scope::Apps), Act::Launch(id.into()), score)
+    hit(&st.app_name(id), "", IconRef::App(id.into()), (tr("App"), Scope::Apps), Act::Launch(id.into()), score)
 }
 /// The menu with everything else that can be done with a result.
 pub fn menu(h: &Hit) -> Option<Menu> {
@@ -68,7 +67,7 @@ pub fn place(st: &State, id: &str) -> Option<(char, &'static str, Act)> {
 /// What else can be done with an app: to run it, to have it at hand, to be rid of it.
 pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
     let mut run = vec![];
-    if !id.starts_with("steam:") {
+    if !smooth_core::tasks::is_link(id) {
         run.push((g::SHIELD, tr("Run as administrator"), Act::Admin(id.into())));
     }
     run.extend(place(st, id));
@@ -85,8 +84,7 @@ pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
     v.push(if bar { (g::UNPIN, tr("Unpin from the bar"), Act::Unpin(id.into())) } else { (g::PIN, tr("Pin to the bar"), Act::Pin(id.into())) });
     let gone = match st.app(id).map_or(&Remove::No, |a| &a.remove) {
         Remove::No => vec![],
-        // Steam asks by itself, and the list of Windows has a button of its own.
-        Remove::Steam(_) => vec![(g::DELETE, tr("Uninstall…"), Act::Uninstall(id.into()))],
+        // The list of Windows has a button of its own.
         Remove::List => vec![(g::DELETE, tr("Uninstall…"), Act::Url("ms-settings:appsfeatures".into()))],
         Remove::Package(_) | Remove::Entry(_) => vec![(g::DELETE, tr("Uninstall…"), Act::Open(What::Menu(Menu::Uninstall(id.into()))))],
     };

@@ -21,8 +21,6 @@ pub enum Remove {
     No,
     /// The full name of a package.
     Package(String),
-    /// The number Steam knows a game by.
-    Steam(String),
     /// Its own uninstaller.
     Entry(Entry),
     /// It has none that is known for sure. The list of Windows has to do.
@@ -55,6 +53,8 @@ fn plain(name: &str) -> String {
         match c {
             '(' => depth += 1,
             ')' if depth > 0 => depth -= 1,
+            // Apps are often named by their shortcut, and no file can have these in its name.
+            ':' | '"' | '?' | '*' | '<' | '>' | '|' | '/' | '\\' => {}
             c if depth == 0 => s.extend(fold(c).to_lowercase()),
             _ => {}
         }
@@ -176,6 +176,7 @@ mod tests {
         // The folder of all programs says nothing about any of them.
         assert_eq!(found(&l, "Paint", r"C:\Program Files\Paint\paint.exe"), None);
         assert_eq!(found(&l, "Paint", ""), None);
+        assert_eq!(found(&[e("Gate II: Enhanced", "", "", "x")], "Gate II Enhanced", ""), Some("Gate II: Enhanced"));
     }
     #[test]
     fn the_neighbour_is_left_alone() {

@@ -136,7 +136,6 @@ System sounds = Sonidos del sistema
 Unmute = Activar sonido
 Mute = Silenciar
 Muted = Silenciado
-Game = Juego
 App = Aplicación
 Run as administrator = Ejecutar como administrador
 Unpin from the bar = Desanclar de la barra

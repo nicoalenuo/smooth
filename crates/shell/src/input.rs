@@ -926,7 +926,7 @@ impl App {
                     let hit = self.st.results.get(self.st.selected).cloned();
                     if let Some(h) = hit {
                         let admin = match &h.act {
-                            Act::Launch(id) if ctrl && !id.starts_with("steam:") => Some(Act::Admin(id.clone())),
+                            Act::Launch(id) if ctrl && !smooth_core::tasks::is_link(id) => Some(Act::Admin(id.clone())),
                             _ => None,
                         };
                         self.act(admin.unwrap_or(h.act), self.keyboard());
