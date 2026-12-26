@@ -93,6 +93,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.month = true;
             What::Home
         }
+        "in-use" => {
+            st.tab = Tab::Notes;
+            st.in_use.microphone = vec![r"C:\Chat\Chat.exe".into()];
+            st.in_use.camera = vec![r"C:\Chat\Chat.exe".into(), r"C:\Meet\Meeting.exe".into()];
+            What::Home
+        }
         "notes" => {
             st.tab = Tab::Notes;
             What::Home

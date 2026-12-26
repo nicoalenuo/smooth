@@ -84,7 +84,6 @@ pub fn draw(ui: &mut Ui) {
     for (gl, l, act) in [
         // Behind a menu, so that no single click turns the computer off.
         (g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
-        (g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
         (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into())),
     ] {
         let b = foot.cut_right(40.0);

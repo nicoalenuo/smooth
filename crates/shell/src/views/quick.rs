@@ -2,7 +2,6 @@
 use super::bar::{battery_glyph, device_glyph, net_glyph, percent, tray_icons, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::color::Color;
 use smooth_core::config::{Small, Wide};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
@@ -54,28 +53,11 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     s.tip = Some(tip);
     ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
 }
-/// Every program that uses the microphone or the camera, by name.
-fn used_by(st: &State, list: &[String]) -> String {
-    // Desktop programs are known by their path, the others by the first part of their id.
-    let name = |w: &String| st.apps.iter().find(|a| a.id.split('!').next() == Some(w.as_str()) || a.target.eq_ignore_ascii_case(w)).map_or_else(|| st.app_name(w), |a| a.name.clone());
-    let mut names: Vec<String> = list.iter().map(name).collect();
-    names.sort();
-    names.dedup();
-    names.join(", ")
-}
-/// The lines at the bottom: the battery, and who is listening or watching.
-fn foot(st: &State) -> Vec<(char, Color, String)> {
-    let mut v = vec![];
-    if let Some(b) = &st.battery {
-        let left = b.minutes.map(|m| format!(" · {}", smooth_core::date::span(m as i64 * 60))).unwrap_or_default();
-        v.push((battery_glyph(b), st.pal.text, format!("{}%{left}", b.percent)));
-    }
-    for (glyph, color, what, list) in [(g::MIC, st.pal.warn, tr("Microphone"), &st.in_use.microphone), (g::CAMERA, st.pal.good, tr("Camera"), &st.in_use.camera)] {
-        if !list.is_empty() {
-            v.push((glyph, color, format!("{what}: {}", used_by(st, list))));
-        }
-    }
-    v
+/// The line at the bottom: the battery.
+fn foot(st: &State) -> Option<(char, String)> {
+    let b = st.battery.as_ref()?;
+    let left = b.minutes.map(|m| format!(" · {}", smooth_core::date::span(m as i64 * 60))).unwrap_or_default();
+    Some((battery_glyph(b), format!("{}%{left}", b.percent)))
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
     st.screens.iter().find(|s| s.monitor == ctx.monitor)
@@ -98,11 +80,8 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let n = in_menu(st, ctx).len().div_ceil(TRAY_COLS) as f32;
             let tray = if n > 0.0 { space::LABEL + n * 42.0 + GAP } else { 0.0 };
-            // With no lines below it, the gap after the last part goes too.
-            let foot = match foot(st).len() {
-                0 => -GAP,
-                lines => lines as f32 * LINE,
-            };
+            // With no line below it, the gap after the last part goes too.
+            let foot = if foot(st).is_some() { LINE } else { -GAP };
             PAD * 2.0 + 2.0 * (62.0 + GAP) + sliders * (38.0 + GAP) + 2.0 * (66.0 + GAP) + tray + foot
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
@@ -301,9 +280,9 @@ fn main(ui: &mut Ui, mut a: Rect) {
         }
         a.cut_top(GAP);
     }
-    for (glyph, color, text) in foot(st) {
+    if let Some((glyph, text)) = foot(st) {
         let mut line = a.cut_top(LINE);
-        ui.p.icon(glyph, line.cut_left(24.0), 16.0, color);
+        ui.p.icon(glyph, line.cut_left(24.0), 16.0, c.text);
         line.cut_left(6.0);
         ui.text(&text, line, font::SMALL, 400, c.dim);
     }
@@ -580,18 +559,6 @@ mod tests {
         st.tray.truncate(3);
         assert_eq!(tray_icons(&st, ctx), (vec![0, 1, 2], vec![]));
         assert_eq!(size(&st, ctx, Quick::Main), empty);
-    }
-    #[test]
-    fn everyone_who_listens_is_named() {
-        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
-        let mut st = State::new(Default::default(), look);
-        assert!(foot(&st).is_empty());
-        st.apps = vec![smooth_platform::apps::App { id: "Phone_8wek!App".into(), name: "Phone".into(), ..Default::default() }];
-        st.in_use.microphone = vec!["Phone_8wek".into(), r"C:\Chat\Chat.exe".into(), r"C:\Chat\Chat.exe".into()];
-        st.in_use.camera = vec![r"C:\Chat\Chat.exe".into()];
-        let lines = foot(&st);
-        assert_eq!((lines[0].0, lines[1].0, lines.len()), (g::MIC, g::CAMERA, 2));
-        assert!(lines[0].2.ends_with(": Chat, Phone") && lines[1].2.ends_with(": Chat"), "{lines:?}");
     }
     #[test]
     fn mixer_keeps_volume_and_tray_in_place() {

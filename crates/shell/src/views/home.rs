@@ -3,6 +3,7 @@ use super::bar::greeting;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
+use smooth_core::color::Color;
 use smooth_core::config::Card;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
@@ -11,6 +12,8 @@ use space::{GAP, PAD};
 
 const W: f32 = 456.0;
 const LIST: f32 = 186.0;
+/// Someone who uses the microphone or the camera.
+const USE: f32 = 54.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -53,7 +56,10 @@ fn cards(st: &State) -> Vec<(Card, f32)> {
     let h = &st.cfg.home;
     let tall = |c: Card| match c {
         Card::Timer => h.timer.then_some(52.0),
-        Card::Lists => tab(st).map(|_| list_head(st) + LIST),
+        Card::Lists => {
+            let used = uses(st).len() as f32 * USE;
+            tab(st).map(|_| list_head(st) + LIST + used).or((used > 0.0).then_some(used))
+        }
         Card::Calendar => h.calendar.then(|| 34.0 + 22.0 + weeks(st) as f32 * 40.0 + agenda_height(st)),
     };
     h.cards.iter().filter_map(|c| Some((*c, tall(*c)?))).collect()
@@ -98,9 +104,38 @@ pub fn draw(ui: &mut Ui) {
     }
 }
 
+/// Who is listening or watching right now: what for, and their names.
+fn uses(st: &State) -> Vec<(char, Color, &'static str, String)> {
+    // Desktop programs are known by their path, the others by the first part of their id.
+    let name = |w: &String| st.apps.iter().find(|a| a.id.split('!').next() == Some(w.as_str()) || a.target.eq_ignore_ascii_case(w)).map_or_else(|| st.app_name(w), |a| a.name.clone());
+    let row = |(glyph, color, what, list): (char, Color, &'static str, &Vec<String>)| {
+        let mut names: Vec<String> = list.iter().map(name).collect();
+        names.sort();
+        names.dedup();
+        (!names.is_empty()).then(|| (glyph, color, what, names.join(", ")))
+    };
+    [(g::MIC, st.pal.warn, tr("Using the microphone"), &st.in_use.microphone), (g::CAMERA, st.pal.good, tr("Using the camera"), &st.in_use.camera)].into_iter().filter_map(row).collect()
+}
+/// They stay above the notifications, which look the same but scroll.
+fn in_use(ui: &mut Ui, a: &mut Rect) {
+    for (glyph, color, what, names) in uses(ui.st) {
+        let mut r = a.cut_top(USE);
+        r.h -= 6.0;
+        ui.p.fill(r, space::ROW_ROUND, color.alpha(0.12));
+        r.cut_left(space::ROW);
+        let i = r.cut_left(34.0).center(32.0, 32.0);
+        ui.p.circle(i.cx(), i.cy(), 16.0, color.alpha(0.2));
+        ui.p.icon(glyph, i, 15.0, color);
+        r.cut_left(10.0);
+        r.cut_right(space::ROW);
+        ui.text(&names, rect(r.x, r.cy() - 18.0, r.w, 19.0), font::BODY, 600, ui.c.text);
+        ui.text(what, rect(r.x, r.cy() + 1.0, r.w, 16.0), font::SMALL, 400, ui.c.dim);
+    }
+}
+
 fn lists(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
-    let Some(on) = tab(st) else { return };
+    let Some(on) = tab(st) else { return in_use(ui, &mut a) };
     let name = |t: Tab| {
         let (name, n) = match t {
             Tab::Stash => (tr("Stash"), 0),
@@ -128,6 +163,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     } else {
         ui.text(&name(on), head.inset(space::ROW, 0.0), font::SMALL, 600, ui.c.dim);
     }
+    in_use(ui, &mut a);
     let list = a;
     let rows = rows(st, on);
     if rows == 0 {
@@ -327,4 +363,23 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
             ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), font::SMALL, 400, c.faint);
         }
     }
+}
+
+#[test]
+fn everyone_who_listens_is_named() {
+    let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
+    let mut st = State::new(Default::default(), look);
+    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let quiet = size(&st, ctx).1;
+    assert!(uses(&st).is_empty());
+    st.apps = vec![smooth_platform::apps::App { id: "Phone_8wek!App".into(), name: "Phone".into(), ..Default::default() }];
+    st.in_use.microphone = vec!["Phone_8wek".into(), r"C:\Chat\Chat.exe".into(), r"C:\Chat\Chat.exe".into()];
+    st.in_use.camera = vec![r"C:\Chat\Chat.exe".into()];
+    let v = uses(&st);
+    assert_eq!((v[0].0, v[1].0, v.len()), (g::MIC, g::CAMERA, 2));
+    assert_eq!((v[0].3.as_str(), v[1].3.as_str()), ("Chat, Phone", "Chat"));
+    assert_eq!(size(&st, ctx).1, quiet + 2.0 * USE);
+    // Even with nothing else in that place.
+    (st.cfg.home.notifications, st.cfg.home.stash) = (false, false);
+    assert!(cards(&st).contains(&(Card::Lists, 2.0 * USE)));
 }
