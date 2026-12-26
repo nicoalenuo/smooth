@@ -4,6 +4,7 @@ use crate::image::{self, Pixels};
 use crate::util::{hwnd, id, reg_bytes, reg_keys, reg_text, reg_u32, text};
 use crate::Post;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -189,10 +190,66 @@ fn nvidia(known: &[Icon]) -> Option<(Request, Pixels)> {
     Some((Request { what: ADD, hwnd: id(h), uid: UID, flags, callback: CALLBACK, tip, ..Default::default() }, image))
 }
 
+/// Does Explorer show this icon? It has no place for one that is hidden.
+fn shown(h: HWND, uid: u32) -> bool {
+    let i = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: h, uID: uid, ..Default::default() };
+    unsafe { Shell_NotifyIconGetRect(&i) }.is_ok_and(|r| r.right > r.left)
+}
+/// What an icon expects to be told, and in which version, for programs that do not say it twice.
+fn habits(path: &str, uid: u32) -> (u32, u32) {
+    if uid == 0 && path.ends_with("\\spotify.exe") {
+        (0xE000, 3)
+    } else {
+        (0, 0)
+    }
+}
+/// The end of a path in small letters. Windows writes some folders as a number in braces.
+fn tail(path: &str) -> String {
+    let path = path.to_lowercase();
+    match path.split_once('}') {
+        Some((a, b)) if a.starts_with('{') => b.into(),
+        _ => path,
+    }
+}
+/// Icons that Explorer shows and nobody sent here: not every program answers when it is asked again. Windows
+/// remembers what they look like.
+fn forgotten(known: &[Icon]) -> Vec<(Request, u32, Pixels)> {
+    const LIST: &str = r"Control Panel\NotifyIconSettings";
+    let mut paths = HashMap::new();
+    let mut path = |h: HWND| paths.entry(crate::wins::pid(h)).or_insert_with_key(|pid| crate::util::process_path(*pid).unwrap_or_default().to_lowercase()).clone();
+    let have: Vec<(String, u32)> = known.iter().map(|i| (path(hwnd(i.hwnd)), i.uid)).collect();
+    let mut windows = vec![];
+    for parent in [None, Some(HWND_MESSAGE)] {
+        let mut last = None;
+        // The order may change meanwhile; do not go in circles.
+        for _ in 0..5000 {
+            let Ok(h) = (unsafe { FindWindowExW(parent, last, None, None) }) else { break };
+            windows.push((h, path(h)));
+            last = Some(h);
+        }
+    }
+    let mut out = vec![];
+    for k in reg_keys(HKEY_CURRENT_USER, LIST).into_iter().map(|k| format!("{LIST}\\{k}")) {
+        let (Some(uid), Some(exe)) = (reg_u32(HKEY_CURRENT_USER, &k, "UID"), reg_text(HKEY_CURRENT_USER, &k, "ExecutablePath")) else { continue };
+        let exe = tail(&exe);
+        if exe.is_empty() || have.iter().any(|(p, u)| *u == uid && p.ends_with(&exe)) {
+            continue;
+        }
+        let Some((h, path)) = windows.iter().find(|(h, p)| p.ends_with(&exe) && shown(*h, uid)) else { continue };
+        let Some(image) = reg_bytes(HKEY_CURRENT_USER, &k, "IconSnapshot").and_then(|b| image::decode(&b, 64).ok()) else { continue };
+        let tip = reg_text(HKEY_CURRENT_USER, &k, "InitialTooltip").unwrap_or_default();
+        let (callback, version) = habits(path, uid);
+        out.push((Request { what: ADD, hwnd: id(*h), uid, flags: NIF_MESSAGE.0 | NIF_ICON.0 | NIF_TIP.0, callback, tip, ..Default::default() }, version, image));
+    }
+    out
+}
+
 struct Host {
     icons: Vec<Icon>,
     post: Post<Event>,
     since: Instant,
+    /// How often it has been looked after.
+    turns: u32,
 }
 thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
@@ -312,13 +369,28 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 // Asks the taskbar, which is this very window, so the list must not be borrowed meanwhile.
                 let known = HOST.with_borrow(|host| host.as_ref().filter(|h| h.since.elapsed() < LOOK_BACK).map(|h| h.icons.clone()));
-                let missed = known.and_then(|k| nvidia(&k));
+                let missed = known.as_ref().and_then(|k| nvidia(k));
+                // Some come back hidden, which Explorer does not mind when it has them already.
+                let out: Vec<_> = known.iter().flatten().filter(|i| i.hidden && i.guid == 0 && shown(hwnd(i.hwnd), i.uid)).map(|i| (i.hwnd, i.uid)).collect();
+                // The programs had their time to answer by the second turn; this takes a little longer, so not every time.
+                let turn = HOST.with_borrow_mut(|host| host.as_mut().map_or(0, |h| (h.turns, h.turns += 1).0));
+                let lost = known.as_ref().filter(|_| turn % 5 == 2).map(|k| forgotten(k)).unwrap_or_default();
                 let changed = HOST.with_borrow_mut(|host| {
                     let host = host.as_mut()?;
                     let n = host.icons.len();
                     host.icons.retain(|i| IsWindow(Some(hwnd(i.hwnd))).as_bool());
                     let gone = n != host.icons.len();
-                    let new = missed.is_some_and(|(r, image)| apply(&mut host.icons, &r, |_| Some(image.clone())) == Some(true));
+                    let mut new = missed.is_some_and(|(r, image)| apply(&mut host.icons, &r, |_| Some(image.clone())) == Some(true));
+                    for (r, version, image) in lost {
+                        new |= apply(&mut host.icons, &r, |_| Some(image.clone())) == Some(true);
+                        if let Some(i) = host.icons.iter_mut().find(|i| (i.hwnd, i.uid) == (r.hwnd, r.uid)) {
+                            i.version = version;
+                        }
+                    }
+                    for i in host.icons.iter_mut().filter(|i| out.contains(&(i.hwnd, i.uid))) {
+                        i.hidden = false;
+                        new = true;
+                    }
                     (gone || new).then(|| (host.post.clone(), host.icons.clone()))
                 });
                 if let Some((p, i)) = changed {
@@ -351,7 +423,7 @@ pub fn start(post: Post<Event>) {
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
-        HOST.set(Some(Host { icons: vec![], post, since: Instant::now() }));
+        HOST.set(Some(Host { icons: vec![], post, since: Instant::now(), turns: 0 }));
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         // Programs look for the notification area inside.
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
@@ -397,11 +469,23 @@ pub enum Click {
 /// Tell the icon's owner it was clicked at a point on screen.
 pub fn click(i: &Icon, c: Click, x: i32, y: i32) {
     unsafe {
-        if i.callback == 0 || !IsWindow(Some(hwnd(i.hwnd))).as_bool() {
+        if !IsWindow(Some(hwnd(i.hwnd))).as_bool() {
             return;
         }
         let mut pid = 0;
         GetWindowThreadProcessId(hwnd(i.hwnd), Some(&mut pid));
+        if i.callback == 0 {
+            // It never told us what it wants to hear. Its window is better than nothing.
+            let mut last = None;
+            for _ in 0..5000 {
+                let Ok(h) = FindWindowExW(None, last, None, None) else { return };
+                if crate::wins::pid(h) == pid && IsWindowVisible(h).as_bool() && GetWindowTextLengthW(h) > 0 {
+                    return crate::wins::activate(id(h));
+                }
+                last = Some(h);
+            }
+            return;
+        }
         let _ = AllowSetForegroundWindow(pid);
         let modern = i.version >= 4;
         let send = |msg: u32| {
@@ -493,6 +577,25 @@ mod tests {
         go(&mut l, named(DELETE, 67296, 0));
         go(&mut l, named(ADD, 72951, 0));
         assert_eq!(l[0].pin_key, key);
+    }
+    #[test]
+    fn programs_are_known_by_the_end_of_their_path() {
+        assert_eq!(tail(r"{6D809377-6AF0-444B-8957-A3773F02200E}\Steam\Steam.exe"), r"\steam\steam.exe");
+        assert_eq!(tail(r"C:\Users\A}b\App.exe"), r"c:\users\a}b\app.exe");
+        assert_eq!(habits(r"c:\apps\spotify.exe", 0), (0xE000, 3));
+        assert_eq!(habits(r"c:\apps\notspotify.exe", 0), (0, 0));
+    }
+    #[test]
+    #[ignore = "shows what is on this very PC"]
+    fn icons_explorer_has() {
+        // Reading pictures needs what every thread of ours starts with.
+        let _ = unsafe { windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED) };
+        let t = Instant::now();
+        let all = forgotten(&[]);
+        println!("{} ms", t.elapsed().as_millis());
+        for (r, version, p) in &all {
+            println!("{} uid {} callback {:x} v{version} picture {}x{}", r.tip, r.uid, r.callback, p.w, p.h);
+        }
     }
     #[test]
     fn rubbish_is_refused() {
