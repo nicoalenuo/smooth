@@ -182,7 +182,7 @@ fn timer(ui: &mut Ui, r: Rect) {
 fn rows(st: &State, t: Tab) -> usize {
     match t {
         Tab::Stash => st.stash.items.len(),
-        Tab::Notes => st.notes.len(),
+        Tab::Notes => st.note_rows().len(),
     }
 }
 fn row_height(t: Tab) -> f32 {
@@ -229,14 +229,29 @@ pub fn body(ui: &mut Ui) {
             ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
         }
         Tab::Notes => {
-            for n in &st.notes {
+            for (n, more) in st.note_rows() {
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 ui.spot(hit, &format!("{}: {}. {}", n.app, n.title, n.body), 12.0, Act::NoteOpen(n.id));
                 r.cut_left(8.0);
                 ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
                 r.cut_left(10.0);
-                ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                let (x, from) = (r.cut_right(30.0).center(28.0, 28.0), sent_by(n).to_string());
+                let open = st.unfolded.contains(&from);
+                if more > 0 && !open {
+                    ui.icon_button(x, g::CLOSE, tr("Dismiss all"), Act::NotesDismiss(from.clone()));
+                } else {
+                    ui.icon_button(x, g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                }
+                if more > 0 {
+                    // The others of this program wait behind it.
+                    let b = r.cut_right(50.0).center(44.0, 26.0);
+                    if open {
+                        ui.icon_button(b, g::UP, tr("Show less"), Act::NotesFold(from));
+                    } else {
+                        ui.button(b, None, &format!("+{more}"), Kind::Normal, Act::NotesFold(from)).label = format!("{}: +{more}", n.app);
+                    }
+                }
                 ui.right(&ago(st, n.at), rect(r.right() - 60.0, r.y + 8.0, 56.0, 16.0), 11.5, 400, c.faint);
                 ui.text(&n.title, rect(r.x, r.y + 6.0, r.w - 64.0, 20.0), 13.0, 600, c.text);
                 let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };

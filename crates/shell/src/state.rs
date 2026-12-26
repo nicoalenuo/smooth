@@ -187,6 +187,10 @@ pub enum Act {
     Edit(String),
     NoteOpen(u32),
     NoteDismiss(u32),
+    /// Everything one program has sent, by `sent_by`.
+    NotesDismiss(String),
+    /// Show all of that, or only the newest again.
+    NotesFold(String),
     NotesClear,
     CopyCode,
     Day(Date),
@@ -378,6 +382,8 @@ pub struct State {
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
+    /// Programs whose notifications are all in the list, not only the newest.
+    pub unfolded: HashSet<String>,
     pub toast: Option<Toast>,
     pub code: Option<Code>,
     pub shot: Option<Shot>,
@@ -416,6 +422,15 @@ pub struct State {
     pub main: isize,
     pub claude_ready: bool,
     pub autostart: bool,
+}
+
+/// What tells the notifications of one program from those of another.
+pub fn sent_by(n: &os::notify::Note) -> &str {
+    if n.aumid.is_empty() {
+        &n.app
+    } else {
+        &n.aumid
+    }
 }
 
 impl State {
@@ -460,6 +475,7 @@ impl State {
             top: vec![],
             notes: vec![],
             notes_denied: false,
+            unfolded: Default::default(),
             toast: None,
             code: None,
             shot: None,
@@ -616,6 +632,28 @@ impl State {
     pub fn unread(&self) -> usize {
         self.notes.len()
     }
+    /// Nothing to say, and nothing can be dropped on it either: then the pill is not on the bar.
+    pub fn pill_rests(&self) -> bool {
+        !self.cfg.home.stash && self.pill() == Pill::Idle
+    }
+    /// The list of notifications, those of one program together. With the newest of each comes how many more there are;
+    /// they are in the list only while the program is unfolded.
+    pub fn note_rows(&self) -> Vec<(&os::notify::Note, usize)> {
+        let (mut seen, mut out) = (vec![], vec![]);
+        for n in &self.notes {
+            let from = sent_by(n);
+            if seen.contains(&from) {
+                continue;
+            }
+            seen.push(from);
+            let rest: Vec<_> = self.notes.iter().filter(|o| sent_by(o) == from).skip(1).collect();
+            out.push((n, rest.len()));
+            if self.unfolded.contains(from) {
+                out.extend(rest.into_iter().map(|o| (o, 0)));
+            }
+        }
+        out
+    }
 }
 
 #[cfg(test)]
@@ -643,6 +681,16 @@ mod tests {
         // With a single bar nothing may go missing.
         st.cfg.bar.all_screens = false;
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
+    }
+    #[test]
+    fn a_program_with_much_to_say_takes_one_row() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None });
+        let note = |id, app: &str, aumid: &str| os::notify::Note { id, app: app.into(), aumid: aumid.into(), title: "x".into(), body: String::new(), at: 0, face: None, link: None };
+        st.notes = vec![note(5, "Chat", "chat"), note(4, "Mail", ""), note(3, "Chat", "chat"), note(2, "Chat", "chat"), note(1, "Other", "")];
+        let rows = |st: &State| st.note_rows().iter().map(|r| (r.0.id, r.1)).collect::<Vec<_>>();
+        assert_eq!(rows(&st), [(5, 2), (4, 0), (1, 0)]);
+        st.unfolded.insert("chat".into());
+        assert_eq!(rows(&st), [(5, 2), (3, 0), (2, 0), (4, 0), (1, 0)]);
     }
     #[test]
     fn a_holiday_lasts_all_day() {

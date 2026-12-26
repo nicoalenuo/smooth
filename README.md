@@ -28,12 +28,12 @@ three speeds.
 
 **The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
 notification, a volume change, a microphone or camera in use, a login code to copy. While music plays there is a button to pause it,
-and a click opens the player alone: every app that has something to play, each with its own buttons. So it does when there is nothing
-to tell. The clock has a dot next to it while there are notifications, and opens the home panel:
+and a click opens the player alone: every app that has something to play, each with its own buttons. With nothing to tell it leaves the
+bar, unless the stash is on: then it stays, to drop things on. The clock has a dot next to it while there are notifications, and opens the home panel:
 
 - timer and focus mode;
 - stash: your last screenshots, and the files and texts you dropped on the pill, ready to be dragged out again into any program;
-- notifications, and a calendar with the events of the addresses you add.
+- notifications, one row for each program until you unfold it, and a calendar with the events of the addresses you add.
 
 Drag the cards and the tabs to arrange them. The tiles of the quick settings and the apps pinned in Start move the same way.
 

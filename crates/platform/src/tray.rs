@@ -38,6 +38,11 @@ impl Icon {
     pub fn of_windows(&self) -> bool {
         (0x7820_AE73..=0x7820_AE76).contains(&(self.guid as u32))
     }
+
+    /// The shield of Windows Security, which comes without a name.
+    pub fn of_security(&self) -> bool {
+        self.guid as u32 == 0xBA82_E2DC
+    }
 }
 
 fn pin_key(r: &Request, by_guid: bool) -> String {

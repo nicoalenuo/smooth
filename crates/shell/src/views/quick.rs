@@ -2,6 +2,7 @@
 use super::bar::{battery_glyph, net_glyph, percent, tray_icons, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
+use smooth_core::color::Color;
 use smooth_core::config::{Small, Wide};
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
@@ -11,6 +12,7 @@ use std::rc::Rc;
 const W: f32 = 384.0;
 const PAD: f32 = 16.0;
 const TRAY_COLS: usize = 8;
+const LINE: f32 = 24.0;
 
 fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
@@ -27,7 +29,9 @@ fn in_menu(st: &State, ctx: Ctx) -> Vec<usize> {
 
 fn tray_label(st: &State, i: usize) -> String {
     let tip = &st.tray[i].tip;
-    if tip.is_empty() {
+    if tip.is_empty() && st.tray[i].of_security() {
+        tr("Windows Security").to_string()
+    } else if tip.is_empty() {
         tr("App in the background").to_string()
     } else {
         tip.replace(['\r', '\n'], " ")
@@ -44,6 +48,29 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
     ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
+}
+/// Every program that uses the microphone or the camera, by name.
+fn used_by(st: &State, list: &[String]) -> String {
+    // Desktop programs are known by their path, the others by the first part of their id.
+    let name = |w: &String| st.apps.iter().find(|a| a.id.split('!').next() == Some(w.as_str()) || a.target.eq_ignore_ascii_case(w)).map_or_else(|| st.app_name(w), |a| a.name.clone());
+    let mut names: Vec<String> = list.iter().map(name).collect();
+    names.sort();
+    names.dedup();
+    names.join(", ")
+}
+/// The lines at the bottom: the battery, and who is listening or watching.
+fn foot(st: &State) -> Vec<(char, Color, String)> {
+    let mut v = vec![];
+    if let Some(b) = &st.battery {
+        let left = b.minutes.map(|m| format!(" · {}", smooth_core::date::span(m as i64 * 60))).unwrap_or_default();
+        v.push((battery_glyph(b), st.pal.text, format!("{}%{left}", b.percent)));
+    }
+    for (glyph, color, what, list) in [(g::MIC, st.pal.warn, tr("Microphone"), &st.in_use.microphone), (g::CAMERA, st.pal.good, tr("Camera"), &st.in_use.camera)] {
+        if !list.is_empty() {
+            v.push((glyph, color, format!("{what}: {}", used_by(st, list))));
+        }
+    }
+    v
 }
 fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
     st.screens.iter().find(|s| s.monitor == ctx.monitor)
@@ -65,7 +92,14 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let n = in_menu(st, ctx).len().div_ceil(TRAY_COLS) as f32;
-            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
+            let tray = if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 };
+            // With no lines below it, the gap after the last part goes too.
+            let foot = match foot(st).len() {
+                0 if n > 0.0 => -8.0,
+                0 => -12.0,
+                lines => lines as f32 * LINE,
+            };
+            PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + tray + foot
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
         Quick::Tray => (PAD * 2.0 + 48.0 + tray(st).len().max(1) as f32 * 46.0).min(500.0),
@@ -258,27 +292,19 @@ fn main(ui: &mut Ui, mut a: Rect) {
         }
         a.cut_top(8.0);
     }
-    let mut foot = a.cut_top(36.0);
-    ui.icon_button(foot.cut_right(36.0), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General)));
-    if let Some(b) = &st.battery {
-        ui.p.icon(battery_glyph(b), foot.cut_left(24.0), 18.0, c.text);
-        foot.cut_left(6.0);
-        let left = b.minutes.map(|m| format!(" · {}", smooth_core::date::span(m as i64 * 60))).unwrap_or_default();
-        ui.text(&format!("{}%{left}", b.percent), foot, 12.5, 400, c.dim);
-    } else if let Some(m) = st.in_use.microphone.first() {
-        ui.p.icon(g::MIC, foot.cut_left(20.0), 14.0, c.warn);
-        foot.cut_left(6.0);
-        ui.text(&format!("{} {}", st.app_name(m), tr("is listening")), foot, 12.5, 400, c.dim);
+    for (glyph, color, text) in foot(st) {
+        let mut line = a.cut_top(LINE);
+        ui.p.icon(glyph, line.cut_left(24.0), 16.0, color);
+        line.cut_left(6.0);
+        ui.text(&text, line, 12.5, 400, c.dim);
     }
 }
 
 fn shortcuts(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let focus = st.timer.as_ref().is_some_and(|t| t.focus);
     let tile = |s: Small| -> (char, &'static str, Option<bool>, Act) {
         match s {
             Small::Quiet => (g::BELL, tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
-            Small::Focus => (g::FOCUS, tr("Focus"), Some(focus), if focus { Act::TimerStop } else { Act::Focus }),
             Small::Theme => {
                 let dark = c.dark;
                 let turn = Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark }));
@@ -292,7 +318,7 @@ fn shortcuts(ui: &mut Ui, mut a: Rect) {
         }
     };
     for row in st.cfg.quick.small.chunks(4) {
-        for (s, r) in row.iter().zip(a.cut_top(66.0).columns(4, 8.0)) {
+        for (s, r) in row.iter().zip(a.cut_top(66.0).columns(row.len(), 8.0)) {
             let (gl, l, on, act) = tile(*s);
             let from = ui.out.spots.len();
             small(ui, r, gl, l, on, act);
@@ -522,6 +548,18 @@ mod tests {
         st.tray.truncate(3);
         assert_eq!(tray_icons(&st, ctx), (vec![0, 1, 2], vec![]));
         assert_eq!(size(&st, ctx, Quick::Main), empty);
+    }
+    #[test]
+    fn everyone_who_listens_is_named() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        assert!(foot(&st).is_empty());
+        st.apps = vec![smooth_platform::apps::App { id: "Phone_8wek!App".into(), name: "Phone".into(), ..Default::default() }];
+        st.in_use.microphone = vec!["Phone_8wek".into(), r"C:\Chat\Chat.exe".into(), r"C:\Chat\Chat.exe".into()];
+        st.in_use.camera = vec![r"C:\Chat\Chat.exe".into()];
+        let lines = foot(&st);
+        assert_eq!((lines[0].0, lines[1].0, lines.len()), (g::MIC, g::CAMERA, 2));
+        assert!(lines[0].2.ends_with(": Chat, Phone") && lines[1].2.ends_with(": Chat"), "{lines:?}");
     }
     #[test]
     fn mixer_keeps_volume_and_tray_in_place() {

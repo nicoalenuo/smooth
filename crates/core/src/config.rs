@@ -67,7 +67,7 @@ choice!(
 );
 choice!(
     /// The small ones below them.
-    Small { Quiet, Focus, Theme, Screenshot, Picker, NightLight, Cast, Access }
+    Small { Quiet, Theme, Screenshot, Picker, NightLight, Cast, Access }
 );
 
 impl Size {

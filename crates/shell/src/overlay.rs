@@ -364,6 +364,8 @@ impl Overlay {
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
 
+        // The pill is not there while it has nothing to say. Alone it still comes over the edge, and goes back that way.
+        let mut rises = false;
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
@@ -414,7 +416,9 @@ impl Overlay {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
-                    if first || !self.side.shows(*i) {
+                    let alone = !first && self.side == Side::Pill && *i == Island::Pill;
+                    rises |= alone;
+                    if first || alone || !self.side.shows(*i) {
                         c.stow()?;
                         s.glass.show()?;
                     } else {
@@ -426,13 +430,16 @@ impl Overlay {
             }
         }
         for (i, s) in old {
-            s.glass.pop_out(motion.popover())?;
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
+            let sinks = c.as_ref().is_some_and(|c| c.leaving().is_some());
+            s.glass.pop_out(if sinks { motion.sinking() } else { motion.popover() })?;
             self.leaving.push((s, c));
         }
 
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
+        } else if rises {
+            self.carry(st, motion, None, |i| (i == Island::Pill).then_some(true));
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 

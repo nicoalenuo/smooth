@@ -186,14 +186,21 @@ impl App {
             }
             Act::NoteOpen(id) => {
                 let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
-                self.dismiss(id);
+                self.dismiss(vec![id]);
                 match note {
                     Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
                     Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
                     _ => {}
                 }
             }
-            Act::NoteDismiss(id) => self.dismiss(id),
+            Act::NoteDismiss(id) => self.dismiss(vec![id]),
+            Act::NotesDismiss(from) => self.dismiss(self.st.notes.iter().filter(|n| sent_by(n) == from).map(|n| n.id).collect()),
+            Act::NotesFold(from) => {
+                if !self.st.unfolded.remove(&from) {
+                    self.st.unfolded.insert(from);
+                }
+                self.dirty |= topic::NOTES;
+            }
             Act::NotesClear => {
                 let _ = self.to.notes.send(notify::Cmd::Clear);
                 self.st.notes.clear();
@@ -441,13 +448,15 @@ impl App {
             self.close(true);
         }
     }
-    fn dismiss(&mut self, id: u32) {
-        if id != 0 {
-            let _ = self.to.notes.send(notify::Cmd::Remove(id));
-            self.st.notes.retain(|n| n.id != id);
-        }
-        if self.st.toast.as_ref().is_some_and(|t| t.note.id == id) {
+    fn dismiss(&mut self, mut ids: Vec<u32>) {
+        if self.st.toast.as_ref().is_some_and(|t| ids.contains(&t.note.id)) {
             self.st.toast = None;
+        }
+        // Our own messages are not in the list of Windows.
+        ids.retain(|id| *id != 0);
+        if !ids.is_empty() {
+            self.st.notes.retain(|n| !ids.contains(&n.id));
+            let _ = self.to.notes.send(notify::Cmd::Remove(ids));
         }
         self.dirty |= topic::NOTES;
     }

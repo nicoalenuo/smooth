@@ -21,6 +21,9 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    if st.pill_rests() && grown.is_none_or(|g| g.0 != Island::Pill) {
+        items.retain(|i| i.kind != Island::Pill);
+    }
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     // Tray icons that are nowhere else must not be lost.
@@ -148,6 +151,19 @@ mod tests {
         st.cfg.bar.all_tray = true;
         st.cfg.repair();
         assert!(on_bar(&st, 1920.0) && on_bar(&st, 700.0));
+    }
+
+    #[test]
+    fn a_pill_with_nothing_to_say_is_not_on_the_bar() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let mut there = |st: &State, grown: Option<(Island, (f32, f32))>| islands(st, &sh, &mut ctx, grown).iter().any(|i| i.0 == Island::Pill);
+        assert!(there(&st, None), "the stash takes what is dropped on it");
+        st.cfg.home.stash = false;
+        assert!(!there(&st, None));
+        assert!(there(&st, Some((Island::Pill, (456.0, 700.0)))), "a panel grows out of it");
+        st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        assert!(there(&st, None));
     }
 
     #[test]
