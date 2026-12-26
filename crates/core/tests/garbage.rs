@@ -109,7 +109,9 @@ fn plan_limits() {
 
 #[test]
 fn typed_text() {
-    feed(&["1h 30m", "2,5 min", "1:30"], |t| drop(quickadd::duration(t)));
+    feed(&["1h 30m", "2,5 min", "1:30"], |t| {
+        let _ = quickadd::duration(t);
+    });
     feed(&["2*(3+4)^2/sqrt(2)", "15% of 80", "-2^-3^2"], |t| drop(calc::eval(t).map(calc::show)));
     feed(&["Your code is 482 913", "Kod: 4829-13, ważny 5 minut", "G-482913 is your verification code"], |t| drop(codes::find(t)));
     feed(&["yt lo fi", "github.com/x?a=b", "wiki Łódź"], |t| {

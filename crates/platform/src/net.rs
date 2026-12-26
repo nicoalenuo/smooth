@@ -381,17 +381,15 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         });
                     }
                 }
-                Cmd::Linked(id, on, left) => {
-                    if net.linking == Some(id) {
-                        net.devices = paired();
-                        if net.devices.iter().any(|d| d.id == id && d.connected == on) {
-                            net.linking = None;
-                        } else if left > 0 {
-                            later(&own, 1000, Cmd::Linked(id, on, left - 1));
-                        } else {
-                            net.linking = None;
-                            net.unreached = on.then_some(id);
-                        }
+                Cmd::Linked(id, on, left) if net.linking == Some(id) => {
+                    net.devices = paired();
+                    if net.devices.iter().any(|d| d.id == id && d.connected == on) {
+                        net.linking = None;
+                    } else if left > 0 {
+                        later(&own, 1000, Cmd::Linked(id, on, left - 1));
+                    } else {
+                        net.linking = None;
+                        net.unreached = on.then_some(id);
                     }
                 }
                 _ => {}
