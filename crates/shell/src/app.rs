@@ -1002,6 +1002,7 @@ impl App {
                 }
             }
             Msg::Windows(wins::Change::Banner) => self.banner(),
+            Msg::Windows(wins::Change::Volume) => self.volume_shown(None),
             Msg::Drive(letter, label) => self.drive_named(letter, &label),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),

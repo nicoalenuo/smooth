@@ -81,6 +81,7 @@ const POLICY: GUID = GUID::from_u128(0x870af99c_171d_4f9e_af0d_e63df40c2bc9);
 struct Listener(Sender<Cmd>);
 impl IAudioEndpointVolumeCallback_Impl for Listener_Impl {
     fn OnNotify(&self, _: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> Result<()> {
+        crate::osd::changed();
         let _ = self.0.send(Cmd::Refresh);
         Ok(())
     }

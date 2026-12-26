@@ -426,6 +426,8 @@ pub enum Change {
     Taskbar,
     /// Windows shows a notification, or no longer does.
     Banner,
+    /// Windows was about to show the volume.
+    Volume,
 }
 
 /// While a window is dragged it moves with every step of the mouse; this often is enough.
@@ -449,6 +451,7 @@ pub fn watch(post: Post<Change>) {
                 crate::banner::shown(h);
                 Change::Banner
             }
+            EVENT_OBJECT_SHOW if crate::osd::shown(h) => Change::Volume,
             EVENT_SYSTEM_FOREGROUND => {
                 follow(h);
                 Change::Foreground

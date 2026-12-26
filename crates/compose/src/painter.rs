@@ -333,6 +333,14 @@ impl<'a> Painter<'a> {
     }
     /// One line, vertically centred in `a`, ending with an ellipsis when it does not fit.
     pub fn text(&self, s: &str, a: Rect, t: TextStyle) {
+        self.line(s, a, t, false);
+    }
+    /// With what is seen of it in the middle of `a`. A line has more room above its digits than below, which shows when
+    /// something round is close to them.
+    pub fn middle(&self, s: &str, a: Rect, t: TextStyle) {
+        self.line(s, a, TextStyle { align: Align::Center, ..t }, true);
+    }
+    fn line(&self, s: &str, a: Rect, t: TextStyle, ink: bool) {
         if s.is_empty() || a.w <= 0.0 || !self.sees(a) {
             return;
         }
@@ -343,7 +351,8 @@ impl<'a> Painter<'a> {
             let utf: Vec<u16> = s.encode_utf16().collect();
             let Ok(l) = sh.dwrite.CreateTextLayout(&utf, &f, a.w, a.h) else { return };
             let _ = l.SetTypography(&sh.tabular, DWRITE_TEXT_RANGE { startPosition: 0, length: utf.len() as u32 });
-            self.dc.DrawTextLayout(v2(a.x, a.y), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
+            let o = if ink { l.GetOverhangMetrics().unwrap_or_default() } else { Default::default() };
+            self.dc.DrawTextLayout(v2(a.x + (o.left - o.right) / 2.0, a.y + (o.top - o.bottom) / 2.0), &l, &b, D2D1_DRAW_TEXT_OPTIONS_ENABLE_COLOR_FONT | D2D1_DRAW_TEXT_OPTIONS_CLIP);
         }
     }
     pub fn measure(&self, s: &str, size: f32, weight: u16) -> f32 {

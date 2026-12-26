@@ -13,6 +13,7 @@ pub mod keys;
 pub mod media;
 pub mod net;
 pub mod notify;
+mod osd;
 pub mod power;
 pub mod privacy;
 pub mod quiet;

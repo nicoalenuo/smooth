@@ -435,7 +435,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.add(w, |ui, r| {
                         let r = r.center(w, BUBBLE);
                         ui.p.fill(r, BUBBLE / 2.0, c.accent);
-                        ui.center(&n, r, font::TINY, 600, c.on_accent);
+                        ui.p.middle(&n, r, Ui::style(font::TINY, 600, c.on_accent, Align::Center));
                     });
                 }
             });
