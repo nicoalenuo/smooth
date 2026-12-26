@@ -314,6 +314,24 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
+/// The programs running from a file of this name: the number of each, and of the one that started it.
+pub fn running(file: &str) -> Vec<(u32, u32)> {
+    use windows::Win32::System::Diagnostics::ToolHelp::*;
+    let mut out = vec![];
+    unsafe {
+        let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
+        let mut p = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(s, &mut p).is_ok();
+        while more {
+            if text(&p.szExeFile).eq_ignore_ascii_case(file) {
+                out.push((p.th32ProcessID, p.th32ParentProcessID));
+            }
+            more = Process32NextW(s, &mut p).is_ok();
+        }
+        let _ = CloseHandle(s);
+    }
+    out
+}
 pub fn process_path(pid: u32) -> Option<String> {
     unsafe {
         let p = OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid).ok()?;

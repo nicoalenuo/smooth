@@ -1,5 +1,6 @@
 //! What is playing, from whichever app plays it.
 use crate::image::{self, Pixels};
+use crate::util::process_path;
 use crate::Post;
 use smooth_core::i18n::one_line;
 use std::sync::mpsc::{channel, Sender};
@@ -63,6 +64,8 @@ pub enum Cmd {
     /// Title or cover of one of the players changed.
     Renamed(u64),
     Preview(u64, Button),
+    /// The first is only a helper of the second, which is on show in its place.
+    Joined(u64, u64),
     /// Go to a second in what that player plays.
     Jump(u64, f64),
 }
@@ -80,6 +83,8 @@ pub enum Button {
 pub struct Player {
     pub key: u64,
     pub app: String,
+    /// The program that started this one, if both are parts of one app.
+    pub of: Option<String>,
     pub playing: bool,
     pub can_play_pause: bool,
     pub can_prev: bool,
@@ -110,9 +115,28 @@ fn song(s: &Session, was: &Song) -> Song {
     }
 }
 
+/// The program that started all those with this file name, from the folder they are in themselves: they are its helpers.
+/// One that makes small pictures of a video, for example, calls itself a player like the app it does that for.
+fn helper_of(file: &str) -> Option<String> {
+    if !file.to_lowercase().ends_with(".exe") {
+        return None;
+    }
+    let mut by = None::<String>;
+    for (pid, parent) in crate::util::running(file) {
+        let (own, from) = (process_path(pid)?, process_path(parent)?);
+        let place = |p: &str| p.rsplit_once('\\').map(|p| p.0.to_lowercase());
+        if own.eq_ignore_ascii_case(&from) || place(&own) != place(&from) || by.as_ref().is_some_and(|b| *b != from) {
+            return None;
+        }
+        by = Some(from);
+    }
+    by
+}
+
 struct Transport {
     key: u64,
     app: String,
+    of: Option<String>,
     session: Session,
     song: Song,
     tokens: [i64; 3],
@@ -136,7 +160,7 @@ impl Transport {
         ];
         let was = old.iter().find(|o| o.app == app).map_or_else(Song::default, |o| o.song.clone());
         let song = song(&session, &was);
-        Ok(Self { key, app, session, song, tokens })
+        Ok(Self { key, of: helper_of(&app), app, session, song, tokens })
     }
 
     fn state(&self) -> Result<Player> {
@@ -146,6 +170,7 @@ impl Transport {
         Ok(Player {
             key: self.key,
             app: self.app.clone(),
+            of: self.of.clone(),
             playing,
             can_play_pause: c.IsPlayPauseToggleEnabled()? || if playing { c.IsPauseEnabled()? } else { c.IsPlayEnabled()? },
             can_prev: c.IsPreviousEnabled()?,
@@ -282,6 +307,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         let mut transports: Vec<Transport> = vec![];
         let mut players = Vec::new();
         let mut sequence = 0;
+        let mut joined = std::collections::HashMap::new();
         loop {
             if cmd == Cmd::Sessions {
                 let all: Vec<Session> = m.GetSessions().map(|v| v.into_iter().collect()).unwrap_or_default();
@@ -309,6 +335,9 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                         let _ = p.session.TryChangePlaybackPositionAsync((t * TICKS) as i64);
                     }
                 }
+                Cmd::Joined(a, b) => {
+                    joined.insert(a, b);
+                }
                 Cmd::Renamed(key) => {
                     if let Some(p) = transports.iter_mut().find(|p| p.key == key) {
                         p.song = song(&p.session, &p.song);
@@ -323,8 +352,13 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     post_players(players.clone());
                 }
             }
-            if cmd == Cmd::Sessions || watch.is_none() {
-                let chosen = m.GetCurrentSession().ok();
+            if matches!(cmd, Cmd::Sessions | Cmd::Joined(..)) || watch.is_none() {
+                let chosen = m.GetCurrentSession().ok().map(|c| {
+                    // Windows may hand out another object for the same session. All with the name of a helper are helpers.
+                    let app = c.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
+                    let whole = transports.iter().filter(|t| t.app == app).find_map(|t| joined.get(&t.key));
+                    whole.and_then(|k| transports.iter().find(|t| t.key == *k)).map_or(c, |t| t.session.clone())
+                });
                 let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
                 if !same {
                     watch = chosen.and_then(|c| Watch::new(c, &own).ok());

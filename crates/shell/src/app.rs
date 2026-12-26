@@ -908,6 +908,7 @@ impl App {
                 }
                 st.players = players;
                 self.dirty |= topic::PLAYERS;
+                self.join_players();
             }
             Msg::Track(t) => {
                 let new = t.as_ref().and_then(|t| t.cover.clone());
@@ -1414,11 +1415,20 @@ impl App {
         st.progress.retain(|h, _| wins::exists(*h));
         st.signs.retain(|s| wins::exists(s.0));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        self.join_players();
         self.activated();
         if let Some(p) = &self.passing {
             if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd)).map(|w| w.hwnd) {
                 self.pass_to(h);
             }
+        }
+    }
+
+    /// The one on the bar has to be a whole app too.
+    fn join_players(&mut self) {
+        for (helper, whole) in self.st.join_players() {
+            let _ = self.to.media.send(media::Cmd::Joined(helper, whole));
+            self.dirty |= topic::PLAYERS;
         }
     }
 

@@ -136,7 +136,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
-            st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true, track: None });
+            st.players.push(os::media::Player { key: 1, app: id.into(), of: None, playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true, track: None });
             st.owner.insert(401, id.into());
             st.wins.push(os::wins::Win { hwnd: 401, title: "Northern Lights – The Quiet Hours".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: true, monitor: 1 });
             What::Windows(id.into())
@@ -275,7 +275,7 @@ fn players(st: &mut State) -> Option<()> {
         st.covers.insert(2, (Arc::new(p.clone()), Bitmap::new(p.w, p.h, p.bgra), None));
     }
     for (key, t) in [(1, song), (2, video), (3, radio)] {
-        st.players.push(os::media::Player { key, app: t.app.clone(), playing: t.playing, can_play_pause: true, can_prev: true, can_next: true, track: Some(t) });
+        st.players.push(os::media::Player { key, app: t.app.clone(), of: None, playing: t.playing, can_play_pause: true, can_prev: true, can_next: true, track: Some(t) });
     }
     Some(())
 }

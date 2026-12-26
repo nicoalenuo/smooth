@@ -375,6 +375,8 @@ pub struct State {
 
     pub track: Option<os::media::Track>,
     pub players: Vec<os::media::Player>,
+    /// Players that are only a helper of another one, and of which.
+    pub joined: HashMap<u64, u64>,
     pub cover: Option<Cover>,
     /// The covers of all players.
     pub covers: HashMap<u64, Cover>,
@@ -485,6 +487,7 @@ impl State {
             wanted: Default::default(),
             track: None,
             players: vec![],
+            joined: Default::default(),
             cover: None,
             covers: Default::default(),
             levels: Default::default(),
@@ -603,6 +606,21 @@ impl State {
     pub fn player_owner(&self, p: &os::media::Player) -> Option<&str> {
         let windows = self.wins.iter().filter_map(|w| Some((self.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
         smooth_core::tasks::media_owner(&p.app, windows)
+    }
+    /// Find out which players are helpers of others. Says which of that is new.
+    pub fn join_players(&mut self) -> Vec<(u64, u64)> {
+        let there = |k: &u64| self.players.iter().any(|p| p.key == *k);
+        let whole = |p: &os::media::Player| {
+            let by = p.of.as_ref()?;
+            let app = self.wins.iter().find(|w| w.exe.eq_ignore_ascii_case(by)).and_then(|w| self.owner.get(&w.hwnd))?;
+            self.players.iter().find(|q| q.key != p.key && q.of.is_none() && self.player_owner(q) == Some(app)).map(|q| (p.key, q.key))
+        };
+        let new: Vec<_> = self.players.iter().filter(|p| !self.joined.get(&p.key).is_some_and(there)).filter_map(whole).collect();
+        self.joined.extend(new.iter().copied());
+        // Its window may be closed by now, but it stays what it was.
+        let keys: Vec<u64> = self.players.iter().map(|p| p.key).collect();
+        self.joined.retain(|a, b| keys.contains(a) && keys.contains(b));
+        new
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)
