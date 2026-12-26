@@ -625,7 +625,13 @@ impl App {
             }
             Tick::Limits => {
                 jobs::limits(&self.link, &self.st.cfg.ai);
-                self.after(Tick::Limits, if self.st.cfg.bar.order.contains(&Island::Ai) { 60_000 } else { 600_000 });
+                // Otherwise they are read when somebody looks.
+                let cfg = &self.st.cfg;
+                if cfg.bar.order.contains(&Island::Ai) {
+                    self.after(Tick::Limits, 60_000);
+                } else if cfg.ai.warn {
+                    self.after(Tick::Limits, 600_000);
+                }
             }
             Tick::Update => {
                 if self.st.cfg.general.updates && !self.st.update.busy() {
@@ -1587,6 +1593,9 @@ impl App {
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
         self.st.mixer = false;
+        if *w == What::Settings(Page::Ai) {
+            self.after(Tick::Limits, 0);
+        }
         let watch = matches!(w, What::Quick(Quick::Sound));
         let _ = self.to.audio.send(audio::Cmd::Watch(watch));
         match w {
@@ -2007,7 +2016,8 @@ impl App {
             self.st.events.clear();
             self.later(Tick::Calendars, 0);
         }
-        if was.ai != now.ai {
+        let shown = |c: &Config| c.bar.order.contains(&Island::Ai);
+        if was.ai != now.ai || shown(&was) != shown(&now) {
             self.after(Tick::Limits, 0);
         }
         if now.general.updates && !was.general.updates {
