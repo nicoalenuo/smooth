@@ -406,8 +406,13 @@ impl App {
         let hit = self.screens[n].hit(&self.st, x, y);
         if self.shown.menu.is_some() && !matches!(hit, Some((Slot::Menu, _))) {
             self.close_menu();
-            // The menu was in the way of whatever is under it: this click only closed it.
-            return;
+            // The menu was in the way of whatever is under it: this click only closed it. The right button asks for
+            // the menu of something else.
+            if button != Button::Right {
+                return;
+            }
+            self.point(n, Some((x, y)));
+            self.hide_tip();
         }
         let Some((slot, place)) = hit else { return };
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
