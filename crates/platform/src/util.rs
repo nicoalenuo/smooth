@@ -112,6 +112,14 @@ pub fn reg_set_text(root: HKEY, path: &str, name: &str, value: &str) -> Result<(
 pub fn reg_set_u32(root: HKEY, path: &str, name: &str, value: u32) -> Result<()> {
     unsafe { RegSetKeyValueW(root, &HSTRING::from(path), &HSTRING::from(name), REG_DWORD.0, Some(&value as *const _ as _), 4).ok() }
 }
+/// Make a key that is never written to the disk and is gone when the user signs out. It may be there already.
+pub fn reg_volatile(root: HKEY, path: &str) -> Result<()> {
+    unsafe {
+        let mut k = HKEY::default();
+        RegCreateKeyExW(root, &HSTRING::from(path), None, None, REG_OPTION_VOLATILE, KEY_WRITE, None, &mut k, None).ok()?;
+        RegCloseKey(k).ok()
+    }
+}
 pub fn reg_delete(root: HKEY, path: &str, name: &str) {
     unsafe {
         let _ = RegDeleteKeyValueW(root, &HSTRING::from(path), &HSTRING::from(name));

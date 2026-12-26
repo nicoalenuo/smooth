@@ -1,15 +1,16 @@
 //! Notification-area icons. Programs send them to whatever window is called `Shell_TrayWnd`;
 //! this one stands in front of Explorer's, keeps a copy, and passes every message on.
 use crate::image::{self, Pixels};
-use crate::util::{hwnd, id, reg_bytes, reg_keys, reg_text, reg_u32, text};
+use crate::util::{hwnd, id, reg_bytes, reg_keys, reg_set_u32, reg_text, reg_u32, reg_volatile, text};
 use crate::Post;
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
+use windows::Win32::System::Diagnostics::ToolHelp::*;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
@@ -167,40 +168,51 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
     }
 }
 
-/// NVIDIA's icon belongs to a window that no broadcast reaches, so it cannot be asked for again: whoever starts after it never
-/// hears of it. This is what it sent Explorer, with the picture that Windows remembers. `None` if Explorer does not have it either.
-fn nvidia(known: &[Icon]) -> Option<(Request, Pixels)> {
-    const UID: u32 = 1051;
-    const CALLBACK: u32 = 0xB00;
-    const LIST: &str = r"Control Panel\NotifyIconSettings";
-    let h = unsafe { FindWindowExW(Some(HWND_MESSAGE), None, w!("NotificationIconWindowClass"), None) }.ok()?;
-    if known.iter().any(|i| i.hwnd == id(h) && i.uid == UID) {
-        return None;
-    }
-    let i = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: h, uID: UID, ..Default::default() };
-    unsafe { Shell_NotifyIconGetRect(&i) }.ok()?;
-    let key = reg_keys(HKEY_CURRENT_USER, LIST).into_iter().map(|k| format!("{LIST}\\{k}")).find(|k| {
-        let path = reg_text(HKEY_CURRENT_USER, k, "ExecutablePath").unwrap_or_default().to_lowercase();
-        reg_u32(HKEY_CURRENT_USER, k, "UID") == Some(UID) && path.ends_with("container.exe")
-    })?;
-    let image = image::decode(&reg_bytes(HKEY_CURRENT_USER, &key, "IconSnapshot")?, 64).ok()?;
-    let tip = reg_text(HKEY_CURRENT_USER, &key, "InitialTooltip").filter(|t| !t.is_empty()).unwrap_or("NVIDIA".into());
-    let flags = NIF_MESSAGE.0 | NIF_ICON.0 | NIF_TIP.0;
-    Some((Request { what: ADD, hwnd: id(h), uid: UID, flags, callback: CALLBACK, tip, ..Default::default() }, image))
-}
-
 /// Does Explorer show this icon? It has no place for one that is hidden.
 fn shown(h: HWND, uid: u32) -> bool {
     let i = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: h, uID: uid, ..Default::default() };
     unsafe { Shell_NotifyIconGetRect(&i) }.is_ok_and(|r| r.right > r.left)
 }
-/// What an icon expects to be told, and in which version, for programs that do not say it twice.
-fn habits(path: &str, uid: u32) -> (u32, u32) {
-    if uid == 0 && path.ends_with("\\spotify.exe") {
-        (0xE000, 3)
-    } else {
-        (0, 0)
+/// What an icon expects to be told, and in which version. Not every program says it twice, so it is written down for whoever
+/// comes after us. Windows keeps this key in memory only, until the user signs out.
+const HABITS: &str = r"Software\Smooth tray";
+fn remember(path: &str, uid: u32, (callback, version): (u32, u32)) {
+    if !path.is_empty() && reg_volatile(HKEY_CURRENT_USER, HABITS).is_ok() {
+        let _ = reg_set_u32(HKEY_CURRENT_USER, HABITS, &format!("{path}:{uid}"), version << 16 | callback & 0xFFFF);
     }
+}
+fn habits(path: &str, uid: u32) -> Option<(u32, u32)> {
+    reg_u32(HKEY_CURRENT_USER, HABITS, &format!("{path}:{uid}")).map(|v| (v & 0xFFFF, v >> 16))
+}
+/// The one message a program with more rights than ours takes from us. Windows lets nothing through to it but what its icon
+/// expects, so what is not refused is that. The rest never gets there, and that one says the pointer has moved.
+fn accepted(h: HWND, uid: u32) -> Option<u32> {
+    if !crate::wins::elevated(crate::wins::pid(h)) {
+        return None;
+    }
+    let mut fits = (WM_USER..0xC000).filter(|m| unsafe { SendNotifyMessageW(h, *m, WPARAM(uid as usize), LPARAM(WM_MOUSEMOVE as isize)) }.is_ok());
+    let first = fits.next()?;
+    // Two are not an answer, and a window that takes everything is not to be flooded.
+    fits.next().is_none().then_some(first)
+}
+/// The names of all running programs. Also of those that do not tell where they are.
+fn names() -> HashMap<u32, String> {
+    let mut out = HashMap::new();
+    unsafe {
+        let Ok(s) = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0) else { return out };
+        let mut p = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
+        let mut more = Process32FirstW(s, &mut p).is_ok();
+        while more {
+            out.insert(p.th32ProcessID, text(&p.szExeFile).to_lowercase());
+            more = Process32NextW(s, &mut p).is_ok();
+        }
+        let _ = CloseHandle(s);
+    }
+    out
+}
+/// Is the program at `path`, or of that name if there is no more to go by, the one that `end` is the end of?
+fn same(path: &str, end: &str) -> bool {
+    !path.is_empty() && if path.contains('\\') { path.ends_with(end) } else { end.rsplit('\\').next() == Some(path) }
 }
 /// The end of a path in small letters. Windows writes some folders as a number in braces.
 fn tail(path: &str) -> String {
@@ -214,8 +226,11 @@ fn tail(path: &str) -> String {
 /// remembers what they look like.
 fn forgotten(known: &[Icon]) -> Vec<(Request, u32, Pixels)> {
     const LIST: &str = r"Control Panel\NotifyIconSettings";
-    let mut paths = HashMap::new();
-    let mut path = |h: HWND| paths.entry(crate::wins::pid(h)).or_insert_with_key(|pid| crate::util::process_path(*pid).unwrap_or_default().to_lowercase()).clone();
+    let (mut paths, names) = (HashMap::new(), names());
+    let mut path = |h: HWND| {
+        let find = |pid: &u32| crate::util::process_path(*pid).map(|p| p.to_lowercase()).or_else(|| names.get(pid).cloned()).unwrap_or_default();
+        paths.entry(crate::wins::pid(h)).or_insert_with_key(find).clone()
+    };
     let have: Vec<(String, u32)> = known.iter().map(|i| (path(hwnd(i.hwnd)), i.uid)).collect();
     let mut windows = vec![];
     for parent in [None, Some(HWND_MESSAGE)] {
@@ -231,13 +246,13 @@ fn forgotten(known: &[Icon]) -> Vec<(Request, u32, Pixels)> {
     for k in reg_keys(HKEY_CURRENT_USER, LIST).into_iter().map(|k| format!("{LIST}\\{k}")) {
         let (Some(uid), Some(exe)) = (reg_u32(HKEY_CURRENT_USER, &k, "UID"), reg_text(HKEY_CURRENT_USER, &k, "ExecutablePath")) else { continue };
         let exe = tail(&exe);
-        if exe.is_empty() || have.iter().any(|(p, u)| *u == uid && p.ends_with(&exe)) {
+        if exe.is_empty() || have.iter().any(|(p, u)| *u == uid && same(p, &exe)) {
             continue;
         }
-        let Some((h, path)) = windows.iter().find(|(h, p)| p.ends_with(&exe) && shown(*h, uid)) else { continue };
+        let Some((h, path)) = windows.iter().find(|(h, p)| same(p, &exe) && shown(*h, uid)) else { continue };
         let Some(image) = reg_bytes(HKEY_CURRENT_USER, &k, "IconSnapshot").and_then(|b| image::decode(&b, 64).ok()) else { continue };
         let tip = reg_text(HKEY_CURRENT_USER, &k, "InitialTooltip").unwrap_or_default();
-        let (callback, version) = habits(path, uid);
+        let (callback, version) = habits(path, uid).or_else(|| Some((accepted(*h, uid)?, 0))).unwrap_or_default();
         out.push((Request { what: ADD, hwnd: id(*h), uid, flags: NIF_MESSAGE.0 | NIF_ICON.0 | NIF_TIP.0, callback, tip, ..Default::default() }, version, image));
     }
     out
@@ -245,6 +260,8 @@ fn forgotten(known: &[Icon]) -> Vec<(Request, u32, Pixels)> {
 
 struct Host {
     icons: Vec<Icon>,
+    /// What is written down already: whose icon, and its habits.
+    noted: HashSet<(isize, u32, u32, u32)>,
     post: Post<Event>,
     since: Instant,
     /// How often it has been looked after.
@@ -331,6 +348,11 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                         }
                         None => ok = LRESULT(0),
                     }
+                    let noted = &mut host.noted;
+                    if let Some(i) = host.icons.iter().find(|i| i.guid == 0 && i.callback != 0 && (i.hwnd, i.uid) == (r.hwnd, r.uid)).filter(|i| noted.insert((i.hwnd, i.uid, i.callback, i.version))) {
+                        let path = crate::util::process_path(crate::wins::pid(hwnd(i.hwnd))).unwrap_or_default();
+                        remember(&path.to_lowercase(), i.uid, (i.callback, i.version));
+                    }
                     if r.what <= MODIFY && r.flags & NIF_INFO.0 != 0 && !r.info.is_empty() {
                         events.push((host.post.clone(), Event::Balloon { hwnd: r.hwnd, title: r.title.clone(), body: r.info.clone() }));
                     }
@@ -368,7 +390,6 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 // Asks the taskbar, which is this very window, so the list must not be borrowed meanwhile.
                 let known = HOST.with_borrow(|host| host.as_ref().filter(|h| h.since.elapsed() < LOOK_BACK).map(|h| h.icons.clone()));
-                let missed = known.as_ref().and_then(|k| nvidia(k));
                 // Some come back hidden, which Explorer does not mind when it has them already.
                 let out: Vec<_> = known.iter().flatten().filter(|i| i.hidden && i.guid == 0 && shown(hwnd(i.hwnd), i.uid)).map(|i| (i.hwnd, i.uid)).collect();
                 // The programs had their time to answer by the second turn; this takes a little longer, so not every time.
@@ -379,7 +400,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let n = host.icons.len();
                     host.icons.retain(|i| IsWindow(Some(hwnd(i.hwnd))).as_bool());
                     let gone = n != host.icons.len();
-                    let mut new = missed.is_some_and(|(r, image)| apply(&mut host.icons, &r, |_| Some(image.clone())) == Some(true));
+                    let mut new = false;
                     for (r, version, image) in lost {
                         new |= apply(&mut host.icons, &r, |_| Some(image.clone())) == Some(true);
                         if let Some(i) = host.icons.iter_mut().find(|i| (i.hwnd, i.uid) == (r.hwnd, r.uid)) {
@@ -422,7 +443,7 @@ pub fn start(post: Post<Event>) {
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
-        HOST.set(Some(Host { icons: vec![], post, since: Instant::now(), turns: 0 }));
+        HOST.set(Some(Host { icons: vec![], noted: HashSet::new(), post, since: Instant::now(), turns: 0 }));
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         // Programs look for the notification area inside.
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
@@ -591,8 +612,21 @@ mod tests {
     fn programs_are_known_by_the_end_of_their_path() {
         assert_eq!(tail(r"{6D809377-6AF0-444B-8957-A3773F02200E}\Steam\Steam.exe"), r"\steam\steam.exe");
         assert_eq!(tail(r"C:\Users\A}b\App.exe"), r"c:\users\a}b\app.exe");
-        assert_eq!(habits(r"c:\apps\spotify.exe", 0), (0xE000, 3));
-        assert_eq!(habits(r"c:\apps\notspotify.exe", 0), (0, 0));
+        assert!(same(r"c:\apps\a.exe", r"\apps\a.exe") && !same(r"c:\apps\a.exe", r"\other\a.exe"));
+        assert!(same("a.exe", r"\apps\a.exe") && !same("a.exe", r"\apps\aa.exe") && !same("", r"\apps\a.exe"), "a name is all there is of some");
+    }
+    #[test]
+    fn habits_are_remembered() {
+        let path = format!(r"c:\nowhere\{}.exe", std::process::id());
+        assert_eq!(habits(&path, 7), None);
+        remember(&path, 7, (0xE000, 3));
+        assert_eq!((habits(&path, 7), habits(&path, 8)), (Some((0xE000, 3)), None));
+        crate::util::reg_delete(HKEY_CURRENT_USER, HABITS, &format!("{path}:7"));
+    }
+    #[test]
+    fn our_own_windows_are_not_searched_for_messages() {
+        let _ = names().get(&std::process::id()).expect("this very program");
+        assert_eq!(accepted(HWND::default(), 1), None);
     }
     #[test]
     #[ignore = "shows what is on this very PC"]
