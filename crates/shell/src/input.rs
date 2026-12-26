@@ -1068,7 +1068,12 @@ impl App {
                 // Counted along the bar of the main screen, whatever the others show.
                 let at = At { monitor: self.st.main, ..self.keyboard() };
                 if let Some(id) = self.st.tasks_on(at.monitor).get(n).map(|t| t.id.clone()) {
-                    self.act(if new { Act::NewWindow(id) } else { Act::App(id) }, at);
+                    if new {
+                        self.act(Act::NewWindow(id), at);
+                    } else {
+                        // The same key again goes to the next window.
+                        self.app(&id, at.monitor);
+                    }
                 }
             }
             Key::VolumeUp => self.volume(2),

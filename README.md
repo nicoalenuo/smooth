@@ -28,8 +28,8 @@ three speeds.
 
 **The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
 notification, a volume change, a microphone or camera in use, a login code to copy. While music plays there is a button to pause it,
-and a click opens the player alone: every app that has something to play, each with its own buttons. Otherwise, and from the clock at
-any time, a click opens the home panel:
+and a click opens the player alone: every app that has something to play, each with its own buttons. So it does when there is nothing
+to tell. The clock opens the home panel:
 
 - timer and focus mode;
 - stash: your last screenshots, and the files and texts you dropped on the pill, ready to be dragged out again into any program;
@@ -69,6 +69,7 @@ and values for screen readers, and no movement when Windows is told to show no a
 | <kbd>Win</kbd>+<kbd>A</kbd> | quick settings |
 | <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
 | <kbd>Alt</kbd>+<kbd>Tab</kbd> | windows |
+| click on an app | open it, bring it forward or put it away; with several windows, small pictures of them to choose from |
 | middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
 | right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
