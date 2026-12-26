@@ -220,7 +220,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 if mode == "next" {
                     st.events[0].start = st.now + 720;
                 }
-                What::Island(if mode == "timer" { Island::Timer } else { Island::Pill })
+                What::Island(match mode {
+                    "timer" => Island::Timer,
+                    "music" | "players" => Island::Music,
+                    _ => Island::Pill,
+                })
             }
             _ => return None,
         },
@@ -453,7 +457,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::Wallpaper, Island::System, Island::Status, Island::Pill, Island::Timer, Island::Apps, Island::Ai];
+    cfg.bar.order = vec![Island::Wallpaper, Island::System, Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::Ai];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     cfg.bar.hidden_apps = vec!["Hidden".into()];
     let mut st = State::new(cfg, os::util::SystemLook { dark, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None });

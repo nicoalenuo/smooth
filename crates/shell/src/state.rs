@@ -345,7 +345,6 @@ pub enum Pill {
     Toast,
     Shot,
     Code,
-    Media,
     Next(usize),
     Idle,
 }
@@ -619,12 +618,8 @@ impl State {
             Pill::Toast
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
-        } else if self.track.as_ref().is_some_and(|t| t.playing) {
-            Pill::Media
         } else if let Some(i) = self.next_event() {
             Pill::Next(i)
-        } else if self.track.is_some() {
-            Pill::Media
         } else {
             Pill::Idle
         }

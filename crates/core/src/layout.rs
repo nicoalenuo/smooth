@@ -27,6 +27,26 @@ pub fn row<K: Copy>(items: &[Item<K>], width: f32, gap: f32) -> Vec<Placed<K>> {
     out
 }
 
+/// Someone joins a row without the others moving, except those on one side, who make room.
+/// `left`: those before it do. `None` if there is no room on that side.
+pub fn join<K: Copy>(row: &[Placed<K>], at: usize, who: Item<K>, left: bool, width: f32, gap: f32, margin: f32) -> Option<Vec<Placed<K>>> {
+    let mut out = row.to_vec();
+    let (first, last) = (out.first()?, out.last()?);
+    let step = who.w + gap;
+    let x = if left {
+        let x = out.get(at).map_or(last.x + last.w + gap, |p| p.x) - step;
+        out[..at].iter_mut().for_each(|p| p.x -= step);
+        x
+    } else {
+        let x = if at == 0 { first.x } else { out[at - 1].x + out[at - 1].w + gap };
+        out[at..].iter_mut().for_each(|p| p.x += step);
+        x
+    };
+    out.insert(at, Placed { kind: who.kind, x, w: who.w });
+    let end = out.last().map_or(0.0, |p| p.x + p.w);
+    (out[0].x >= margin && end <= width - margin).then_some(out)
+}
+
 /// One island of a row takes a different width and the others make room for it. `hold` says which
 /// point of it stays where it was: 0 is the left edge, 1 the right one. Who no longer fits is left out.
 pub fn grow<K: Copy + PartialEq>(row: &[Placed<K>], who: K, w: f32, hold: f32, width: f32, gap: f32, margin: f32) -> Vec<Placed<K>> {

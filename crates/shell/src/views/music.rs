@@ -1,4 +1,4 @@
-//! What opens from the music in the pill: every player there is, and nothing else.
+//! What opens from the music on the bar: every player there is, and nothing else.
 use super::bar::cover_color;
 use crate::state::*;
 use crate::ui::*;

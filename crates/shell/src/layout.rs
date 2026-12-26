@@ -4,7 +4,7 @@ use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
-use smooth_core::layout::{fit_apps, grow, row, Item, Placed};
+use smooth_core::layout::{fit_apps, grow, join, row, Item, Placed};
 use smooth_core::{rect, Rect};
 use std::cmp::Ordering;
 
@@ -20,7 +20,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
-    items.retain(|i| !matches!(i.kind, Island::Timer | Island::Tray | Island::Batteries) || i.w > 0.0);
+    items.retain(|i| !matches!(i.kind, Island::Music | Island::Timer | Island::Tray | Island::Batteries) || i.w > 0.0 || grown.is_some_and(|g| g.0 == i.kind));
     if st.pill_rests() && grown.is_none_or(|g| g.0 != Island::Pill) {
         items.retain(|i| i.kind != Island::Pill);
     }
@@ -44,6 +44,12 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
     let mut placed = row(&items, ctx.w, GAP);
+    // What the pill says for a moment does not move the music, only what is on the other side of it.
+    if let Some(at) = items.iter().position(|i| i.kind == Island::Pill).filter(|_| grown.is_none() && !st.cfg.home.stash) {
+        let pill = items.remove(at);
+        let left = items.iter().position(|i| i.kind == Island::Music).is_some_and(|m| m >= at);
+        placed = join(&row(&items, ctx.w, GAP), at, pill, left, ctx.w, GAP, MARGIN).unwrap_or(placed);
+    }
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
         let at = order.iter().position(|o| *o == i).unwrap_or(mid);
@@ -168,20 +174,36 @@ mod tests {
 
     #[test]
     fn a_timer_has_an_island_of_its_own() {
-        use crate::state::{Pill, Timer};
+        use crate::state::Timer;
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
         st.cfg.home.stash = false;
         let mut there = |st: &State, i: Island| islands(st, &sh, &mut ctx, None).iter().find(|x| x.0 == i).map(|x| x.1.w);
         assert_eq!(there(&st, Island::Timer), None);
         let at = std::time::Instant::now();
-        st.track = Some(smooth_platform::media::Track { app: "x".into(), title: "Song".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_seek: false });
-        let music = there(&st, Island::Pill);
         st.timer = Some(Timer { total: 600, ends: at + std::time::Duration::from_secs(600), paused: None, focus: false });
-        assert_eq!((there(&st, Island::Pill), st.pill()), (music, Pill::Media));
-        assert!(there(&st, Island::Timer).is_some());
-        st.track = None;
         assert!(there(&st, Island::Pill).is_none() && there(&st, Island::Timer).is_some());
+    }
+
+    #[test]
+    fn nothing_else_touches_the_music() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        st.cfg.home.stash = false;
+        let mut place = |st: &State, i: Island| islands(st, &sh, &mut ctx, None).iter().find(|x| x.0 == i).map(|x| x.1);
+        assert_eq!(place(&st, Island::Music), None);
+        let at = std::time::Instant::now();
+        st.track = Some(smooth_platform::media::Track { app: "x".into(), title: "Song".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_seek: false });
+        for music_first in [true, false] {
+            st.volume_until = None;
+            let alone = place(&st, Island::Music);
+            assert!(alone.is_some() && place(&st, Island::Pill).is_none());
+            st.volume_until = Some(at + std::time::Duration::from_secs(60));
+            let (music, pill) = (place(&st, Island::Music), place(&st, Island::Pill).unwrap());
+            assert_eq!(music, alone);
+            assert_eq!(pill.x > music.unwrap().x, music_first);
+            smooth_core::layout::move_to(&mut st.cfg.bar.order, &Island::Music, &Island::Pill);
+        }
     }
 
     #[test]

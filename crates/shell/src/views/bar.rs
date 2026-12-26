@@ -122,11 +122,11 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             }
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Code => (format!("{}: {}", tr("Copy"), st.code.as_ref()?.digits), Act::CopyCode),
-            Pill::Media => (st.track.as_ref().map(|t| format!("{} – {}", t.title, t.artist))?, Act::Toggle(What::Music)),
-            Pill::Idle => (tr("Music").to_string(), Act::Toggle(What::Music)),
+            Pill::Idle => (tr("Home").to_string(), Act::Toggle(What::Home)),
             Pill::Volume => (tr("Sound").to_string(), Act::Toggle(What::Quick(Quick::Sound))),
             Pill::Next(_) => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
+        Island::Music => Some((st.track.as_ref().map(|t| if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) })?, Act::Toggle(What::Music))),
         Island::Timer => Some((if st.timer.as_ref()?.focus { tr("Focus") } else { tr("Timer") }.to_string(), Act::Toggle(What::Widget(i)))),
         Island::System => w("System"),
         Island::Network => w("Network"),
@@ -285,6 +285,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let day = Date::of(st.now);
     match i {
         Island::Pill => return pill(f, st),
+        Island::Music => return music(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
         Island::Timer => return timer(f, st),
@@ -576,6 +577,59 @@ fn timer(f: &mut Flow, st: &State) {
     f.gap(6.0);
 }
 
+/// The music, which has an island of its own so that nothing else ever takes its place.
+fn music(f: &mut Flow, st: &State) {
+    let c = f.c;
+    let Some(t) = &st.track else { return };
+    f.gap(8.0);
+    // The covers of the other players look out from behind, so that one can tell there are more.
+    let others = super::music::others(st);
+    let more = others.len().min(2);
+    f.add(30.0 + more as f32 * PEEK, |ui, r| {
+        let main = rect(r.x, r.cy() - 15.0, 30.0, 30.0);
+        for (n, (p, _)) in others[..more].iter().enumerate().rev() {
+            let side = 25.0 - n as f32 * 5.0;
+            let q = rect(main.right() + (n + 1) as f32 * PEEK - side, main.cy() - side / 2.0, side, side);
+            // Only what is not covered, with a gap before it: icons are see-through.
+            let from = main.right() + n as f32 * PEEK + 1.5;
+            ui.p.clip(rect(from, q.y, q.right() - from, q.h));
+            match st.covers.get(&p.key) {
+                Some(k) => ui.p.image(&k.1, q, 7.0, if p.playing { 1.0 } else { 0.6 }),
+                None => ui.p.fill(q, 7.0, if p.playing { c.dim } else { c.faint }),
+            }
+            ui.p.unclip();
+        }
+        match &st.cover {
+            Some(k) => ui.p.image(&k.1, main, 9.0, 1.0),
+            None => ui.picture(&IconRef::App(t.app.clone()), main),
+        }
+    });
+    f.gap(10.0);
+    let w = f.sh.measure(&t.title, font::BODY, 600, None).0.max(f.sh.measure(&t.artist, font::SMALL, 400, None).0).ceil() + 2.0;
+    let shown = w.clamp(60.0, 210.0);
+    f.add(shown, |ui, r| {
+        let full = ui.p.measure(&t.title, font::BODY, 600);
+        let (title, artist) = if t.artist.is_empty() { (r, None) } else { (lines(r).0, Some(lines(r).1)) };
+        let style = Ui::style(font::BODY, 600, c.text, Align::Left);
+        if full > r.w && st.cfg.look.marquee && st.look.animations {
+            ui.out.marquee = Some((title, t.title.clone(), style));
+        } else {
+            ui.p.text(&t.title, title, style);
+        }
+        if let Some(a) = artist {
+            ui.text(&t.artist, a, font::SMALL, 400, c.dim);
+        }
+    });
+    f.gap(14.0);
+    f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
+    f.gap(8.0);
+    f.add(30.0, |ui, r| {
+        let (gl, l) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
+        ui.icon_button(r.center(30.0, 30.0), gl, l, Act::Media(smooth_platform::media::Cmd::Toggle));
+    });
+    f.gap(8.0);
+}
+
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
@@ -585,56 +639,6 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(9.0);
             f.text(&greeting(st), font::BODY, 600, c.text);
             f.gap(20.0);
-        }
-        Pill::Media => {
-            let Some(t) = &st.track else { return };
-            f.gap(8.0);
-            // The covers of the other players look out from behind, so that one can tell there are more.
-            let others = super::music::others(st);
-            let more = others.len().min(2);
-            f.add(30.0 + more as f32 * PEEK, |ui, r| {
-                let main = rect(r.x, r.cy() - 15.0, 30.0, 30.0);
-                for (n, (p, _)) in others[..more].iter().enumerate().rev() {
-                    let side = 25.0 - n as f32 * 5.0;
-                    let q = rect(main.right() + (n + 1) as f32 * PEEK - side, main.cy() - side / 2.0, side, side);
-                    // Only what is not covered, with a gap before it: icons are see-through.
-                    let from = main.right() + n as f32 * PEEK + 1.5;
-                    ui.p.clip(rect(from, q.y, q.right() - from, q.h));
-                    match st.covers.get(&p.key) {
-                        Some(k) => ui.p.image(&k.1, q, 7.0, if p.playing { 1.0 } else { 0.6 }),
-                        None => ui.p.fill(q, 7.0, if p.playing { c.dim } else { c.faint }),
-                    }
-                    ui.p.unclip();
-                }
-                match &st.cover {
-                    Some(k) => ui.p.image(&k.1, main, 9.0, 1.0),
-                    None => ui.picture(&IconRef::App(t.app.clone()), main),
-                }
-            });
-            f.gap(10.0);
-            let w = f.sh.measure(&t.title, font::BODY, 600, None).0.max(f.sh.measure(&t.artist, font::SMALL, 400, None).0).ceil() + 2.0;
-            let shown = w.clamp(60.0, 210.0);
-            f.add(shown, |ui, r| {
-                let full = ui.p.measure(&t.title, font::BODY, 600);
-                let (title, artist) = if t.artist.is_empty() { (r, None) } else { (lines(r).0, Some(lines(r).1)) };
-                let style = Ui::style(font::BODY, 600, c.text, Align::Left);
-                if full > r.w && st.cfg.look.marquee && st.look.animations {
-                    ui.out.marquee = Some((title, t.title.clone(), style));
-                } else {
-                    ui.p.text(&t.title, title, style);
-                }
-                if let Some(a) = artist {
-                    ui.text(&t.artist, a, font::SMALL, 400, c.dim);
-                }
-            });
-            f.gap(14.0);
-            f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-            f.gap(8.0);
-            f.add(30.0, |ui, r| {
-                let (gl, l) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
-                ui.icon_button(r.center(30.0, 30.0), gl, l, Act::Media(smooth_platform::media::Cmd::Toggle));
-            });
-            f.gap(8.0);
         }
         Pill::Toast => {
             let Some(Toast { note: n, .. }) = &st.toast else { return };

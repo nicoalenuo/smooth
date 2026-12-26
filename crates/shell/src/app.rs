@@ -1502,6 +1502,7 @@ impl App {
             What::Weather | What::Quick(_) => Island::Status,
             What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
             What::Windows(_) => Island::Apps,
+            What::Music => Island::Music,
             _ => Island::Pill,
         };
         let from = from.or_else(|| {

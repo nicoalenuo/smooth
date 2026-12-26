@@ -26,9 +26,10 @@ player offers to Windows when it can match the app to a single media session.
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
 three speeds.
 
-**The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
-notification, a volume change, a microphone or camera in use, a login code to copy. While music plays there is a button to pause it,
-and a click opens the player alone: every app that has something to play, each with its own buttons. With nothing to tell it leaves the
+**The music** has its own place, with a live sound wave and a button to pause it; nothing else covers or moves it. A click opens
+every app that has something to play, each with its own buttons.
+
+**The pill** next to it shows what matters now: the next event, a notification, a volume change, a login code to copy. With nothing to tell it leaves the
 bar, unless the stash is on: then it stays, to drop things on. The clock has a dot next to it while there are notifications, and opens the home panel:
 
 - timer and focus mode;
