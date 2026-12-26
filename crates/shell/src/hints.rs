@@ -72,12 +72,26 @@ impl Songs {
     }
 }
 
+const GLANCE: Duration = Duration::from_secs(2);
+
 impl App {
-    /// How long the pill shows something that needs no answer. If it has to come out for that, nobody is looking there
-    /// yet, so it stays as long as a notification.
+    /// How long the pill shows something that needs no answer. If it comes out only for that, it is soon gone again. With
+    /// the bar on show it is in nobody's way, so it stays as long as a notification.
     pub fn glance(&self) -> Duration {
         let there = self.screens.iter().any(|s| s.side == Side::Here);
-        Duration::from_secs(if there { 2 } else { self.st.cfg.alerts.seconds as u64 })
+        if there {
+            Duration::from_secs(self.st.cfg.alerts.seconds as u64)
+        } else {
+            GLANCE
+        }
+    }
+    /// The rest of the bar has joined the pill: what it says stays for as long as it would have with the bar there.
+    pub fn linger(&mut self) {
+        let (now, whole) = (Instant::now(), Duration::from_secs(self.st.cfg.alerts.seconds as u64));
+        let more = whole.saturating_sub(GLANCE);
+        for t in [self.st.volume_until.as_mut(), self.st.hint.as_mut().map(|h| &mut h.until)].into_iter().flatten().filter(|t| **t > now) {
+            *t = (*t + more).min(now + whole);
+        }
     }
     /// Say it, unless what it leads to is open already.
     fn hint(&mut self, glyph: char, text: &str, more: &str, act: Act) {

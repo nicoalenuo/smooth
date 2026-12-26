@@ -1448,6 +1448,9 @@ impl App {
                 if side == Side::Here && !self.waiting(Tick::Minute) {
                     self.clock();
                 }
+                if side == Side::Here {
+                    self.linger();
+                }
                 self.catch_up(n);
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);
