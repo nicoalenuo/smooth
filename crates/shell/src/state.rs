@@ -220,6 +220,8 @@ pub enum Act {
     ScreenDay(i64),
     Url(String),
     Setting(smooth_core::catalog::Go),
+    /// Connect or disconnect a Bluetooth device.
+    Link(windows::core::GUID, bool),
     Reveal(String),
     Copy(String),
     Town(Town),

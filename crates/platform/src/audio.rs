@@ -10,6 +10,8 @@ use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
 use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::Endpoints::*;
 use windows::Win32::Media::Audio::*;
+use windows::Win32::Media::KernelStreaming::{IKsControl, KSIDENTIFIER, KSIDENTIFIER_0, KSIDENTIFIER_0_0};
+use windows::Win32::System::Com::StructuredStorage::PropVariantToGUID;
 use windows::Win32::System::Com::*;
 
 #[derive(Clone, Debug, PartialEq, Default)]
@@ -109,6 +111,42 @@ fn devices(e: &IMMDeviceEnumerator) -> Result<Vec<Device>> {
         }
         Ok(out)
     }
+}
+
+/// Ask a Bluetooth headset or speaker to connect or to disconnect. `container` is what Windows calls the device, whatever
+/// the part of it. `false`: nobody took the request. Whether it works out shows only later.
+pub fn link(container: GUID, on: bool) -> bool {
+    const BT_AUDIO: GUID = GUID::from_u128(0x7fa06c40_b8f6_4c7e_8556_e8c33a12e54d);
+    const CONTAINER: PROPERTYKEY = PROPERTYKEY { fmtid: GUID::from_u128(0x8c7ed206_3f8a_4827_b3ab_ae9e1faefc6c), pid: 2 };
+    let ask = |e: &IMMDeviceEnumerator, d: &IMMDevice| -> Result<bool> {
+        unsafe {
+            if PropVariantToGUID(&d.OpenPropertyStore(STGM_READ)?.GetValue(&CONTAINER)?)? != container {
+                return Ok(false);
+            }
+            // The driver behind the output knows the way to the device.
+            let t: IDeviceTopology = d.Activate(CLSCTX_ALL, None)?;
+            let driver = take(t.GetConnector(0)?.GetDeviceIdConnectedTo()?);
+            let k: IKsControl = e.GetDevice(&HSTRING::from(driver))?.Activate(CLSCTX_ALL, None)?;
+            // Number 0 is to connect once, 1 to disconnect. Both are asked for with "get", as odd as it is.
+            let p = KSIDENTIFIER { Anonymous: KSIDENTIFIER_0 { Anonymous: KSIDENTIFIER_0_0 { Set: BT_AUDIO, Id: !on as u32, Flags: 1 } } };
+            let mut n = 0;
+            k.KsProperty(&p, size_of::<KSIDENTIFIER>() as u32, std::ptr::null_mut(), 0, &mut n)?;
+            Ok(true)
+        }
+    };
+    let all = || -> Result<bool> {
+        let e = enumerator()?;
+        let mut taken = false;
+        unsafe {
+            // Music and calls are separate parts, and a device out of reach counts as unplugged.
+            let c = e.EnumAudioEndpoints(eAll, DEVICE_STATE(DEVICE_STATEMASK_ALL))?;
+            for i in 0..c.GetCount()? {
+                taken |= ask(&e, &c.Item(i)?).unwrap_or(false);
+            }
+        }
+        Ok(taken)
+    };
+    all().unwrap_or(false)
 }
 
 type Control = (IAudioSessionControl2, ISimpleAudioVolume, String);

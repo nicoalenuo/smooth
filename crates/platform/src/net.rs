@@ -49,6 +49,8 @@ impl Kind {
 }
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Bluetooth {
+    /// Shared by all that Windows knows as parts of the device.
+    pub id: GUID,
     pub name: String,
     pub kind: Kind,
     pub connected: bool,
@@ -72,6 +74,10 @@ pub struct Net {
     /// The network that could not be joined last time.
     pub failed: Option<String>,
     pub devices: Vec<Bluetooth>,
+    /// The device that is being connected or disconnected.
+    pub linking: Option<GUID>,
+    /// The one that did not answer last time.
+    pub unreached: Option<GUID>,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
@@ -86,6 +92,10 @@ pub enum Cmd {
     /// See whether joining this network has worked; so many looks are left. The flag: with a new password.
     Check(String, u8, bool),
     Disconnect,
+    /// Connect or disconnect a Bluetooth device that plays sound.
+    Link(GUID, bool),
+    /// See whether that has worked; so many looks are left.
+    Linked(GUID, bool, u8),
 }
 
 fn radio(kind: RadioKind) -> Option<Radio> {
@@ -246,10 +256,11 @@ fn profile(ssid: &str, password: &str) -> String {
 
 fn paired() -> Vec<Bluetooth> {
     const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
+    const CONTAINER: &HSTRING = h!("System.Devices.Aep.ContainerId");
     const CATEGORY: &HSTRING = h!("System.Devices.Aep.Category");
     const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
     let ask = |selector: Result<HSTRING>| -> Result<Vec<Bluetooth>> {
-        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone(), CATEGORY.clone()].into();
+        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone(), CATEGORY.clone(), CONTAINER.clone()].into();
         let all = DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&selector?, &props)?.join()?;
         Ok(all
             .into_iter()
@@ -260,7 +271,8 @@ fn paired() -> Vec<Bluetooth> {
                     let _ = v.GetStringArray(&mut names);
                 }
                 let kind = names.iter().map(|n| Kind::of(&n.to_string())).find(|k| *k != Kind::Other).unwrap_or_default();
-                Some(Bluetooth { name: d.Name().ok()?.to_string(), kind, connected: on, battery: None })
+                let id = d.Properties().ok()?.Lookup(CONTAINER).ok().and_then(|v| v.cast::<windows::Foundation::IReference<GUID>>().ok()?.Value().ok()).unwrap_or_default();
+                Some(Bluetooth { id, name: d.Name().ok()?.to_string(), kind, connected: on, battery: None })
             })
             .collect())
     };
@@ -359,6 +371,29 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         WlanDisconnect(w.handle, &w.interface, None);
                     }
                 },
+                Cmd::Link(id, on) => {
+                    if net.linking != Some(id) {
+                        (net.linking, net.unreached) = (Some(id), None);
+                        let tx = own.clone();
+                        crate::util::thread("bluetooth", move || {
+                            let asked = crate::audio::link(id, on);
+                            let _ = tx.send(Cmd::Linked(id, on, if asked { 12 } else { 0 }));
+                        });
+                    }
+                }
+                Cmd::Linked(id, on, left) => {
+                    if net.linking == Some(id) {
+                        net.devices = paired();
+                        if net.devices.iter().any(|d| d.id == id && d.connected == on) {
+                            net.linking = None;
+                        } else if left > 0 {
+                            later(&own, 1000, Cmd::Linked(id, on, left - 1));
+                        } else {
+                            net.linking = None;
+                            net.unreached = on.then_some(id);
+                        }
+                    }
+                }
                 _ => {}
             }
             status(&mut net);
