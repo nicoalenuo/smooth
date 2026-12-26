@@ -1,6 +1,7 @@
 //! What has just changed on this computer, told in the pill for a moment like the volume: no sound, no list, nothing to
 //! close. Windows reports all of it, so nothing here asks again and again.
 use crate::app::App;
+use crate::overlay::Side;
 use crate::state::*;
 use crate::ui::g;
 use crate::views::{bar, topic};
@@ -55,6 +56,12 @@ fn song<'a>(old: Option<&Track>, new: Option<&'a Track>) -> Option<&'a Track> {
 }
 
 impl App {
+    /// How long the pill shows something that needs no answer. If it has to come out for that, nobody is looking there
+    /// yet, so it stays as long as a notification.
+    pub fn glance(&self) -> Duration {
+        let there = self.screens.iter().any(|s| s.side == Side::Here);
+        Duration::from_secs(if there { 2 } else { self.st.cfg.alerts.seconds as u64 })
+    }
     /// Say it, unless what it leads to is open already.
     fn hint(&mut self, glyph: char, text: &str, more: &str, act: Act) {
         let open = match (&act, self.panel()) {
@@ -66,9 +73,7 @@ impl App {
             return;
         }
         crate::uia::announce(self, &format!("{text} {more}"));
-        // As long as a notification.
-        let stay = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
-        self.st.hint = Some(Hint { glyph, text: text.into(), more: more.into(), act, until: Instant::now() + stay });
+        self.st.hint = Some(Hint { glyph, text: text.into(), more: more.into(), act, until: Instant::now() + self.glance() });
         self.dirty |= topic::PILL;
     }
 

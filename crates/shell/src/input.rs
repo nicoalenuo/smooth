@@ -14,7 +14,7 @@ use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item, move_to};
 use smooth_core::Rect;
 use smooth_platform::{audio, clipboard, keys, util, wins};
-use std::time::{Duration, Instant};
+use std::time::Instant;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 /// What the held mouse button is doing. Screens are given by their input window.
@@ -733,7 +733,7 @@ impl App {
     /// `of`: an app and how loud it is, or else everything.
     pub fn volume_shown(&mut self, of: Option<(String, f32)>) {
         self.st.volume_of = of;
-        self.st.volume_until = Some(Instant::now() + Duration::from_millis(1500));
+        self.st.volume_until = Some(Instant::now() + self.glance());
         self.dirty |= topic::SOUND | topic::PILL;
     }
 
