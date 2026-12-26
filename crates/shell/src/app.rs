@@ -106,7 +106,6 @@ const LOOK: u64 = 6 * 60 * 60_000;
 pub struct Unsaved {
     pub config: bool,
     pub stash: bool,
-    pub screen: bool,
 }
 
 /// Something is being started. Until its window comes, the keyboard stays where it was, and that may be
@@ -242,7 +241,6 @@ impl App {
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
         st.stash = store::load(&file("stash.json"));
-        st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
@@ -475,6 +473,11 @@ impl App {
         } else if !stats {
             self.cancel(Tick::Stats);
         }
+        let seen = self.seen();
+        tray::watch(seen);
+        if seen {
+            self.after(Tick::Look, 2000);
+        }
         if self.needs_clock() && !self.waiting(Tick::Minute) {
             self.after(Tick::Minute, 0);
         }
@@ -566,7 +569,12 @@ impl App {
             Tick::Haul => self.haul(),
             Tick::Look => {
                 self.look_around();
-                self.after(Tick::Look, 2000);
+                // What brings the bar back is reported. A game may do things its own way, so do not rely on that alone.
+                if self.seen() {
+                    self.after(Tick::Look, 2000);
+                } else if self.game || !self.covered.is_empty() {
+                    self.after(Tick::Look, 10_000);
+                }
             }
             Tick::Cover => taskbar::cover(),
             Tick::Tip => self.show_tip(),
@@ -720,16 +728,14 @@ impl App {
                 if !self.run.trial {
                     taskbar::cover_again();
                 }
+                tray::restarted();
                 for s in &mut self.screens {
                     s.forget_strip();
                 }
                 self.reserve();
                 self.after(Tick::Cover, 1500);
             }
-            Ev::Ending => {
-                self.screen_time();
-                self.save();
-            }
+            Ev::Ending => self.save(),
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
@@ -1234,10 +1240,9 @@ impl App {
         }
         self.reserve();
     }
-    /// Keep maximised windows off the bar, or keep an eye on whether they reach it.
+    /// Keep maximised windows off the bar.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        wins::FOLLOW.store(c.bar.hide == Hide::Covered, Relaxed);
         let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
@@ -1487,10 +1492,13 @@ impl App {
         self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
     }
 
+    /// Is the bar or a panel on show?
+    fn seen(&self) -> bool {
+        self.visible && !self.game && (self.shown.panel.is_some() || self.screens.iter().any(|s| s.side == Side::Here))
+    }
     /// Is there anyone to see the time, or anything that waits for it? `demand` starts it again.
     fn needs_clock(&self) -> bool {
-        let seen = self.visible && !self.game && (self.shown.panel.is_some() || self.screens.iter().any(|s| s.side == Side::Here));
-        seen || !self.st.events.is_empty() || self.counts()
+        self.seen() || !self.st.events.is_empty() || self.counts()
     }
     /// What changes with the minute, now and at the next one.
     fn clock(&mut self) {
@@ -1518,9 +1526,8 @@ impl App {
         self.used.1 = now;
         if self.counts() && self.visible && (1..=300).contains(&secs) && util::idle_seconds() < 180 && !self.used.0.is_empty() {
             let id = self.used.0.clone();
+            // Only in memory: this would be a write to the disk every minute.
             self.st.screen.add(self.st.today(), &id, secs);
-            self.unsaved.screen = true;
-            self.after(Tick::Save, 60_000);
             self.dirty |= topic::SCREEN;
         }
     }
@@ -2065,9 +2072,6 @@ impl App {
         if u.stash {
             ok &= store::save(&file("stash.json"), &st.stash).is_ok();
         }
-        if u.screen {
-            ok &= store::save(&file("screen.json"), &st.screen).is_ok();
-        }
         if !ok {
             // The disk may be full or busy; what is not written yet is not forgotten.
             self.unsaved = u;
@@ -2079,7 +2083,6 @@ impl App {
         self.quit = true;
     }
     fn leave(&mut self) {
-        self.screen_time();
         self.save();
         audio::stop_listening();
         keys::stop();

@@ -4,7 +4,7 @@ use crate::image::{self, Pixels};
 use crate::util::{hwnd, id, reg_bytes, reg_keys, reg_text, reg_u32, text};
 use crate::Post;
 use std::cell::RefCell;
-use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -222,7 +222,32 @@ unsafe fn lend_tasks(h: HWND) {
     }
 }
 
+/// What the timer message is for: the timer itself, or a look right now.
 const RAISE: usize = 1;
+const WAKE: usize = 2;
+const RESTARTED: usize = 3;
+static SEEN: AtomicBool = AtomicBool::new(true);
+
+fn poke(why: usize) {
+    let h = WINDOW.load(Relaxed);
+    if h != 0 {
+        let _ = unsafe { PostMessageW(Some(hwnd(h)), WM_TIMER, WPARAM(why), LPARAM(0)) };
+    }
+}
+/// Whether anyone sees the icons. If not, there is no need to look after them all the time.
+pub fn watch(seen: bool) {
+    if SEEN.swap(seen, Relaxed) != seen && seen {
+        poke(WAKE);
+    }
+}
+/// Explorer started again; its new windows take a moment.
+pub fn restarted() {
+    poke(RESTARTED);
+}
+/// Programs send their icons again.
+fn ask_all() {
+    let _ = unsafe { SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0)) };
+}
 /// How long to look for an icon from before our time. A program that starts later sends its icon to us.
 const LOOK_BACK: Duration = Duration::from_secs(60);
 
@@ -260,10 +285,30 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 ok
             }
             WM_TIMER => {
+                if w.0 != RAISE {
+                    SetTimer(Some(h), RAISE, 2000, None);
+                }
+                let fresh = HOST.with_borrow_mut(|host| {
+                    host.as_mut().is_some_and(|host| {
+                        if w.0 == RESTARTED {
+                            host.since = Instant::now();
+                        }
+                        host.since.elapsed() < LOOK_BACK
+                    })
+                });
+                // Nobody sees the icons. `watch` makes up for it.
+                if !SEEN.load(Relaxed) && !fresh {
+                    let _ = KillTimer(Some(h), RAISE);
+                    return LRESULT(0);
+                }
                 lend_tasks(h);
                 // Explorer raises its own window now and then; whoever is in front gets the icons.
                 if FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|f| f != h) {
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+                    if w.0 == WAKE {
+                        // Who knows for how long; some may have gone there meanwhile.
+                        ask_all();
+                    }
                 }
                 // Asks the taskbar, which is this very window, so the list must not be borrowed meanwhile.
                 let known = HOST.with_borrow(|host| host.as_ref().filter(|h| h.since.elapsed() < LOOK_BACK).map(|h| h.icons.clone()));
@@ -316,7 +361,7 @@ pub fn start(post: Post<Event>) {
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         WINDOW.store(id(h), Relaxed);
         SetTimer(Some(h), RAISE, 2000, None);
-        let _ = SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0));
+        ask_all();
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             DispatchMessageW(&m);
