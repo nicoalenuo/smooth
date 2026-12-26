@@ -7,22 +7,22 @@ use smooth_core::{rect, Rect};
 use space::{GAP, PAD};
 
 /// The tiles of the pins come out square.
-const W: f32 = COLS as f32 * TILE + 2.0 * PAD;
+const W: f32 = COLS as f32 * TILE + 2.0 * (PAD + space::INSET);
 const FIELD: f32 = 48.0;
 const COLS: usize = 6;
 const TILE: f32 = 84.0;
 /// An app in the list of all of them.
-const LINE: f32 = 40.0;
+const LINE: f32 = space::LINE;
 const RECENT: f32 = 44.0;
 /// The part below the line: who is signed in, and the buttons. They are in the middle of it.
 const FOOT: f32 = 56.0;
 pub const ROWS: usize = 7;
-const ROW: f32 = 42.0;
+const ROW: f32 = space::LINE;
 /// The first result is larger than the others.
 const BEST: f32 = 58.0;
 const CHIPS: f32 = 30.0;
 /// Room for the most there can be: the chips, the best answer, and the others in three groups.
-const FOUND: f32 = CHIPS + GAP + space::LABEL + BEST + 3.0 * space::LABEL + (ROWS - 1) as f32 * ROW;
+const FOUND: f32 = CHIPS + GAP + space::LABEL + BEST + 3.0 * (GAP + space::LABEL) + 8.0 * space::INSET + (ROWS - 1) as f32 * ROW;
 
 /// What is pinned in Start: the user's choice, or else the taskbar's pins.
 pub fn pinned(st: &State) -> Vec<String> {
@@ -45,8 +45,8 @@ fn searching(st: &State) -> bool {
 
 /// How tall the list is with this many rows of pins and of all apps.
 fn tall(st: &State, pins: usize, apps: f32) -> f32 {
-    let group = |h: f32| if h > 0.0 { GAP + space::LABEL + h } else { 0.0 };
-    space::LABEL + pins as f32 * TILE + group(recent(st).div_ceil(2) as f32 * RECENT) + group(if listed(st).is_empty() { 0.0 } else { apps * LINE })
+    let group = |h: f32| if h > 0.0 { GAP + space::LABEL + space::group(h) } else { 0.0 };
+    space::LABEL + space::group(pins as f32 * TILE) + group(recent(st).div_ceil(2) as f32 * RECENT) + group(if listed(st).is_empty() { 0.0 } else { apps * LINE })
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
@@ -117,14 +117,14 @@ fn icon(st: &State, id: &str) -> IconRef {
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
-    let label = |ui: &Ui, a: &mut Rect, s: &str| ui.text(s, a.cut_top(space::LABEL).inset(space::ROW, 0.0), font::SMALL, 600, c.dim);
-    label(ui, &mut a, tr("Pinned"));
+    ui.label(&mut a, tr("Pinned"));
     let pins = pinned(st);
+    let mut rows = ui.group(&mut a, pins.len().div_ceil(COLS).max(1) as f32 * TILE);
     if pins.is_empty() {
-        ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(space::ROW, 0.0), font::BODY, 400, c.faint);
+        ui.text(tr("Right-click an app to pin it here"), rows.inset(space::ROW, 0.0), font::BODY, 400, c.faint);
     }
     for row in pins.chunks(COLS) {
-        for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+        for (id, r) in row.iter().zip(rows.cut_top(TILE).columns(COLS, 0.0)) {
             let from = ui.out.spots.len();
             tile(ui, r, id);
             ui.tile(from, r.inset(4.0, 3.0), space::ROUND, Tile::Pin(id.clone()));
@@ -132,10 +132,10 @@ pub fn body(ui: &mut Ui) {
     }
     if recent(st) > 0 {
         a.cut_top(GAP);
-        label(ui, &mut a, tr("Recent"));
+        ui.label(&mut a, tr("Recent"));
+        let mut rows = ui.group(&mut a, recent(st).div_ceil(2) as f32 * RECENT);
         for row in st.recent[..recent(st)].chunks(2) {
-            for ((name, path), r) in row.iter().zip(a.cut_top(RECENT).columns(2, GAP)) {
-                let r = r.inset(0.0, 1.0);
+            for ((name, path), r) in row.iter().zip(rows.cut_top(RECENT).columns(2, 0.0)) {
                 ui.spot(r, name, space::ROW_ROUND, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
                 let mut r = r.inset(space::ROW, 0.0);
                 ui.picture(&IconRef::File(path.clone()), r.cut_left(24.0).center(24.0, 24.0));
@@ -145,12 +145,14 @@ pub fn body(ui: &mut Ui) {
         }
     }
     // The list takes a moment after the start.
-    if !listed(st).is_empty() {
-        a.cut_top(GAP);
-        label(ui, &mut a, tr("All apps"));
+    if listed(st).is_empty() {
+        return;
     }
+    a.cut_top(GAP);
+    ui.label(&mut a, tr("All apps"));
+    let mut rows = ui.group(&mut a, listed(st).len() as f32 * LINE);
     for x in listed(st) {
-        let r = a.cut_top(LINE).inset(0.0, 1.0);
+        let r = rows.cut_top(LINE);
         let name = app(ui, r, space::ROW_ROUND, &x.id);
         let mut r = r.inset(space::ROW, 0.0);
         ui.picture(&icon(st, &x.id), r.cut_left(24.0).center(24.0, 24.0));
@@ -179,6 +181,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         return;
     }
     let mut group = None;
+    let mut rows = a;
     for (i, h) in st.results.iter().take(ROWS).enumerate() {
         let best = i == 0;
         if best || group != Some(h.scope) {
@@ -189,10 +192,16 @@ fn results(ui: &mut Ui, mut a: Rect) {
                 Scope::Files => tr("Files"),
                 Scope::Settings => tr("Settings"),
             };
-            ui.text(name, a.cut_top(space::LABEL).inset(space::ROW, 0.0), font::SMALL, 600, c.dim);
+            if !best {
+                a.cut_top(GAP);
+            }
+            ui.label(&mut a, name);
+            // All of one kind that follow each other share a card.
+            let more = st.results[i..].iter().take(ROWS - i).take_while(|x| x.scope == h.scope).count();
+            rows = ui.group(&mut a, if best { BEST } else { more as f32 * ROW });
         }
         group = (!best).then_some(h.scope);
-        let q = a.cut_top(if best { BEST } else { ROW }).inset(0.0, 1.0);
+        let q = rows.cut_top(if best { BEST } else { ROW });
         if i == st.selected {
             ui.out.ring = Some((q, space::ROW_ROUND));
         }

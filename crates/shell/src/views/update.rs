@@ -8,7 +8,7 @@ use smooth_core::release::{Note, Release, Version};
 use smooth_core::{rect, Rect};
 use space::{BUTTON, PAD};
 
-const W: f32 = 440.0;
+const W: f32 = space::WIDE;
 const HEAD: f32 = 46.0;
 /// The notes scroll when there are more than fit in here.
 const NOTES: f32 = 280.0;

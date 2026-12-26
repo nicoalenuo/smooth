@@ -10,10 +10,13 @@ use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::{rect, Rect};
 use space::{GAP, PAD};
 
-const W: f32 = 456.0;
-const LIST: f32 = 186.0;
+const W: f32 = space::WIDE;
+/// The card of the list: three notifications.
+const LIST: f32 = 3.0 * 62.0 + 2.0 * space::INSET;
+/// Above and below what is in the card of the calendar.
+const DAYS: f32 = 8.0;
 /// Someone who uses the microphone or the camera.
-const USE: f32 = 54.0;
+const USE: f32 = 48.0 + GAP;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -60,13 +63,13 @@ fn cards(st: &State) -> Vec<(Card, f32)> {
             let used = uses(st).len() as f32 * USE;
             tab(st).map(|_| list_head(st) + LIST + used).or((used > 0.0).then_some(used))
         }
-        Card::Calendar => h.calendar.then(|| 34.0 + 22.0 + weeks(st) as f32 * 40.0 + agenda_height(st)),
+        Card::Calendar => h.calendar.then(|| 2.0 * DAYS + 34.0 + 22.0 + weeks(st) as f32 * 40.0 + agenda_height(st)),
     };
     h.cards.iter().filter_map(|c| Some((*c, tall(*c)?))).collect()
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let y = PAD + 50.0 + 12.0 + cards(st).iter().map(|c| c.1 + GAP).sum::<f32>() - GAP + PAD;
+    let y = PAD + 50.0 + GAP + cards(st).iter().map(|c| c.1 + GAP).sum::<f32>() - GAP + PAD;
     (W, y.min(ctx.h - 24.0))
 }
 
@@ -74,7 +77,7 @@ pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     let mut head = a.cut_top(50.0);
-    a.cut_top(12.0);
+    a.cut_top(GAP);
     if let Some(r) = st.update.newer() {
         let b = head.cut_right(36.0).center(30.0, 30.0);
         ui.p.fill(b, 15.0, c.accent.alpha(0.18));
@@ -100,7 +103,7 @@ pub fn draw(ui: &mut Ui) {
             Card::Lists => lists(ui, r),
             Card::Calendar => calendar(ui, r),
         }
-        ui.tile(from, r.inset(-6.0, -5.0), 20.0, Tile::Card(card));
+        ui.tile(from, r, space::ROUND, Tile::Card(card));
     }
 }
 
@@ -120,14 +123,14 @@ fn uses(st: &State) -> Vec<(char, Color, &'static str, String)> {
 fn in_use(ui: &mut Ui, a: &mut Rect) {
     for (glyph, color, what, names) in uses(ui.st) {
         let mut r = a.cut_top(USE);
-        r.h -= 6.0;
-        ui.p.fill(r, space::ROW_ROUND, color.alpha(0.12));
-        r.cut_left(space::ROW);
+        r.h -= GAP;
+        ui.p.fill(r, space::ROUND, color.alpha(0.12));
+        r.cut_left(space::CARD);
         let i = r.cut_left(34.0).center(32.0, 32.0);
         ui.p.circle(i.cx(), i.cy(), 16.0, color.alpha(0.2));
         ui.p.icon(glyph, i, 15.0, color);
         r.cut_left(10.0);
-        r.cut_right(space::ROW);
+        r.cut_right(space::CARD);
         ui.text(&names, rect(r.x, r.cy() - 18.0, r.w, 19.0), font::BODY, 600, ui.c.text);
         ui.text(what, rect(r.x, r.cy() + 1.0, r.w, 16.0), font::SMALL, 400, ui.c.dim);
     }
@@ -147,12 +150,12 @@ fn lists(ui: &mut Ui, mut a: Rect) {
             name.to_string()
         }
     };
-    let head = a.cut_top(list_head(st));
+    let mut head = a.cut_top(list_head(st));
     let all = tabs(st);
     if all.len() > 1 {
         let items: Vec<_> = all.iter().map(|t| (name(*t), *t == on, Act::Tab(*t))).collect();
         let from = ui.out.spots.len();
-        ui.segments(rect(head.x, head.y, head.w, 36.0), &items);
+        ui.segments(rect(head.x, head.y, head.w, space::BUTTON), &items);
         for (s, t) in ui.out.spots[from..].iter_mut().zip(all) {
             let t = Tile::Tab(t);
             if st.moving.as_ref() == Some(&t) {
@@ -161,10 +164,11 @@ fn lists(ui: &mut Ui, mut a: Rect) {
             s.tile = Some(t);
         }
     } else {
-        ui.text(&name(on), head.inset(space::ROW, 0.0), font::SMALL, 600, ui.c.dim);
+        ui.label(&mut head, &name(on));
     }
     in_use(ui, &mut a);
-    let list = a;
+    ui.card(a);
+    let list = a.inset(space::INSET, space::INSET);
     let rows = rows(st, on);
     if rows == 0 {
         match on {
@@ -297,6 +301,8 @@ pub fn body(ui: &mut Ui) {
 
 fn calendar(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
+    ui.card(a);
+    a = a.inset(space::CARD, DAYS);
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
     let mut head = a.cut_top(34.0);

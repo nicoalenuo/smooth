@@ -93,7 +93,7 @@ impl List<'_, '_, '_> {
         self.a.cut_top(8.0);
         let r = self.a.cut_top(28.0);
         if !self.dry {
-            self.ui.text(s, r.inset(4.0, 0.0), font::SMALL, 600, self.ui.c.dim);
+            self.ui.text(s, r.inset(space::CARD, 0.0), font::SMALL, 600, self.ui.c.dim);
         }
     }
     /// Inline controls use the padded content area. A switch uses the entire card.
@@ -187,11 +187,11 @@ impl List<'_, '_, '_> {
         }
     }
     fn note(&mut self, s: &str) {
-        let w = self.a.w - 8.0;
+        let w = self.a.w - 2.0 * space::CARD;
         let h = self.ui.p.shared().measure(s, font::SMALL, 400, Some(w)).1;
         let r = self.a.cut_top(h + 12.0);
         if !self.dry {
-            self.ui.para(s, rect(r.x + 4.0, r.y + 4.0, w, h), font::SMALL, self.ui.c.dim);
+            self.ui.para(s, rect(r.x + space::CARD, r.y + 4.0, w, h), font::SMALL, self.ui.c.dim);
         }
     }
 }

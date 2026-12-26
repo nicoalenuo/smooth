@@ -37,6 +37,21 @@ pub mod space {
     /// The corners of a card, and of a row.
     pub const ROUND: f32 = 16.0;
     pub const ROW_ROUND: f32 = 12.0;
+    /// How wide the panels are that open from the bar.
+    pub const WIDE: f32 = 420.0;
+    /// How tall the name of a panel is, with the buttons next to it.
+    pub const HEAD: f32 = 32.0;
+    /// How tall a row of a list is, and one with a second line.
+    pub const LINE: f32 = 40.0;
+    pub const LINES: f32 = 52.0;
+    /// From the edge of a card to the rows in it. Their corners then follow those of the card.
+    pub const INSET: f32 = 4.0;
+    /// How thick bars and thin sliders are.
+    pub const BAR: f32 = 6.0;
+    /// How tall a card with this much in rows is.
+    pub fn group(rows: f32) -> f32 {
+        rows + 2.0 * INSET
+    }
 }
 
 pub mod g {
@@ -255,6 +270,41 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn card(&self, r: Rect) {
         self.p.fill(r, space::ROUND, self.c.card);
+    }
+    /// The name of a panel at its top. Returns what is left of that line.
+    pub fn head(&mut self, a: &mut Rect, title: &str, back: Option<Act>) -> Rect {
+        let mut h = a.cut_top(space::HEAD);
+        a.cut_top(space::GAP);
+        if let Some(act) = back {
+            // The arrow, not the invisible button, lines up with what is below.
+            self.icon_button(rect(h.x - 8.0, h.y, h.h, h.h), g::BACK, smooth_core::i18n::tr("Back"), act);
+            h.cut_left(30.0);
+        }
+        let w = self.p.measure(title, font::TITLE, 600).ceil() + 10.0;
+        self.text(title, h.cut_left(w.min(h.w)), font::TITLE, 600, self.c.text);
+        h
+    }
+    /// The heading of a group.
+    pub fn label(&self, a: &mut Rect, s: &str) {
+        self.text(s, a.cut_top(space::LABEL).inset(space::CARD, 0.0), font::SMALL, 600, self.c.dim);
+    }
+    /// A card for rows that are this tall together. Returns the place for them.
+    pub fn group(&self, a: &mut Rect, rows: f32) -> Rect {
+        let r = a.cut_top(space::group(rows));
+        self.card(r);
+        r.inset(space::INSET, space::INSET)
+    }
+    /// The row that is chosen, or connected.
+    pub fn chosen(&self, r: Rect) {
+        self.p.fill(r, space::ROW_ROUND, self.c.accent.alpha(0.22));
+    }
+    /// How much of something there is, in the middle of `r`.
+    pub fn bar(&self, r: Rect, v: f32, color: Color, track: Color) {
+        let r = rect(r.x, r.cy() - space::BAR / 2.0, r.w, space::BAR);
+        self.p.fill(r, space::BAR / 2.0, track);
+        if v > 0.0 {
+            self.p.fill(rect(r.x, r.y, (r.w * v.min(1.0)).max(space::BAR), r.h), space::BAR / 2.0, color);
+        }
     }
     /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {

@@ -8,7 +8,7 @@ use smooth_core::{rect, Rect};
 use smooth_platform::media::{Button, Cmd, Player, Track};
 use space::{GAP, PAD};
 
-const W: f32 = 440.0;
+const W: f32 = space::WIDE;
 const COVER: f32 = 92.0;
 /// How tall a player is.
 const PLAYER: f32 = COVER + 2.0 * space::CARD;
@@ -35,13 +35,14 @@ fn tall(st: &State) -> f32 {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    (W, (tall(st) + PAD * 2.0).min(ctx.h - 90.0))
+    (W, (tall(st) + space::HEAD + GAP + PAD * 2.0).min(ctx.h - 90.0))
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, a) = (ui.st, ui.p.area().inset(PAD, PAD));
+    let (st, mut a) = (ui.st, ui.p.area().inset(PAD, PAD));
+    ui.head(&mut a, tr("Music"), None);
     if players(st).next().is_none() {
-        return ui.center(tr("Nothing is playing"), a, font::BODY, 400, ui.c.dim);
+        return ui.empty(a, g::PLAY, tr("Nothing is playing"), "");
     }
     ui.out.body = Some((a, tall(st)));
 }
@@ -88,12 +89,10 @@ fn card(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
     if t.duration > 0.0 {
         let now = t.now();
         let line = rect(a.x, a.y + 3.0, a.w, 14.0);
-        let bar = rect(line.x, line.cy() - 2.0, line.w, 4.0);
         let v = (now / t.duration) as f32;
-        ui.p.fill(bar, 2.0, c.track);
-        ui.p.fill(rect(bar.x, bar.y, (bar.w * v).max(4.0), 4.0), 2.0, tint);
+        ui.bar(line, v, tint, c.track);
         if t.can_seek {
-            ui.p.circle(bar.x + bar.w * v, bar.cy(), 5.0, tint.mix(c.text, 0.3));
+            ui.p.circle(line.x + line.w * v, line.cy(), 7.0, tint.mix(c.text, 0.35));
             let s = ui.spot(line, tr("Position"), 0.0, Act::Slide(Slide::Player(p.key)));
             s.role = Role::Slider;
             s.glow = None;
