@@ -201,7 +201,6 @@ pub struct Home {
     /// All of them, in the order the user gave them.
     pub cards: Vec<Card>,
     pub tabs: Vec<Tab>,
-    pub focus_minutes: i64,
 }
 
 /// The tiles of the quick settings, in the order the user gave them.
@@ -305,7 +304,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { timer: true, stash: true, notifications: true, calendar: true, cards: Card::ALL.to_vec(), tabs: Tab::ALL.to_vec(), focus_minutes: 25 }
+        Self { timer: true, stash: true, notifications: true, calendar: true, cards: Card::ALL.to_vec(), tabs: Tab::ALL.to_vec() }
     }
 }
 impl Default for QuickCfg {
@@ -410,7 +409,6 @@ impl Config {
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
             self.look.accent.clear();
         }
-        self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         complete(&mut self.home.cards, Card::ALL);
         complete(&mut self.home.tabs, Tab::ALL);
         complete(&mut self.quick.tiles, Switch::ALL);
@@ -511,8 +509,8 @@ mod tests {
     }
     #[test]
     fn values_are_clamped() {
-        let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[home]\nfocus_minutes = 0\n");
-        assert_eq!((c.look.tint, c.look.accent.as_str(), c.home.focus_minutes), (0.95, "", 1));
+        let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n");
+        assert_eq!((c.look.tint, c.look.accent.as_str()), (0.95, ""));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
     }
 }

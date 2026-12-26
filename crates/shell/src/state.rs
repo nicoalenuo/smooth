@@ -102,6 +102,9 @@ impl Tile {
     }
 }
 
+/// How many minutes the button in the panel of the clock keeps the notifications quiet.
+pub const FOCUS: i64 = 25;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,

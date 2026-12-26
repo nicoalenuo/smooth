@@ -173,7 +173,7 @@ fn lines(st: &State) -> impl Iterator<Item = (&Hit, bool, String, f32)> {
             s if best => format!("{} · {s}", h.kind),
             s => s.to_string(),
         };
-        let tall = if sub.is_empty() { space::LINE } else { space::LINES };
+        let tall = Ui::row_height(&sub);
         (h, begins, sub, tall)
     })
 }
@@ -240,11 +240,6 @@ fn results(ui: &mut Ui, mut a: Rect) {
             ui.icon_button(r.cut_right(30.0).center(30.0, 30.0), g::MORE, tr("More options"), act);
             r.cut_right(8.0);
         }
-        if sub.is_empty() {
-            ui.text(&h.title, r, font::BODY, 400, c.text);
-        } else {
-            ui.text(&h.title, rect(r.x, r.cy() - 19.0, r.w, 20.0), font::BODY, 400, c.text);
-            ui.text(&sub, rect(r.x, r.cy() + 1.0, r.w, 17.0), font::SMALL, 400, c.dim);
-        }
+        ui.row_text(r, &h.title, &sub, c.dim);
     }
 }

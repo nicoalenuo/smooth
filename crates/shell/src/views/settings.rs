@@ -345,8 +345,6 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Stash"), tr("Keeps screenshots and what you drop on the pill"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
-            l.section(tr("Do not disturb"));
-            l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
             l.section(tr("Calendars"));
             for (i, u) in cfg.feeds.calendars.iter().enumerate() {
                 l.button(
@@ -385,7 +383,6 @@ fn rows(l: &mut List, p: Page) {
             }
         }
         Page::Alerts => {
-            l.switch(tr("Do not disturb"), tr("New ones wait quietly in the clock menu"), st.quiet, Act::Quiet(!st.quiet));
             l.toggle(tr("Show in Smooth"), tr("Instead of the banners of Windows"), cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
             if st.notes_denied || !cfg.alerts.muted.is_empty() {

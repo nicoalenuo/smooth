@@ -208,7 +208,7 @@ pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
     }
     let mut a = r.cut_top(space::BUTTON).inset(ROW, 0.0);
     if !st.timers.iter().any(|t| t.focus) {
-        let name = format!("{} {}", tr("Do not disturb"), st.cfg.home.focus_minutes);
+        let name = format!("{} {}", tr("Do not disturb"), FOCUS);
         let w = ui.p.measure(&name, font::BODY, 400).ceil() + 46.0;
         ui.button(a.cut_right(w), Some(g::FOCUS), &name, Kind::Normal, Act::Focus);
         a.cut_right(NEXT);

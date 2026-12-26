@@ -150,7 +150,7 @@ impl App {
                 }
             }
             Act::Timer(s) => self.timer(s, false),
-            Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
+            Act::Focus => self.timer(FOCUS * 60, true),
             Act::TimerPause(id) => {
                 if let Some(t) = self.st.timers.iter_mut().find(|t| t.id == id) {
                     match t.paused.take() {

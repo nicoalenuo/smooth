@@ -307,6 +307,23 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn label(&self, a: &mut Rect, s: &str) {
         self.text(s, a.cut_top(space::LABEL).inset(space::ROW, 0.0), font::SMALL, 600, self.c.dim);
     }
+    /// How tall a row of a list is: more if there is something to say below its name.
+    pub fn row_height(sub: &str) -> f32 {
+        if sub.is_empty() {
+            space::LINE
+        } else {
+            space::LINES
+        }
+    }
+    /// The name in a row of a list, and below it what there is to say, if anything.
+    pub fn row_text(&self, r: Rect, name: &str, sub: &str, color: Color) {
+        if sub.is_empty() {
+            self.text(name, r, font::BODY, 400, self.c.text);
+        } else {
+            self.text(name, rect(r.x, r.cy() - 19.0, r.w, 20.0), font::BODY, 400, self.c.text);
+            self.text(sub, rect(r.x, r.cy() + 1.0, r.w, 17.0), font::SMALL, 400, color);
+        }
+    }
     /// The row that is chosen, or connected.
     pub fn chosen(&self, r: Rect) {
         self.p.fill(r, space::ROW_ROUND, self.c.track);

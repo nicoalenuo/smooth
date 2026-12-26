@@ -380,10 +380,15 @@ fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
     ui.text(label, a, font::BODY, 400, c.text);
     ui.spot(r, label, space::ROW_ROUND, act).role = Role::Radio(on);
 }
-/// A name and what there is to say about it.
-fn two_lines(ui: &Ui, r: Rect, name: &str, sub: &str, color: smooth_core::color::Color) {
-    ui.text(name, rect(r.x, r.cy() - 19.0, r.w, 20.0), font::BODY, 400, ui.c.text);
-    ui.text(sub, rect(r.x, r.cy() + 1.0, r.w, 17.0), font::SMALL, 400, color);
+/// What there is to say about a network, if anything.
+fn network_sub(st: &State, w: &smooth_platform::net::Wifi) -> &'static str {
+    if w.connected {
+        tr("Connected")
+    } else if st.net.failed.as_deref() == Some(&w.ssid) {
+        tr("Could not connect")
+    } else {
+        ""
+    }
 }
 
 /// The list of networks, or nothing if there is none to show.
@@ -393,7 +398,7 @@ fn networks_height(st: &State) -> f32 {
     }
     let label = if st.net.blocked { space::LABEL } else { 0.0 };
     let ask = if st.wifi_ask.is_some() { ASK } else { 0.0 };
-    label + st.net.networks.len() as f32 * space::LINES + ask
+    label + st.net.networks.iter().map(|w| Ui::row_height(network_sub(st, w))).sum::<f32>() + ask
 }
 fn devices_height(st: &State) -> f32 {
     if !st.net.bluetooth.unwrap_or(false) || st.net.devices.is_empty() {
@@ -411,7 +416,8 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 ui.label(&mut a, tr("Saved networks"));
             }
             for w in &st.net.networks {
-                let r = a.cut_top(space::LINES).inset(0.0, space::APART);
+                let sub = network_sub(st, w);
+                let r = a.cut_top(Ui::row_height(sub)).inset(0.0, space::APART);
                 let ask = w.secure && !w.known;
                 if w.connected {
                     ui.chosen(r);
@@ -423,15 +429,11 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 ui.p.icon(g::WIFI[bars], r.cut_left(24.0), 16.0, if w.connected { c.accent } else { c.text });
                 r.cut_left(12.0);
                 if w.secure {
-                    ui.p.icon(g::LOCK, r.cut_right(18.0), 11.0, c.faint);
+                    ui.p.icon(g::LOCK, r.cut_right(12.0), 11.0, c.faint);
+                    r.cut_right(8.0);
                 }
-                if w.connected {
-                    two_lines(ui, r, &w.ssid, tr("Connected"), c.dim);
-                } else if st.net.failed.as_deref() == Some(&w.ssid) {
-                    two_lines(ui, r, &w.ssid, tr("Could not connect"), c.warn);
-                } else {
-                    ui.text(&w.ssid, r, font::BODY, 400, c.text);
-                }
+                ui.row_text(r, &w.ssid, sub, if w.connected { c.dim } else { c.warn });
+
                 if st.wifi_ask.as_deref() == Some(&w.ssid) {
                     let mut f = a.cut_top(ASK).inset(space::ROW, (ASK - space::BUTTON) / 2.0);
                     ui.button(f.cut_right(90.0), None, tr("Connect"), Kind::Primary, Act::Submit(Field::WifiPassword));
@@ -466,7 +468,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                     false if sounds => (tr("Paired"), c.dim),
                     false => (tr("Connects when you switch it on"), c.dim),
                 };
-                two_lines(ui, r, &d.name, sub, col);
+                ui.row_text(r, &d.name, sub, col);
             }
         }
         Quick::Sound => sound(ui, a),
