@@ -1198,17 +1198,24 @@ impl App {
         self.look_around();
     }
 
-    /// Hide the taskbar, take the keys: whatever the settings say.
-    pub fn take_over(&mut self) {
+    /// The keys the settings say. A game keeps them all but the Windows key.
+    fn take_keys(&self) {
         let g = &self.st.cfg.general;
         let on = !self.run.trial;
-        keys::WIN.store(on && g.win_key, Relaxed);
-        keys::VOLUME.store(on && g.media_keys, Relaxed);
-        if on && !self.game && (g.win_key || g.media_keys) {
+        let (win, volume) = (on && g.win_key, on && g.media_keys && !self.game);
+        keys::WIN.store(win, Relaxed);
+        keys::VOLUME.store(volume, Relaxed);
+        if win || volume {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
         }
+    }
+    /// Hide the taskbar, take the keys: whatever the settings say.
+    pub fn take_over(&mut self) {
+        let g = &self.st.cfg.general;
+        let on = !self.run.trial;
+        self.take_keys();
         if on && g.replace_taskbar {
             taskbar::hide();
             self.after(Tick::Cover, 500);
@@ -1322,7 +1329,7 @@ impl App {
         }
     }
 
-    /// Step aside on screens where something covers everything; let go of the keys during games.
+    /// Step aside on screens where something covers everything; let go of most keys during games.
     pub fn look_around(&mut self) {
         let front = wins::foreground();
         let mut covered: Vec<isize> = vec![];
@@ -1338,7 +1345,9 @@ impl App {
                 covered.push(s.m.id);
             }
         }
-        let game = self.st.cfg.games.step_aside && !covered.is_empty() && {
+        // Called over a game, a panel stays until it is closed or the game is clicked.
+        let called = self.shown.panel.is_some() && self.screens.iter().any(|s| s.input == front);
+        let game = self.st.cfg.games.step_aside && !covered.is_empty() && !called && {
             let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
             let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
             wins::fullscreen(front).is_some() && known || wins::game_running()
@@ -1347,7 +1356,7 @@ impl App {
             self.game = game;
             if game {
                 self.close(false);
-                keys::stop();
+                self.take_keys();
             } else {
                 self.take_over();
             }
@@ -1517,6 +1526,15 @@ impl App {
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
+        if std::mem::take(&mut self.game) {
+            // Over a game. `look_around` steps aside again once the game is back in front.
+            self.take_keys();
+            for s in &self.screens {
+                s.vanish(false);
+                s.raise();
+            }
+            self.after(Tick::Cover, 500);
+        }
         // A screen that has just lost its bar cannot show anything.
         let monitor = monitor.filter(|m| self.screen(*m).is_some()).unwrap_or_else(|| match &self.shown.panel {
             Some(p) => p.monitor,
