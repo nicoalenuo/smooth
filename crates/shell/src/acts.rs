@@ -9,7 +9,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{apps, audio, clipboard, media, net, notify, power, tray, util, wins};
 use std::time::{Duration, Instant};
 
 /// Where an action was started.
@@ -397,18 +397,6 @@ impl App {
                 self.dirty |= topic::VIEW | topic::LIMITS;
             }
             Act::Quit => self.quit(),
-            Act::RestartExplorer => util::thread("explorer", || {
-                let mut pids: Vec<u32> = taskbar::explorer_bars().into_iter().map(wins::pid).collect();
-                pids.dedup();
-                for p in pids {
-                    wins::end(p);
-                }
-                // Windows usually starts it again by itself.
-                std::thread::sleep(Duration::from_secs(3));
-                if taskbar::explorer_bars().is_empty() {
-                    util::run("explorer.exe", "", false);
-                }
-            }),
         }
     }
 

@@ -248,6 +248,9 @@ impl App {
             if let (true, Some((x, _))) = (over_apps, at) {
                 self.screens[n].lens_to(x);
             }
+            if self.part_at(n) != self.part {
+                self.previews(n);
+            }
             return;
         }
         let was = std::mem::replace(&mut self.hover, hit);
@@ -274,17 +277,57 @@ impl App {
         }
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
         win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
-        self.previews(hit, spot.map(|s| (s.act, s.tip)));
+        self.previews(n);
+    }
+
+    /// The part of a button that the pointer is on, for those that have some.
+    fn part_at(&self, n: usize) -> Option<usize> {
+        let ((_, slot, place), (_, x, _)) = (self.hover?, self.pointer?);
+        let (s, r) = self.screens[n].spot(slot, place?)?;
+        s.parts.iter().position(|p| x - r.x + s.r.x < p.0.right())
+    }
+    /// What there is to say about the thing under the pointer, and where that is.
+    fn words(&self, n: usize) -> Option<(String, Rect)> {
+        let (_, slot, place) = self.hover?;
+        let (s, r) = self.screens[n].spot(slot, place?)?;
+        let (text, at) = match self.part_at(n) {
+            Some(i) => (&s.parts[i].1, s.parts[i].0.offset(r.x - s.r.x, r.y - s.r.y)),
+            None => (s.tip.as_ref()?, r),
+        };
+        (!text.is_empty()).then(|| (text.clone(), at))
+    }
+    /// What the bubble says may change while it is there.
+    pub fn renew_tip(&mut self) -> bool {
+        let Some(n) = self.shown.tip.as_ref().and(self.hover).and_then(|h| self.index(h.0)) else { return false };
+        let (Some((text, from)), Some(tip)) = (self.words(n), &mut self.shown.tip) else { return false };
+        let what = What::Tip(text);
+        let new = tip.what != what;
+        if new {
+            (tip.what, tip.from) = (what, from);
+        }
+        new
     }
 
     /// Tooltips, and pictures of an app's windows when pointing at it.
-    fn previews(&mut self, hit: Option<(isize, Slot, Option<Place>)>, spot: Option<(Act, Option<String>)>) {
+    fn previews(&mut self, n: usize) {
+        let hit = self.hover;
+        let act = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.act.clone());
+        let speaks = self.words(n).is_some();
+        self.part = self.part_at(n);
+        // From one thing to the next without waiting.
+        let reading = self.shown.tip.is_some();
         self.hide_tip();
         // Whoever has just called the bar is still looking for something, not pointing at it.
         let calling = self.revealed.is_some() && self.screens.iter().any(|s| self.at_edge(s));
-        let rest = if calling { 1000 } else { 450 };
-        let windows = match &spot {
-            Some((Act::App(id), _)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
+        let rest = if reading {
+            60
+        } else if calling {
+            1000
+        } else {
+            450
+        };
+        let windows = match &act {
+            Some(Act::App(id)) if matches!(hit, Some((_, Slot::Bar(_), _))) => self.st.tasks.iter().find(|t| t.id == *id).filter(|t| !t.windows.is_empty()).map(|t| t.id.clone()),
             _ => None,
         };
         if self.soft {
@@ -299,13 +342,13 @@ impl App {
                 _ if over_it => self.cancel(Tick::Unhover),
                 _ => self.after(Tick::Unhover, 260),
             }
-            if windows.is_none() && spot.as_ref().is_some_and(|s| s.1.is_some()) {
+            if windows.is_none() && speaks {
                 self.after(Tick::Tip, rest);
             }
-        } else if self.shown.panel.is_none() && matches!(spot, Some((Act::Open(What::Shot), _))) {
+        } else if self.shown.panel.is_none() && matches!(act, Some(Act::Open(What::Shot))) {
             // Long enough for a pointer that only passes by.
             self.after(Tick::Tip, 140);
-        } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && spot.is_some_and(|s| s.1.is_some()) {
+        } else if windows.is_some() && self.shown.panel.is_none() || windows.is_none() && speaks {
             self.after(Tick::Tip, rest);
         }
     }
@@ -335,7 +378,11 @@ impl App {
         if matches!(s.act, Act::Open(What::Shot)) && self.shown.panel.is_none() {
             return self.open_soft(What::Shot, mon, r);
         }
-        if let Some(t) = s.tip.filter(|t| !t.is_empty()) {
+        // An open panel is where the bubble of the bar would be.
+        if self.shown.panel.is_some() && !self.soft && self.is_island(n, slot) {
+            return;
+        }
+        if let Some((t, r)) = self.words(n) {
             if self.soft {
                 self.close(false);
             }

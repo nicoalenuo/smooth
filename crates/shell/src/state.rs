@@ -219,7 +219,6 @@ pub enum Act {
     Autostart(bool),
     ClaudeSetup,
     Quit,
-    RestartExplorer,
 }
 
 #[derive(Clone, Debug, PartialEq)]

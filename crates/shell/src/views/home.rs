@@ -101,7 +101,7 @@ pub fn draw(ui: &mut Ui) {
 }
 
 /// Who is listening or watching right now: what for, and their names.
-fn uses(st: &State) -> Vec<(char, Color, &'static str, String)> {
+pub(super) fn uses(st: &State) -> Vec<(char, Color, &'static str, String)> {
     // Desktop programs are known by their path, the others by the first part of their id.
     let name = |w: &String| st.apps.iter().find(|a| a.id.split('!').next() == Some(w.as_str()) || a.target.eq_ignore_ascii_case(w)).map_or_else(|| st.app_name(w), |a| a.name.clone());
     let row = |(glyph, color, what, list): (char, Color, &'static str, &Vec<String>)| {

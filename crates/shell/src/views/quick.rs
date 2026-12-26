@@ -64,7 +64,7 @@ pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
 }
 /// The line at the bottom: the battery.
-fn foot(st: &State) -> Option<(char, String)> {
+pub(super) fn foot(st: &State) -> Option<(char, String)> {
     let b = st.battery.as_ref()?;
     let left = b.minutes.map(|m| format!(" · {}", smooth_core::date::span(m as i64 * 60))).unwrap_or_default();
     Some((battery_glyph(b), format!("{}%{left}", b.percent)))

@@ -164,6 +164,8 @@ pub struct Spot {
     pub value: f32,
     /// Shown in a bubble while hovering.
     pub tip: Option<String>,
+    /// The same for something with several things on it: where each of them is, from left to right.
+    pub parts: Vec<(Rect, String)>,
     /// Can be dragged along the bar.
     pub drag: Option<String>,
     /// Dragging this moves a tile.
@@ -319,6 +321,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             glow: Some(glow),
             value: 0.0,
             tip: None,
+            parts: vec![],
             drag: None,
             tile: None,
             take: None,

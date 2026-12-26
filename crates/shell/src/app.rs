@@ -165,6 +165,8 @@ pub struct App {
     pub focus_name: String,
     /// The panel was opened by pointing, so it leaves with the pointer and never takes the keyboard.
     pub soft: bool,
+    /// Which of the parts of a button the pointer is on.
+    pub part: Option<usize>,
     /// Whose keyboard it was before a panel took it.
     before: isize,
     active: bool,
@@ -269,6 +271,7 @@ impl App {
             focus: None,
             focus_name: String::new(),
             soft: false,
+            part: None,
             before: 0,
             passing: None,
             active: false,
@@ -398,6 +401,9 @@ impl App {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
+            if self.renew_tip() {
+                self.refresh(0);
+            }
         }
         let now = Instant::now();
         let mut next = None::<Instant>;

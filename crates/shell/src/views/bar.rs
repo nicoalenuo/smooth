@@ -75,10 +75,58 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
-        // Without words on it, it says them when pointed at.
-        s.tip = (i == Island::Batteries || i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
+        // Without words on it, or without all of them, it says them when pointed at.
+        s.tip = match i {
+            Island::System | Island::Batteries => Some(s.detail.clone()),
+            Island::Ai if st.cfg.ai.detail != Detail::Names => Some(s.detail.clone()),
+            Island::Music if st.track.as_ref().is_some_and(|t| song_width(sh, t) > SONG) => Some(s.label.clone()),
+            _ => None,
+        };
     }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
+}
+
+/// What the icons in the corner stand for.
+fn net_says(st: &State) -> String {
+    let n = &st.net;
+    if n.name.is_empty() {
+        tr("Not connected").into()
+    } else if n.online {
+        n.name.clone()
+    } else {
+        format!("{} · {}", n.name, tr("No internet"))
+    }
+}
+fn sound_says(st: &State) -> String {
+    let s = &st.sound;
+    let name = s.devices.iter().find(|d| d.id == s.device).map_or(tr("Sound"), |d| d.name.as_str());
+    if s.muted {
+        format!("{name} · {}", tr("Muted"))
+    } else {
+        format!("{name}: {}", percent(s.volume))
+    }
+}
+fn battery_says(st: &State) -> String {
+    let text = super::quick::foot(st).map_or(String::new(), |f| f.1);
+    if st.battery.as_ref().is_some_and(|b| b.charging) {
+        format!("{text} · {}", tr("Charging"))
+    } else {
+        text
+    }
+}
+fn weather_says(st: &State, w: &smooth_core::feeds::Weather) -> String {
+    let town = st.cfg.weather.town.as_ref().map_or(String::new(), |t| format!("{}: ", t.name));
+    format!("{town}{} · {} {}", super::widgets::sky_name(w.sky), tr("Feels like"), degrees(st, w.feels))
+}
+/// Shares a button out among the things on it, which end at `cuts`; the last one has the rest.
+fn parts(r: Rect, cuts: &[f32], says: Vec<String>) -> Vec<(Rect, String)> {
+    let mut x = r.x;
+    let ends = cuts.iter().copied().chain([r.right()]);
+    let place = |(end, s)| {
+        let from = std::mem::replace(&mut x, end);
+        (rect(from, r.y, end - from, r.h), s)
+    };
+    ends.zip(says).map(place).collect()
 }
 
 /// What an island says, in words.
@@ -302,46 +350,53 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Status => {
             f.gap(6.0);
-            let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
+            let chunk = |f: &mut Flow, label: &str, detail: String, says: Vec<String>, act: Act, draw: &mut dyn FnMut(&mut Flow, &mut Vec<f32>)| {
                 let from = f.x;
+                let mut cuts = vec![];
                 // The clickable area goes under what is drawn, so reserve it first.
                 f.gap(9.0);
-                draw(f);
+                draw(f, &mut cuts);
                 f.gap(9.0);
                 let r = rect(from, 4.0, f.x - from, f.h - 8.0);
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 16.0, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));
                     s.detail = detail;
+                    s.parts = parts(r, &cuts, says);
                 }
             };
+            // Between two things on a button.
+            let between = |f: &mut Flow, cuts: &mut Vec<f32>, w: f32| {
+                cuts.push(f.x + w / 2.0);
+                f.gap(w);
+            };
             if let Some(w) = &st.weather {
-                chunk(f, tr("Weather"), degrees(st, w.temp), Act::Toggle(What::Weather), &mut |f| {
+                chunk(f, tr("Weather"), degrees(st, w.temp), vec![weather_says(st, w)], Act::Toggle(What::Weather), &mut |f, _| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
                     f.gap(5.0);
                     f.text(&degrees(st, w.temp), font::BODY, 600, c.text);
                 });
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
-            chunk(f, tr("Quick settings"), now, Act::Toggle(What::Quick(Quick::Main)), &mut |f| {
+            let says = vec![net_says(st), sound_says(st), battery_says(st)];
+            chunk(f, tr("Quick settings"), now, says, Act::Toggle(What::Quick(Quick::Main)), &mut |f, cuts| {
                 f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
-                f.gap(8.0);
+                between(f, cuts, 8.0);
                 f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
                 if let Some(b) = &st.battery {
-                    f.gap(8.0);
+                    between(f, cuts, 8.0);
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
                     f.gap(3.0);
                     f.sized(&format!("{}%", b.percent), "88%", font::SMALL, 400, c.dim);
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
-            chunk(f, tr("Home"), now, Act::Toggle(What::Home), &mut |f| {
-                // The panel behind it says who.
-                for (used, glyph, color) in [(&st.in_use.microphone, g::MIC, c.warn), (&st.in_use.camera, g::CAMERA, c.good)] {
-                    if !used.is_empty() {
-                        f.icon(glyph, 13.0, color);
-                        f.gap(7.0);
-                    }
+            let uses = super::home::uses(st);
+            let says = uses.iter().map(|u| format!("{}: {}", u.2, u.3)).chain([smooth_core::i18n::capital(&smooth_core::i18n::long_date(day))]).collect();
+            chunk(f, tr("Home"), now, says, Act::Toggle(What::Home), &mut |f, cuts| {
+                for (glyph, color, ..) in &uses {
+                    f.icon(*glyph, 13.0, *color);
+                    between(f, cuts, 7.0);
                 }
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), font::BODY, 400, c.dim);
                 f.gap(7.0);
@@ -545,6 +600,11 @@ fn timer(f: &mut Flow, st: &State) {
     f.gap(6.0);
 }
 
+/// The longest song that is shown whole.
+const SONG: f32 = 240.0;
+fn song_width(sh: &Shared, t: &smooth_platform::media::Track) -> f32 {
+    sh.measure(&t.title, font::BODY, 600, None).0.max(sh.measure(&t.artist, font::SMALL, 400, None).0).ceil() + 2.0
+}
 /// The music, which has an island of its own so that nothing else ever takes its place.
 fn music(f: &mut Flow, st: &State) {
     let c = f.c;
@@ -582,9 +642,9 @@ fn music(f: &mut Flow, st: &State) {
         f.text(&format!("+{}", others.len() - more), font::SMALL, 600, c.dim);
     }
     f.gap(10.0);
-    let w = f.sh.measure(&t.title, font::BODY, 600, None).0.max(f.sh.measure(&t.artist, font::SMALL, 400, None).0).ceil() + 2.0;
+    let w = song_width(f.sh, t);
     // A name that almost fits gets the little more it needs, as passing by would be for nothing.
-    let shown = if w <= 240.0 { w } else { 210.0 };
+    let shown = if w <= SONG { w } else { 210.0 };
     f.add(shown, |ui, r| {
         let full = ui.p.measure(&t.title, font::BODY, 600);
         let (title, artist) = if t.artist.is_empty() { (r, None) } else { (lines(r).0, Some(lines(r).1)) };
@@ -720,4 +780,12 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(18.0);
         }
     }
+}
+
+#[test]
+fn every_icon_on_a_button_speaks_for_itself() {
+    let r = rect(10.0, 4.0, 60.0, 32.0);
+    let v = parts(r, &[30.0], vec!["net".into(), "sound".into(), "no battery".into()]);
+    assert_eq!(v, [(rect(10.0, 4.0, 20.0, 32.0), "net".to_string()), (rect(30.0, 4.0, 40.0, 32.0), "sound".to_string())]);
+    assert_eq!(parts(r, &[], vec!["all of it".into()]), [(r, "all of it".to_string())]);
 }
