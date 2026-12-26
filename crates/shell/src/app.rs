@@ -435,7 +435,7 @@ impl App {
         if std::mem::take(&mut self.weather_due) {
             self.later(Tick::Weather, 0);
         }
-        if new && self.st.timer.is_some() {
+        if new && !self.st.timers.is_empty() {
             self.dirty |= topic::TIMER;
         }
     }
@@ -512,12 +512,17 @@ impl App {
         }
         // The second hand: a running timer, or a song that is being looked at.
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
-        let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
-        if let Some(left) = running {
-            let ms = left.subsec_millis() as u64 + 2;
+        let next = |left: Duration| {
             // Unseen, only its end matters.
-            let ms = if !seen { left.as_millis() as u64 + 2 } else { ms };
-            self.after(Tick::Second, if seen && ms > 990 || left.is_zero() { 1 } else { ms });
+            let ms = if seen { left.subsec_millis() as u64 } else { left.as_millis() as u64 } + 2;
+            if seen && ms > 990 || left.is_zero() {
+                1
+            } else {
+                ms
+            }
+        };
+        if let Some(ms) = self.st.timers.iter().filter(|t| t.paused.is_none()).map(|t| next(t.left())).min() {
+            self.after(Tick::Second, ms);
         } else if self.panel() == Some(&What::Music) && self.st.players.iter().any(|p| p.playing) {
             self.after(Tick::Second, 1000);
         }
@@ -551,9 +556,7 @@ impl App {
                 }
             }
             Tick::Second => {
-                if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
-                    self.timer_done();
-                }
+                self.timers_done();
                 self.dirty |= topic::TIMER | if self.panel() == Some(&What::Music) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
@@ -1725,7 +1728,7 @@ impl App {
         self.dirty |= topic::NOTES;
     }
     pub fn quiet(&self) -> bool {
-        self.st.cfg.alerts.do_not_disturb || self.st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none())
+        self.st.cfg.alerts.do_not_disturb || self.st.timers.iter().any(|t| t.focus && t.paused.is_none())
     }
     /// Let the pill say something.
     pub fn toast(&mut self, n: notify::Note) {
@@ -1881,13 +1884,14 @@ impl App {
         }
     }
 
-    fn timer_done(&mut self) {
-        let Some(t) = self.st.timer.take() else { return };
+    fn timers_done(&mut self) {
+        let done: Vec<_> = self.st.timers.extract_if(.., |t| t.paused.is_none() && t.left().is_zero()).collect();
+        let Some(first) = done.first() else { return };
         unsafe {
             let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
         }
-        let len = smooth_core::date::exact(t.total);
-        self.say(if t.focus { tr("Focus is over") } else { tr("Time is up") }, &len);
+        let len: Vec<_> = done.iter().map(|t| smooth_core::date::exact(t.total)).collect();
+        self.say(if first.focus { tr("Focus is over") } else { tr("Time is up") }, &len.join(", "));
         self.dirty |= topic::TIMER;
     }
 

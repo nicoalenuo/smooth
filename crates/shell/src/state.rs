@@ -167,8 +167,9 @@ pub enum Act {
     Player(u64),
     Timer(i64),
     Focus,
-    TimerPause,
-    TimerStop,
+    /// Both with the number of the timer.
+    TimerPause(u64),
+    TimerStop(u64),
     Tab(Tab),
     StashCopy(u64),
     StashPin(u64),
@@ -251,6 +252,7 @@ pub struct Hit {
 
 #[derive(Clone, Debug)]
 pub struct Timer {
+    pub id: u64,
     pub total: i64,
     pub ends: Instant,
     pub paused: Option<Duration>,
@@ -391,7 +393,8 @@ pub struct State {
     /// The desktop behind a view that is drawn into a file.
     pub wallpaper: Option<Rc<Bitmap>>,
     pub recent: Vec<(String, String)>,
-    pub timer: Option<Timer>,
+    /// In the order they were started.
+    pub timers: Vec<Timer>,
 
     // The interface itself.
     pub tab: Tab,
@@ -485,7 +488,7 @@ impl State {
             found: Default::default(),
             wallpaper: None,
             recent: vec![],
-            timer: None,
+            timers: vec![],
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
@@ -629,6 +632,10 @@ impl State {
         let ends = [self.volume_until, self.hint.as_ref().map(|h| h.until), self.shot.map(|s| s.until), self.toast.as_ref().filter(|t| !full || t.ours()).map(|t| t.until)];
         ends.into_iter().flatten().any(|t| t > now)
     }
+    /// The timer that ends first; one that is paused only if no other runs.
+    pub fn timer(&self) -> Option<&Timer> {
+        self.timers.iter().min_by_key(|t| (t.paused.is_some(), t.left()))
+    }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
         t.windows.iter().any(|w| self.attention.contains(w))
@@ -679,6 +686,19 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn the_timer_that_ends_first_is_on_the_bar() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None });
+        assert!(st.timer().is_none());
+        let now = Instant::now();
+        let secs = std::time::Duration::from_secs;
+        for (id, s, paused) in [(1, 600, None), (2, 300, None), (3, 5, Some(secs(5)))] {
+            st.timers.push(Timer { id, total: 900, ends: now + secs(s), paused, focus: false });
+        }
+        assert_eq!(st.timer().map(|t| t.id), Some(2));
+        st.timers.retain(|t| t.paused.is_some());
+        assert_eq!(st.timer().map(|t| t.id), Some(3));
+    }
     #[test]
     fn only_notifications_wait_until_nothing_is_full_screen() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None });

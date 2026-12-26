@@ -167,7 +167,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Next(_) => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Music => Some((st.track.as_ref().map(|t| if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) })?, Act::Toggle(What::Music))),
-        Island::Timer => Some((if st.timer.as_ref()?.focus { tr("Focus") } else { tr("Timer") }.to_string(), Act::Toggle(What::Widget(i)))),
+        Island::Timer => Some((if st.timer()?.focus { tr("Focus") } else { tr("Timer") }.to_string(), Act::Toggle(What::Widget(i)))),
         Island::System => w("System"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -576,9 +576,9 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
-/// The ring of a timer, and what is left of it.
+/// The ring of the timer that ends first, what is left of it, and how many more there are.
 fn timer(f: &mut Flow, st: &State) {
-    let (c, Some(t)) = (f.c, &st.timer) else { return };
+    let (c, Some(t)) = (f.c, st.timer()) else { return };
     let left = t.left().as_secs_f32();
     f.gap(8.0);
     f.add(28.0, |ui, r| {
@@ -587,10 +587,14 @@ fn timer(f: &mut Flow, st: &State) {
     });
     f.gap(7.0);
     f.sized(&countdown(left.ceil() as i64), &countdown(t.total), font::BODY, 600, if t.paused.is_some() { c.dim } else { c.text });
+    if st.timers.len() > 1 {
+        f.gap(6.0);
+        f.text(&format!("+{}", st.timers.len() - 1), font::SMALL, 600, c.dim);
+    }
     f.gap(6.0);
     f.add(30.0, |ui, r| {
         let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
-        ui.icon_button(r.center(30.0, 30.0), gl, l, Act::TimerPause).glow = Some(15.0);
+        ui.icon_button(r.center(30.0, 30.0), gl, l, Act::TimerPause(t.id)).glow = Some(15.0);
     });
     f.gap(6.0);
 }

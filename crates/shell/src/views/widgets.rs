@@ -29,7 +29,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 14.0, (n.div_ceil(4) as f32 * 176.0 + 14.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Timer => (space::WIDE, PAD * 2.0 + NAME + space::BUTTON),
+            Island::Timer => (space::WIDE, (PAD * 2.0 + NAME + super::home::timers_height(st)).min(max)),
             Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st)).min(max)),
             Island::Network => (space::WIDE, PAD * 2.0 + NAME + TRAFFIC + GAP + 44.0),
             Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max).min(620.0)),
@@ -77,7 +77,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match i {
         Island::Timer => {
             title(ui, &mut a, tr("Timer"), "");
-            super::home::timer(ui, a);
+            super::home::timers(ui, a);
         }
         Island::System => {
             title(ui, &mut a, tr("System"), "");

@@ -184,7 +184,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "welcome2" => What::Welcome(2),
         _ => match name.split_once('-') {
             Some(("settings", p)) => What::Settings(page(p)?),
-            Some(("widget", i)) => What::Widget(island(i)?),
+            Some(("widget", i)) => {
+                let i = island(i)?;
+                if i == Island::Timer {
+                    st.timers = [(1, 1500, 1112, true), (2, 600, 95, false), (3, 5400, 4000, false)]
+                        .map(|(id, total, left, focus)| Timer { id, total, ends: Instant::now() + Duration::from_secs(left), paused: None, focus })
+                        .into();
+                }
+                What::Widget(i)
+            }
             Some(("pill", mode)) => {
                 match mode {
                     "music" => {}
@@ -205,14 +213,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                         };
                         st.hint = Some(Hint { glyph, text: text.into(), more: more.into(), act, until: soon });
                     }
-                    "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
+                    "timer" => st.timers = vec![Timer { id: 1, total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }],
+                    "timers" => {
+                        st.timers = [(1, 600, 95), (2, 5400, 4000)].map(|(id, total, left)| Timer { id, total, ends: Instant::now() + Duration::from_secs(left), paused: None, focus: false }).into()
+                    }
                     _ => {}
                 }
                 if mode == "next" {
                     st.events[0].start = st.now + 720;
                 }
                 What::Island(match mode {
-                    "timer" => Island::Timer,
+                    "timer" | "timers" => Island::Timer,
                     "music" | "players" => Island::Music,
                     _ => Island::Pill,
                 })
@@ -264,7 +275,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
         let number = value.parse::<f32>().ok();
         match (name, number) {
             ("pill-volume", Some(v)) => st.sound.volume = v,
-            ("pill-timer", Some(v)) => st.timer = Some(Timer { total: 600, ends: Instant::now(), paused: None, focus: false }).map(|t| Timer { ends: t.ends + Duration::from_secs_f32(v), ..t }),
+            ("pill-timer", Some(v)) => st.timers = vec![Timer { id: 1, total: 600, ends: Instant::now() + Duration::from_secs_f32(v), paused: None, focus: false }],
             ("search", _) if !value.is_empty() => {
                 st.drafts.insert(Field::Search, TextBox::new(value));
                 st.results = crate::search::results(&st, value);

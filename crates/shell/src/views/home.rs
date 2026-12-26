@@ -4,7 +4,7 @@ use crate::ui::*;
 use smooth_compose::Align;
 use smooth_core::color::Color;
 use smooth_core::config::Card;
-use smooth_core::date::{clock, countdown, minutes};
+use smooth_core::date::{clock, countdown, exact, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::{rect, Rect};
 use space::{PAD, ROW, RULE};
@@ -57,7 +57,7 @@ fn list_head(st: &State) -> f32 {
 fn cards(st: &State) -> Vec<(Card, f32)> {
     let h = &st.cfg.home;
     let tall = |c: Card| match c {
-        Card::Timer => h.timer.then_some(space::BUTTON),
+        Card::Timer => h.timer.then(|| timers_height(st)),
         Card::Lists => {
             let used = uses(st).len() as f32 * USE;
             tab(st).map(|_| list_head(st) + LIST + used).or((used > 0.0).then_some(used))
@@ -90,7 +90,7 @@ pub fn draw(ui: &mut Ui) {
         // The ground of the part, to take it by.
         ui.spot(r, "", 0.0, Act::None).glow = None;
         match card {
-            Card::Timer => timer(ui, r),
+            Card::Timer => timers(ui, r),
             Card::Lists => lists(ui, r),
             Card::Calendar => calendar(ui, r),
         }
@@ -169,26 +169,37 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-pub(super) fn timer(ui: &mut Ui, r: Rect) {
-    let (st, c) = (ui.st, ui.c);
+/// One line for each timer, and one to start another.
+pub(super) fn timers_height(st: &State) -> f32 {
+    st.timers.len() as f32 * space::LINE + space::BUTTON
+}
+fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
+    let c = ui.c;
     let mut a = r.inset(ROW, 0.0);
-    if let Some(t) = &st.timer {
-        let left = t.left().as_secs_f32();
-        let ring = a.cut_left(34.0);
-        ui.p.ring(ring.cx(), ring.cy(), 13.0, 3.2, left / t.total.max(1) as f32, c.accent, c.track);
-        a.cut_left(10.0);
-        ui.text(&countdown(left.ceil() as i64), a.cut_left(86.0), font::HEAD, 600, c.text);
-        ui.icon_button(a.cut_right(34.0), g::CLOSE, tr("End"), Act::TimerStop);
-        a.cut_right(4.0);
-        let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
-        ui.icon_button(a.cut_right(34.0), gl, l, Act::TimerPause);
-        ui.text(if t.focus { tr("Focus: alerts are quiet") } else { tr("Timer") }, a, font::SMALL, 400, c.dim);
-        return;
+    let left = t.left().as_secs_f32();
+    let ring = a.cut_left(34.0);
+    ui.p.ring(ring.cx(), ring.cy(), 13.0, 3.2, left / t.total.max(1) as f32, if t.paused.is_some() { c.dim } else { c.accent }, c.track);
+    a.cut_left(10.0);
+    ui.text(&countdown(left.ceil() as i64), a.cut_left(86.0), font::HEAD, 600, if t.paused.is_some() { c.dim } else { c.text });
+    ui.icon_button(a.cut_right(34.0).center(34.0, 34.0), g::CLOSE, tr("End"), Act::TimerStop(t.id));
+    a.cut_right(4.0);
+    let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
+    ui.icon_button(a.cut_right(34.0).center(34.0, 34.0), gl, l, Act::TimerPause(t.id));
+    let name = if t.focus { tr("Focus: alerts are quiet").to_string() } else { format!("{} {}", tr("Timer"), exact(t.total)) };
+    ui.text(&name, a, font::SMALL, 400, c.dim);
+}
+pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    for t in &st.timers {
+        timer(ui, r.cut_top(space::LINE), t);
     }
-    let focus = a.cut_right(118.0);
-    let m = st.cfg.home.focus_minutes;
-    ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Normal, Act::Focus);
-    a.cut_right(6.0);
+    let mut a = r.cut_top(space::BUTTON).inset(ROW, 0.0);
+    if !st.timers.iter().any(|t| t.focus) {
+        let focus = a.cut_right(118.0);
+        let m = st.cfg.home.focus_minutes;
+        ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Normal, Act::Focus);
+        a.cut_right(6.0);
+    }
     for n in [15, 5] {
         ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} min"), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} min", tr("Timer"));
         a.cut_right(6.0);

@@ -191,8 +191,12 @@ mod tests {
         let mut there = |st: &State, i: Island| islands(st, &sh, &mut ctx, None).iter().find(|x| x.0 == i).map(|x| x.1.w);
         assert_eq!(there(&st, Island::Timer), None);
         let at = std::time::Instant::now();
-        st.timer = Some(Timer { total: 600, ends: at + std::time::Duration::from_secs(600), paused: None, focus: false });
+        let timer = |id, secs| Timer { id, total: 600, ends: at + std::time::Duration::from_secs(secs), paused: None, focus: false };
+        st.timers.push(timer(1, 600));
         assert!(there(&st, Island::Pill).is_none() && there(&st, Island::Timer).is_some());
+        let one = there(&st, Island::Timer);
+        st.timers.push(timer(2, 60));
+        assert!(there(&st, Island::Timer) > one, "it says that there are more");
     }
 
     #[test]

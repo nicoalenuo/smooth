@@ -150,8 +150,8 @@ impl App {
             }
             Act::Timer(s) => self.timer(s, false),
             Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
-            Act::TimerPause => {
-                if let Some(t) = &mut self.st.timer {
+            Act::TimerPause(id) => {
+                if let Some(t) = self.st.timers.iter_mut().find(|t| t.id == id) {
                     match t.paused.take() {
                         Some(left) => t.ends = Instant::now() + left,
                         None => t.paused = Some(t.left()),
@@ -160,8 +160,8 @@ impl App {
                 self.cancel(Tick::Second);
                 self.dirty |= topic::TIMER;
             }
-            Act::TimerStop => {
-                self.st.timer = None;
+            Act::TimerStop(id) => {
+                self.st.timers.retain(|t| t.id != id);
                 self.cancel(Tick::Second);
                 self.dirty |= topic::TIMER;
             }
@@ -450,7 +450,11 @@ impl App {
         });
     }
     fn timer(&mut self, secs: i64, focus: bool) {
-        self.st.timer = Some(Timer { total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
+        let all = &mut self.st.timers;
+        // One can only focus once at a time.
+        all.retain(|t| !(focus && t.focus));
+        let id = all.iter().map(|t| t.id).max().unwrap_or(0) + 1;
+        all.push(Timer { id, total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
         if self.panel() == Some(&What::Start) {
