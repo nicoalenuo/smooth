@@ -584,10 +584,10 @@ fn music(f: &mut Flow, st: &State) {
             None => ui.picture(&IconRef::App(t.app.clone()), main),
         }
     });
-    if !others.is_empty() {
-        // How many there are in all, as only two of them fit.
+    if others.len() > more {
+        // Those whose cover has no place here.
         f.gap(6.0);
-        f.text(&format!("+{}", others.len()), font::SMALL, 600, c.dim);
+        f.text(&format!("+{}", others.len() - more), font::SMALL, 600, c.dim);
     }
     f.gap(10.0);
     let w = f.sh.measure(&t.title, font::BODY, 600, None).0.max(f.sh.measure(&t.artist, font::SMALL, 400, None).0).ceil() + 2.0;
