@@ -329,6 +329,7 @@ pub(super) fn tray_icons(st: &State, ctx: Ctx) -> (Vec<usize>, Vec<usize>) {
 }
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
+    let from = f.x;
     let (icons, rest) = tray_icons(st, ctx);
     for i in icons {
         f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0 - space::APART, 32.0)));
@@ -339,6 +340,9 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
             ui.center(&format!("+{}", rest.len()), q, font::SMALL, 600, ui.c.dim);
             ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
         });
+    }
+    if f.x > from {
+        f.add(9.0, |ui, r| ui.p.fill(r.center(1.0, 16.0), 0.0, ui.c.line));
     }
 }
 
@@ -373,6 +377,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Status => {
             f.gap(6.0);
+            // What comes and goes is at the end, and what is always there stays together.
+            tray(f, st, ctx);
             let chunk = |f: &mut Flow, label: &str, detail: String, says: Vec<String>, act: Act, draw: &mut dyn FnMut(&mut Flow, &mut Vec<f32>)| {
                 let from = f.x;
                 let mut cuts = vec![];
@@ -400,7 +406,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.text(&degrees(st, w.temp), font::BODY, 600, c.text);
                 });
             }
-            tray(f, st, ctx);
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
             let says = vec![net_says(st), sound_says(st), battery_says(st)];
             chunk(f, tr("Quick settings"), now, says, Act::Toggle(What::Quick(Quick::Main)), &mut |f, cuts| {
