@@ -186,9 +186,13 @@ impl Motion {
     pub fn emerge(&self, near: f32) -> Option<Spring> {
         self.spring(23.0 + 4.0 * near, 0.78 - 0.24 * near)
     }
-    /// Going back over it.
+    /// Going back over it: the same way at the same pace, only without the swing.
     pub fn sink(&self) -> Option<Spring> {
-        self.spring(24.0, 1.0)
+        self.spring(18.0, 1.0)
+    }
+    /// How long that takes to be out of sight.
+    pub fn sinking(&self) -> Duration {
+        self.time(240.0)
     }
     /// When the wave that starts at the pointer gets `far` away from it.
     pub fn wave(&self, far: f32) -> Duration {
@@ -279,6 +283,16 @@ mod tests {
         assert!(m.wave(0.0).is_zero() && m.wave(-5.0).is_zero());
         assert!(m.wave(100.0) < m.wave(300.0) && m.wave(1e6) <= Duration::from_millis(121));
         assert!(m.emerge(1.0).unwrap().overshoot() > m.emerge(0.0).unwrap().overshoot());
+    }
+
+    #[test]
+    fn what_leaves_is_out_before_it_has_faded() {
+        let m = Motion::default();
+        let (s, time) = (m.sink().unwrap(), m.sinking().as_secs_f32());
+        assert_eq!(s.overshoot(), 0.0);
+        assert!(s.sample(0.0, 0.0, 1.0, time).0 > 0.9);
+        // Still on its way after a few frames, or it would look cut off.
+        assert!(s.sample(0.0, 0.0, 1.0, 0.05).0 < 0.3);
     }
 
     #[test]

@@ -57,7 +57,22 @@ choice!(Clock { Auto, H24, H12 });
 choice!(Units { Celsius, Fahrenheit });
 choice!(Lang { Auto, En, Pl });
 choice!(Size { Normal, Small, Large, Larger });
-choice!(Engine { Google, DuckDuckGo, Bing, Brave });
+choice!(
+    /// The parts of the home panel, from the top.
+    Card { Timer, Lists, Calendar }
+);
+choice!(
+    /// The lists that share one of them.
+    Tab { Stash, Notes }
+);
+choice!(
+    /// The wide tiles of the quick settings.
+    Wide { Network, Bluetooth, Sound, Power }
+);
+choice!(
+    /// The small ones below them.
+    Small { Quiet, Focus, Theme, Screenshot, Picker, NightLight, Cast, Access }
+);
 
 impl Size {
     pub fn factor(self) -> f32 {
@@ -66,26 +81,6 @@ impl Size {
             Size::Normal => 1.0,
             Size::Large => 1.14,
             Size::Larger => 1.3,
-        }
-    }
-}
-
-impl Engine {
-    pub fn url(self, q: &str) -> String {
-        let base = match self {
-            Engine::Google => "https://www.google.com/search?q=",
-            Engine::DuckDuckGo => "https://duckduckgo.com/?q=",
-            Engine::Bing => "https://www.bing.com/search?q=",
-            Engine::Brave => "https://search.brave.com/search?q=",
-        };
-        format!("{base}{}", crate::search::encode(q))
-    }
-    pub fn name(self) -> &'static str {
-        match self {
-            Engine::Google => "Google",
-            Engine::DuckDuckGo => "DuckDuckGo",
-            Engine::Bing => "Bing",
-            Engine::Brave => "Brave",
         }
     }
 }
@@ -123,6 +118,7 @@ pub struct Config {
     pub look: Look,
     pub bar: Bar,
     pub home: Home,
+    pub quick: QuickCfg,
     pub weather: WeatherCfg,
     pub search: SearchCfg,
     pub alerts: Alerts,
@@ -141,8 +137,6 @@ pub struct General {
     pub win_key: bool,
     pub alt_tab: bool,
     pub media_keys: bool,
-    /// Win+V opens our list of copied things.
-    pub clips_key: bool,
     pub clock: Clock,
     pub week_starts_monday: bool,
     pub welcomed: bool,
@@ -216,13 +210,22 @@ impl Bar {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Home {
-    pub media: bool,
     pub timer: bool,
     pub stash: bool,
-    pub todo: bool,
     pub notifications: bool,
     pub calendar: bool,
+    /// All of them, in the order the user gave them.
+    pub cards: Vec<Card>,
+    pub tabs: Vec<Tab>,
     pub focus_minutes: i64,
+}
+
+/// The tiles of the quick settings, in the order the user gave them.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QuickCfg {
+    pub wide: Vec<Wide>,
+    pub small: Vec<Small>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -235,7 +238,6 @@ pub struct WeatherCfg {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchCfg {
-    pub engine: Engine,
     pub files: bool,
     pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
@@ -262,12 +264,11 @@ pub struct Games {
     pub exes: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Feeds {
     pub github: String,
     pub calendars: Vec<String>,
-    pub clipboard: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -296,7 +297,6 @@ impl Default for General {
             win_key: true,
             alt_tab: true,
             media_keys: true,
-            clips_key: true,
             clock: Clock::Auto,
             week_starts_monday: true,
             welcomed: false,
@@ -345,7 +345,12 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { media: true, timer: true, stash: true, todo: true, notifications: true, calendar: true, focus_minutes: 25 }
+        Self { timer: true, stash: true, notifications: true, calendar: true, cards: Card::ALL.to_vec(), tabs: Tab::ALL.to_vec(), focus_minutes: 25 }
+    }
+}
+impl Default for QuickCfg {
+    fn default() -> Self {
+        Self { wide: Wide::ALL.to_vec(), small: Small::ALL.to_vec() }
     }
 }
 impl Default for WeatherCfg {
@@ -355,7 +360,7 @@ impl Default for WeatherCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { engine: Engine::Google, files: true, recent: true, all_apps: true }
+        Self { files: true, recent: true, all_apps: true }
     }
 }
 impl Default for Alerts {
@@ -366,11 +371,6 @@ impl Default for Alerts {
 impl Default for Games {
     fn default() -> Self {
         Self { step_aside: true, exes: vec![] }
-    }
-}
-impl Default for Feeds {
-    fn default() -> Self {
-        Self { github: String::new(), calendars: vec![], clipboard: true }
     }
 }
 
@@ -385,6 +385,14 @@ impl Ai {
         match self.count {
             Count::Left => 1.0 - used,
             Count::Used => used,
+        }
+    }
+}
+/// Each of them once: first the ones that are there, in their order, then the missing ones.
+fn complete<T: Copy + PartialEq>(v: &mut Vec<T>, all: &[T]) {
+    for x in std::mem::take(v).into_iter().chain(all.iter().copied()) {
+        if !v.contains(&x) {
+            v.push(x);
         }
     }
 }
@@ -413,6 +421,7 @@ impl Config {
             look: section(&t, "look"),
             bar: section(&t, "bar"),
             home: section(&t, "home"),
+            quick: section(&t, "quick"),
             weather: section(&t, "weather"),
             search: section(&t, "search"),
             alerts: section(&t, "alerts"),
@@ -438,6 +447,10 @@ impl Config {
         }
         self.alerts.seconds = self.alerts.seconds.clamp(2, 60);
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
+        complete(&mut self.home.cards, Card::ALL);
+        complete(&mut self.home.tabs, Tab::ALL);
+        complete(&mut self.quick.wide, Wide::ALL);
+        complete(&mut self.quick.small, Small::ALL);
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -502,6 +515,20 @@ mod tests {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
+    }
+    #[test]
+    fn every_tile_has_exactly_one_place() {
+        let c = Config::parse("[home]\ncards = [\"calendar\", \"calendar\"]\ntabs = [\"notes\"]\n[quick]\nwide = [\"nonsense\"]\nsmall = [\"night-light\"]\n");
+        assert_eq!(c.home.cards, [Card::Calendar, Card::Timer, Card::Lists]);
+        assert_eq!(c.home.tabs, [Tab::Notes, Tab::Stash]);
+        assert_eq!(c.quick.wide, Wide::ALL);
+        assert_eq!((c.quick.small[0], c.quick.small[1], c.quick.small.len()), (Small::NightLight, Small::Quiet, Small::ALL.len()));
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
+    }
+    #[test]
+    fn settings_that_are_gone_do_no_harm() {
+        let c = Config::parse("[home]\nmedia = false\ntodo = false\ncalendar = false\n[search]\nengine = \"bing\"\nrecent = false\n");
+        assert_eq!((c.home.calendar, c.home.timer, c.search.recent, c.search.files), (false, true, false, true));
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

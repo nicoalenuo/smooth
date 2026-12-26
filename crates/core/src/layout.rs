@@ -83,6 +83,14 @@ pub fn move_item<T>(v: &mut Vec<T>, from: usize, to: usize) {
     }
 }
 
+/// The same by name: `what` takes the place of `other`, and those in between make room.
+pub fn move_to<T: PartialEq>(v: &mut Vec<T>, what: &T, other: &T) {
+    let at = |x: &T| v.iter().position(|y| y == x);
+    if let (Some(from), Some(to)) = (at(what), at(other)) {
+        move_item(v, from, to);
+    }
+}
+
 /// Where a window of that size goes when it is dropped at a point: around it, but never over the
 /// edges of `work`, and no larger than that.
 pub fn land(size: (f32, f32), at: (f32, f32), work: Rect) -> Rect {
@@ -151,5 +159,11 @@ mod tests {
         let mut v = vec![1, 2, 3, 4];
         move_item(&mut v, 0, 2);
         assert_eq!(v, [2, 3, 1, 4]);
+        move_to(&mut v, &4, &3);
+        assert_eq!(v, [2, 4, 3, 1]);
+        move_to(&mut v, &2, &3);
+        assert_eq!(v, [4, 3, 2, 1]);
+        move_to(&mut v, &2, &9);
+        assert_eq!(v, [4, 3, 2, 1], "what is not there moves nothing");
     }
 }

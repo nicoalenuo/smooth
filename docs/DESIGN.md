@@ -63,7 +63,8 @@ Three things move on layers of their own, so that they never have to know about 
 
 - An island sits in a *carrier* (`compose/play.rs`) that takes it over the edge of the screen and back. All islands set out from the pointer: the delay grows
   with the distance to it, and what is close starts smaller and is damped less, so it swings further. That is why the bar looks fullest where the
-  pointer is. A carrier that is called back halfway turns around where it is.
+  pointer is. A carrier that is called back halfway turns around where it is. Leaving is the same way back: the furthest go first, without the swing,
+  and fade only once they have moved. Until they are out of sight they keep what they showed; what changed meanwhile is painted afterwards.
 - An app icon is two visuals. The outer one glides along the bar and grows under the pointer, by an expression; the inner one is squashed by a click
   and hops.
 - The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards.
@@ -79,6 +80,9 @@ If Windows is set to show no animations, values jump and only short fades remain
 A view is a function `fn(&mut Ui)`. It draws itself and, in the same pass, records what it is made of: clickable spots with their action and
 accessible name, and things that must move (progress, wave, caret, running text). The record is then used for hit
 testing, keyboard focus, hover frames and screen readers. There is no tree of widgets that could disagree with the picture.
+
+A spot can also carry a `Tile`: pressed and pulled, it takes the place of another tile of its kind (`App::drag_tile`). The order lives in the settings, so
+all that moves is a list there; the page is painted again and the frame around the tile follows.
 
 Everything that changes has a topic (a bit). A message sets bits, and a surface repaints if it cares about one of them. Long lists are
 painted in strips, only near what is visible.
@@ -125,17 +129,14 @@ lie on top without the keyboard. So whoever starts something says so (`App::expe
 not come forward, is brought to the front by us. If the keyboard has moved on in the meantime, nothing happens. If no window comes, the keyboard
 goes back to where it was before Start.
 
-## What was copied
+## What waits in the pill
 
-`core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Pictures are saved the way they were copied, each in a folder
+`core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Screenshots are saved the way they were taken, each in a folder
 of its own, so that the file can have a name that says something wherever it is dragged to. The folder is named after the
 picture, so the same one is never there twice. There is room for 60 pictures and 150 other things; what is kept for good does not count.
 
-Pasting is a short wait rather than an action. The thing goes on the clipboard, the window from before gets the keyboard back, and Ctrl+V is only
-pressed once that window has had it for a moment and *every key is up*. An Enter still held down would repeat in the other window, and in a chat that
-sends the message. If the window does not come, or runs as administrator, it stays with copying, and the pill says so.
-
-A picture counts as a screenshot if it comes from a program that takes them, or right after the keys for one. It then flies from
+Programs hand screenshots over on the clipboard. When it changes, Smooth asks which program did it, and goes on only if that one takes
+screenshots, or right after the keys for one. Texts and files are not opened even then. The picture flies from
 the pointer to its place in the pill. While the editor of the Snipping Tool is in front, each stroke copies the picture again;
 only the last version is worth keeping, so it replaces the one before.
 
@@ -257,8 +258,8 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | | |
 |---|---|
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
-| `todos.json`, `events.json`, `stash.json`, `screen.json` | your data |
-| `stash` | the pictures that were copied |
+| `events.json`, `stash.json`, `screen.json` | your data |
+| `stash` | the screenshots |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |
 | `update.json` | which version ran last, and which one you have been told about |
@@ -271,7 +272,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 - `smooth --try` starts beside the taskbar and takes no keys.
 - `smooth --render <view> out.png [light] [pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
-  `month`, `notes`, `start`, `search`, `clips`, `clips-pictures`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
+  `month`, `notes`, `music`, `start`, `search`, `shot`, `quick`, `wifi`, `sound`, `weather`, `switcher`, `settings-look`, `widget-ai`, `pill-timer`, `update`, `updating`…
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.
   Views can have a value there, such as `pill-volume:0.4` or `search:timer 10`. Pictures and the film are put together from these.
 - `SMOOTH_HOME` is the data folder. Two copies with different folders can run at once.

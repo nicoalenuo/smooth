@@ -8,10 +8,10 @@ use crate::ui::Role;
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Bar, Island};
+use smooth_core::config::{Bar, Card, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
-use smooth_core::layout::{drop_index, move_item};
+use smooth_core::layout::{drop_index, move_item, move_to};
 use smooth_core::{rect, Rect};
 use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
@@ -32,6 +32,7 @@ pub enum Grab {
         y: f32,
         drag: Option<String>,
         take: Option<u64>,
+        tile: Option<Tile>,
     },
     /// The slider and its box, and whether it is one of the thick ones.
     Slide(Slide, Rect, bool),
@@ -39,6 +40,12 @@ pub enum Grab {
     /// An app being moved along the bar.
     App(String, isize),
     Island(Island),
+    /// A tile on its way to another place among its like.
+    Tile {
+        win: isize,
+        slot: Slot,
+        tile: Tile,
+    },
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -47,6 +54,9 @@ pub enum Grab {
 const APP_DRAG: f32 = 5.0;
 const ISLAND_DRAG: f32 = 9.0;
 const TAKE_DRAG: f32 = 6.0;
+const TILE_DRAG: f32 = 6.0;
+/// This close to the end of a list a tile makes it scroll.
+const EDGE: f32 = 32.0;
 /// A click on a preview may be a hurried one.
 const WINDOW_DRAG: f32 = 14.0;
 /// How far one notch of the wheel scrolls.
@@ -106,10 +116,7 @@ impl App {
         self.at_the_edge(n);
         let (x, y) = self.screens[n].point(x, y);
         match &self.grab {
-            Grab::None => {
-                self.point(n, Some((x, y)));
-                self.point_clip();
-            }
+            Grab::None => self.point(n, Some((x, y))),
             Grab::Press { slot, place, x: px, y: py, take: Some(id), button: Button::Left, .. } => {
                 if (x - px).hypot(y - py) > TAKE_DRAG {
                     let (id, slot, place, scale) = (*id, *slot, *place, self.screens[n].scale);
@@ -119,6 +126,18 @@ impl App {
                     self.point(n, None);
                     self.take_out(id, scale);
                 }
+            }
+            Grab::Press { slot, place, x: px, y: py, tile: Some(tile), button: Button::Left, .. } if (x - px).hypot(y - py) > TILE_DRAG => {
+                // A tab goes sideways. Pulled up or down, it takes the whole card along.
+                let tile = if matches!(tile, Tile::Tab(_)) && (y - py).abs() > (x - px).abs() { Tile::Card(Card::Lists) } else { tile.clone() };
+                let (slot, place) = (*slot, *place);
+                self.squeeze(n, slot, false);
+                self.feel(n, slot, place, None);
+                self.point(n, None);
+                self.grab = Grab::Tile { win: h, slot, tile: tile.clone() };
+                self.st.moving = Some(tile);
+                self.drag_tile();
+                self.dirty |= topic::VIEW;
             }
             Grab::Press { slot, place, x: px, y: py, drag, button, .. } => {
                 let far = (x - px).hypot(y - py);
@@ -171,6 +190,7 @@ impl App {
                 let i = *i;
                 self.drag_island(n, i, x);
             }
+            Grab::Tile { .. } => self.drag_tile(),
             Grab::Window => {}
         }
     }
@@ -380,11 +400,15 @@ impl App {
                 Grab::Text(*f, slot)
             }
             _ => {
+                if matches!(spot.act, Act::None) {
+                    // The ground of a card is as good as an empty place.
+                    self.set_field(self.home_field());
+                }
                 if button == Button::Left && matches!(slot, Slot::Bar(_)) {
                     self.squeeze(n, slot, true);
                 }
                 self.feel(n, slot, place, Some((x, y)));
-                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take }
+                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take, tile: spot.tile.clone() }
             }
         };
     }
@@ -470,6 +494,7 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Tile { .. } => self.drop_tile(),
             Grab::Window => self.drop_window(),
             _ => {}
         }
@@ -498,6 +523,7 @@ impl App {
                 self.shown.held = None;
                 self.dirty |= topic::VIEW;
             }
+            Grab::Tile { .. } => self.drop_tile(),
             Grab::Window => {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
@@ -534,10 +560,10 @@ impl App {
                 let _ = self.to.light.send(smooth_platform::power::Cmd::Set(*m, v));
                 self.dirty |= topic::SOUND;
             }
-            Slide::Seek => {
-                if let Some(t) = &mut self.st.track {
+            Slide::Player(key) => {
+                if let Some(t) = self.st.players.iter_mut().find(|p| p.key == *key).and_then(|p| p.track.as_mut()) {
                     (t.position, t.at) = (t.duration * v as f64, Instant::now());
-                    self.dirty |= topic::MEDIA;
+                    self.dirty |= topic::PLAYERS;
                 }
             }
             Slide::Tint => self.set(|c| c.look.tint = 0.3 + 0.65 * v),
@@ -546,8 +572,10 @@ impl App {
     }
     fn slide_end(&mut self, s: &Slide) {
         // A song is moved once, when the finger lifts.
-        if let (Slide::Seek, Some(t)) = (s, &self.st.track) {
-            let _ = self.to.media.send(smooth_platform::media::Cmd::Seek(t.position));
+        if let Slide::Player(key) = s {
+            if let Some(t) = self.st.players.iter().find(|p| p.key == *key).and_then(|p| p.track.as_ref()) {
+                let _ = self.to.media.send(smooth_platform::media::Cmd::Jump(*key, t.position));
+            }
         }
     }
 
@@ -593,6 +621,63 @@ impl App {
             self.set(|c| c.bar.order = order);
         }
     }
+    /// The tile that is held takes the place of the one under the pointer.
+    pub fn drag_tile(&mut self) {
+        let Grab::Tile { win, slot, tile } = &self.grab else { return };
+        let (win, slot, tile) = (*win, *slot, tile.clone());
+        let Some(n) = self.index(win) else { return };
+        if self.dirty & topic::VIEW != 0 {
+            // What is on the page is still where it was before the last move.
+            return self.after(Tick::Drag, 15);
+        }
+        let (x, y) = self.screens[n].point(self.last.0 - self.screens[n].m.x, self.last.1 - self.screens[n].m.y);
+        let Some(s) = self.screens[n].surface(slot) else { return };
+        let (x, y) = (x - s.rect.x, y - s.rect.y);
+        let tiles = s.page.tiles(&tile);
+        let Some(from) = tiles.iter().position(|t| t.0 == tile) else { return };
+        let to = match tile {
+            Tile::Island(_) | Tile::Card(_) => drop_index(&tiles.iter().map(|t| t.1.cy()).collect::<Vec<_>>(), from, y),
+            Tile::Tab(_) => drop_index(&tiles.iter().map(|t| t.1.cx()).collect::<Vec<_>>(), from, x),
+            // These stand in rows and are all of one size.
+            Tile::Wide(_) | Tile::Small(_) | Tile::Pin(_) => tiles.iter().position(|t| t.1.contains(x, y)).unwrap_or(from),
+        };
+        let by = match s.page.out.body {
+            Some((a, _)) if matches!(tile, Tile::Island(_) | Tile::Pin(_)) && y < a.y + EDGE => -9.0,
+            Some((a, _)) if matches!(tile, Tile::Island(_) | Tile::Pin(_)) && y > a.bottom() - EDGE => 9.0,
+            _ => 0.0,
+        };
+        if by != 0.0 {
+            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+                let what = s.what.clone();
+                s.page.scroll(cx, &what, by)
+            });
+            // It goes on for as long as the pointer stays there.
+            self.after(Tick::Drag, 16);
+        }
+        if to != from {
+            self.arrange(&tile, &tiles[to].0);
+        }
+    }
+    fn arrange(&mut self, what: &Tile, other: &Tile) {
+        match (what, other) {
+            (Tile::Island(a), Tile::Island(b)) => self.set(|c| move_to(&mut c.bar.order, a, b)),
+            (Tile::Wide(a), Tile::Wide(b)) => self.set(|c| move_to(&mut c.quick.wide, a, b)),
+            (Tile::Small(a), Tile::Small(b)) => self.set(|c| move_to(&mut c.quick.small, a, b)),
+            (Tile::Card(a), Tile::Card(b)) => self.set(|c| move_to(&mut c.home.cards, a, b)),
+            (Tile::Tab(a), Tile::Tab(b)) => self.set(|c| move_to(&mut c.home.tabs, a, b)),
+            (Tile::Pin(a), Tile::Pin(b)) => {
+                let mut v = crate::views::start::pinned(&self.st);
+                move_to(&mut v, a, b);
+                self.set(|c| c.bar.start_pins = Some(v));
+            }
+            _ => {}
+        }
+    }
+    fn drop_tile(&mut self) {
+        self.cancel(Tick::Drag);
+        self.st.moving = None;
+        self.dirty |= topic::VIEW;
+    }
 
     fn wheel(&mut self, h: isize, delta: i32, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
@@ -615,7 +700,6 @@ impl App {
         });
         self.hover = None;
         self.point(n, Some((x, y)));
-        self.point_clip();
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
@@ -635,11 +719,7 @@ impl App {
 
     /// The field that has the caret when nothing else does.
     fn home_field(&self) -> Option<Field> {
-        match self.panel()? {
-            What::Start => Some(Field::Search),
-            What::Clips => Some(Field::Clips),
-            _ => None,
-        }
+        matches!(self.panel(), Some(What::Start)).then_some(Field::Search)
     }
     pub fn set_field(&mut self, f: Option<Field>) {
         if self.st.field == f {
@@ -713,13 +793,12 @@ impl App {
     pub fn edited(&mut self, f: Field) {
         match f {
             Field::Search => {
-                (self.st.results, self.st.selected) = (crate::search::results(&self.st, self.st.draft(f)), 0);
+                (self.st.results, self.st.selected) = (crate::search::typed(&self.st, self.st.draft(f)), 0);
                 self.later(Tick::Files, 120);
                 self.dirty |= topic::SEARCH;
             }
             Field::Town => self.later(Tick::Towns, 350),
             Field::Filter => self.filter_switcher(),
-            Field::Clips => self.first_clip(),
             _ => {}
         }
     }
@@ -738,7 +817,7 @@ impl App {
             VK_ESCAPE if menu => return self.close_menu(),
             VK_ESCAPE => {
                 match self.st.field {
-                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter | Field::Clips) => {
+                    Some(f) if !self.st.draft(f).is_empty() && matches!(f, Field::Search | Field::Filter) => {
                         self.st.drafts.insert(f, TextBox::default());
                         self.dirty |= topic::EDIT;
                         self.edited(f);
@@ -752,7 +831,6 @@ impl App {
                 }
                 return;
             }
-            _ if self.clips_key(k, ctrl) => return,
             VK_TAB => return self.step(if shift { -1 } else { 1 }),
             VK_UP | VK_DOWN if menu => return self.step(if k == VK_UP { -1 } else { 1 }),
             VK_UP | VK_DOWN if searching && self.focus.is_none() => {
@@ -975,7 +1053,6 @@ impl App {
                 }
             }
             Key::Search => toggle(self, What::Start),
-            Key::Clips => toggle(self, What::Clips),
             Key::Quick => toggle(self, What::Quick(Quick::Main)),
             Key::Tray => {
                 self.open(What::Quick(Quick::Main), Some(self.here()), None);

@@ -8,8 +8,7 @@ use crate::views::topic;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
-use smooth_core::stash::StashKind;
-use smooth_core::store::{OwnEvent, Todo};
+use smooth_core::store::OwnEvent;
 use smooth_core::{quickadd, Rect};
 use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
@@ -159,9 +158,7 @@ impl App {
                 self.st.tab = t;
                 self.dirty |= topic::VIEW;
             }
-            Act::Paste(id) => self.paste(id),
             Act::StashCopy(id) => self.copy_item(id),
-            Act::Sort(s) => self.sort_clips(s),
             Act::Edit(p) => self.draw_on(p),
             Act::StashPin(id) => {
                 if let Some(i) = self.st.stash.items.iter_mut().find(|i| i.id == id) {
@@ -176,18 +173,6 @@ impl App {
             Act::StashClear => {
                 let gone = self.st.stash.clear();
                 self.forget_pictures(gone);
-            }
-            Act::TodoDone(i) => {
-                if let Some(t) = self.st.todos.get_mut(i) {
-                    t.done ^= true;
-                }
-                self.todos_changed();
-            }
-            Act::TodoDelete(i) => {
-                if i < self.st.todos.len() {
-                    self.st.todos.remove(i);
-                }
-                self.todos_changed();
             }
             Act::Agent(id) => {
                 if self.st.toast.as_ref().is_some_and(|t| t.to == To::Thread(id.clone())) {
@@ -490,11 +475,6 @@ impl App {
         }
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
     }
-    fn todos_changed(&mut self) {
-        self.unsaved.todos = true;
-        self.after(Tick::Save, 500);
-        self.dirty |= topic::LISTS;
-    }
     fn events_changed(&mut self) {
         self.unsaved.own = true;
         self.after(Tick::Save, 500);
@@ -509,25 +489,14 @@ impl App {
             a.dirty |= topic::EDIT;
         };
         match f {
-            Field::Search | Field::Filter | Field::Clips => {}
-            Field::Todo | Field::Agenda => {
+            Field::Search | Field::Filter => {}
+            Field::Agenda => {
                 let today = self.st.today();
                 let Some(e) = quickadd::parse(&text, today) else { return };
                 // On another day's page a day has to be named only to mean a different one.
-                let day = if f == Field::Agenda && e.day == today { self.st.day } else { e.day };
-                match (f, e.minutes) {
-                    (Field::Todo, None) => {
-                        self.st.todos.push(Todo { text: e.title, done: false, day });
-                        self.todos_changed();
-                    }
-                    (_, m) => {
-                        self.st.own.push(OwnEvent { title: e.title, start: day.at(m.unwrap_or(0)) });
-                        self.events_changed();
-                        if f == Field::Todo {
-                            self.st.day = day;
-                        }
-                    }
-                }
+                let day = if e.day == today { self.st.day } else { e.day };
+                self.st.own.push(OwnEvent { title: e.title, start: day.at(e.minutes.unwrap_or(0)) });
+                self.events_changed();
                 clear(self);
             }
             Field::Timer => {
@@ -610,17 +579,14 @@ impl App {
         let hex = c.hex();
         if taken {
             self.copy(&hex);
-            self.keep(StashKind::Text(hex.clone()));
             self.say(tr("Copied"), &hex);
         } else {
             self.cursor_tip(hex, x, y);
         }
     }
 
-    /// To-dos ticked off before today have done their duty.
+    /// What was long ago is not kept.
     pub fn tidy(&mut self) {
-        let today = self.st.today();
-        self.st.todos.retain(|t| !(t.done && t.day < today));
         let old = self.st.now - 90 * 86400;
         self.st.own.retain(|e| e.start > old);
     }

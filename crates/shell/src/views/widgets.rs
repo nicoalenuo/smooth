@@ -7,7 +7,7 @@ use smooth_core::date::{span, Date, DAY};
 use smooth_core::i18n::{capital, plural, tr, weekday, weekday_short};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
-use smooth_platform::media::{Button, Cmd, Player};
+use smooth_platform::media::Player;
 use smooth_platform::wins::Win;
 
 const PAD: f32 = 18.0;
@@ -461,11 +461,7 @@ fn screen(ui: &mut Ui, mut a: Rect) {
 
 /// A preview represents the whole app. Never guess between two sessions or use the current player as a fallback.
 fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
-    if !st.cfg.home.media || st.players.is_empty() {
-        return None;
-    }
-    let windows = st.wins.iter().filter_map(|w| Some((st.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
-    let mut matches = st.players.iter().filter(|p| smooth_core::tasks::media_owner(&p.app, windows.clone()) == Some(id));
+    let mut matches = st.players.iter().filter(|p| st.player_owner(p) == Some(id));
     let p = matches.next()?;
     (matches.next().is_none() && (p.can_prev || p.can_play_pause || p.can_next)).then_some(p)
 }
@@ -478,9 +474,7 @@ fn app_windows(ui: &mut Ui, id: &str) {
     let player = preview_player(st, id);
     if let Some(p) = player {
         let keys = area.cut_bottom(TRANSPORT).offset(0.0, -10.0);
-        let cmd = |b| Cmd::Preview(p.key, b);
-        let toggle = if p.playing { Button::Pause } else { Button::Play };
-        super::home::transport_keys(ui, keys, p.playing, p.can_prev.then(|| cmd(Button::Previous)), p.can_play_pause.then(|| cmd(toggle)), p.can_next.then(|| cmd(Button::Next)));
+        super::music::transport_keys(ui, keys, p);
     }
     let rows = list.len().div_ceil(4).max(1);
     let step = ((area.h - 20.0) / rows as f32).min(176.0);
@@ -559,7 +553,7 @@ mod tests {
         st.owner.insert(1, "Player".into());
         st.wins.push(Win { hwnd: 1, title: "Other.exe".into(), aumid: "Player.Id".into(), exe: r"C:\Apps\Player.exe".into(), pid: 1, minimized: false, monitor: 1 });
         for (key, app) in [(1, "Other.exe"), (2, "player.EXE")] {
-            st.players.push(Player { key, app: app.into(), playing: key == 1, can_play_pause: true, can_prev: false, can_next: false });
+            st.players.push(Player { key, app: app.into(), playing: key == 1, can_play_pause: true, can_prev: false, can_next: false, track: None });
         }
         st
     }
@@ -590,14 +584,11 @@ mod tests {
     }
 
     #[test]
-    fn preview_has_no_controls_for_ambiguous_disabled_or_read_only_sessions() {
+    fn preview_has_no_controls_for_ambiguous_or_read_only_sessions() {
         let mut st = example();
         st.players[0].app = "Player.exe".into();
         assert!(preview_player(&st, "Player").is_none());
         st.players.pop();
-        st.cfg.home.media = false;
-        assert!(preview_player(&st, "Player").is_none());
-        st.cfg.home.media = true;
         st.players[0].can_play_pause = false;
         assert!(preview_player(&st, "Player").is_none());
         st.players[0].can_next = true;
@@ -610,9 +601,9 @@ mod tests {
         let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1 };
         let what = What::Windows("Player".into());
         let height = size(&st, ctx, &what).1;
-        st.cfg.home.media = false;
+        let players = std::mem::take(&mut st.players);
         assert_eq!(height, size(&st, ctx, &what).1 + TRANSPORT);
-        st.cfg.home.media = true;
+        st.players = players;
         ctx.h = 300.0;
         assert_eq!(size(&st, ctx, &what).1, 210.0);
     }

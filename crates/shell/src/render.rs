@@ -14,8 +14,8 @@ use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
-use smooth_core::stash::{Picture, Sort, StashKind};
-use smooth_core::store::{OwnEvent, Todo};
+use smooth_core::stash::{Picture, StashKind};
+use smooth_core::store::OwnEvent;
 use smooth_core::tasks::Task;
 use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
@@ -86,7 +86,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "home" => What::Home,
         "month" => {
             st.month = true;
-            st.tab = Tab::Todo;
             What::Home
         }
         "notes" => {
@@ -110,27 +109,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             What::Update
         }
-        "clips" | "clips-pictures" | "clips-search" | "clips-empty" | "shot" | "pill-shot" => {
-            copy(st);
-            if name.ends_with("pictures") {
-                st.sort = Sort::Pictures;
-            }
-            if name.ends_with("search") {
-                st.drafts.insert(Field::Clips, TextBox::new("the"));
-            }
-            if name.ends_with("empty") {
-                st.stash = Default::default();
-            }
-            st.field = Some(Field::Clips);
-            st.clips = st.stash.find(st.draft(Field::Clips), st.sort);
-            st.selected = st.newest();
-            match name {
-                "shot" => What::Shot,
-                "pill-shot" => {
-                    (st.track, st.code) = (None, None);
-                    What::Island(Island::Pill)
-                }
-                _ => What::Clips,
+        "shot" | "pill-shot" => {
+            snap(st);
+            if name == "shot" {
+                What::Shot
+            } else {
+                (st.track, st.code) = (None, None);
+                What::Island(Island::Pill)
             }
         }
         "about" => {
@@ -145,10 +130,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "windows" => What::Windows("Notes".into()),
         "media-preview" | "media-paused" => {
             let id = "MSEdge";
-            st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true });
+            st.players.push(os::media::Player { key: 1, app: id.into(), playing: name == "media-preview", can_play_pause: true, can_prev: true, can_next: true, track: None });
             st.owner.insert(401, id.into());
             st.wins.push(os::wins::Win { hwnd: 401, title: "Northern Lights – The Quiet Hours".into(), aumid: id.into(), exe: String::new(), pid: 1, minimized: true, monitor: 1 });
             What::Windows(id.into())
+        }
+        "music" => {
+            let song = st.track.clone()?;
+            let video = os::media::Track { app: "Notes".into(), title: "A walk along the harbour".into(), artist: String::new(), cover: None, playing: false, ..song.clone() };
+            st.covers.extend(st.cover.clone().map(|c| (1, c)));
+            for (key, t) in [(1, song), (2, video)] {
+                st.players.push(os::media::Player { key, app: t.app.clone(), playing: t.playing, can_play_pause: true, can_prev: true, can_next: true, track: Some(t) });
+            }
+            What::Music
         }
         "carried" => What::Carried(61),
         "quick" => What::Quick(Quick::Main),
@@ -234,44 +228,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     }])
 }
 
-/// Somebody has been copying for a while; the pictures are the ones Windows comes with.
-fn copy(st: &mut State) {
-    let utc = os::util::now();
-    let mut put = |k, ago, p| {
-        st.stash.push(k, utc - ago, p);
-    };
-    let mut at = 86400 * 3;
-    for (i, name) in [
-        "Screen\\img105",
-        "Wallpaper\\ThemeB\\img25",
-        "Wallpaper\\ThemeC\\img30",
-        "Screen\\img104",
-        "Wallpaper\\ThemeD\\img33",
-        "Wallpaper\\ThemeA\\img21",
-        "Wallpaper\\Windows\\img19",
-        "Screen\\img101",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let path = format!("C:\\Windows\\Web\\{name}.jpg");
-        if let Ok(Pixels { w, h, .. }) = os::image::load(&path, 4096) {
-            let bytes = std::fs::metadata(&path).map_or(0, |m| m.len());
-            put(StashKind::Image(path), at, Some(Picture { w, h, bytes, shot: i % 2 == 1 }));
-            at /= 3;
-        }
-    }
-    put(StashKind::Text("#2f7cf6".into()), 400, None);
-    put(
-        StashKind::Text("The harbour office opens at eight. Bring the blue folder and both sets of keys, and ask for the tide table at the desk.\n\nThe boat leaves from the second pier.".into()),
-        200,
-        None,
-    );
-    put(StashKind::Files(vec![r"C:\Windows\notepad.exe".into(), r"C:\Windows\win.ini".into()]), 120, None);
-    put(StashKind::Text("https://www.rust-lang.org/learn".into()), 50, None);
-    if let Some(i) = st.stash.items.iter().find(|i| i.shot()) {
-        st.shot = Some(Shot { id: i.id, until: Instant::now() + Duration::from_secs(60), away: false });
-    }
+/// Somebody has just taken a screenshot; the picture is one that Windows comes with.
+fn snap(st: &mut State) {
+    let path = r"C:\Windows\Web\Screen\img101.jpg";
+    let Ok(Pixels { w, h, .. }) = os::image::load(path, 4096) else { return };
+    let bytes = std::fs::metadata(path).map_or(0, |m| m.len());
+    st.stash.push(StashKind::Image(path.into()), os::util::now(), Some(Picture { w, h, bytes, shot: true }));
+    st.shot = st.stash.items.first().map(|i| Shot { id: i.id, until: Instant::now() + Duration::from_secs(60), away: false });
 }
 
 /// The parts of views, each in a file of its own and without the glass, for putting them together elsewhere.
@@ -568,10 +531,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         position: 83.0,
         duration: 214.0,
         at: Instant::now(),
-        can_next: true,
-        can_prev: true,
         can_seek: true,
-        sources: 2,
     });
     let dev = |id: &str, name: &str, h| os::audio::Device { id: id.into(), name: name.into(), headphones: h };
     let ses = |exe: &str, volume, muted| os::audio::Session { exe: exe.into(), volume, muted, playing: true };
@@ -630,12 +590,10 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         (500, StashKind::Text("https://www.rust-lang.org/learn".into())),
         (90, StashKind::Files(vec![r"C:\Windows\notepad.exe".into(), "b".into()])),
         (40, StashKind::Text("Meet at the north entrance, 13:00".into())),
-        (5, StashKind::Code { code: "482913".into(), from: "Messages".into() }),
     ] {
         st.stash.push(k, utc - t, None);
     }
     st.stash.items[1].pinned = true;
-    st.todos = [("Send the invoice", false), ("Water the plants", false), ("Book train tickets", true)].iter().map(|t| Todo { text: t.0.into(), done: t.1, day }).collect();
     let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false };
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
     st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];

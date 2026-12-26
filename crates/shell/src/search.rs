@@ -111,9 +111,6 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::date::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
         }
     }
-    if let Some((name, url)) = search::shortcut(q) {
-        v.push(hit(&format!("{}: {}", name, words[1..].join(" ")), "", IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(url), 950));
-    }
     for a in &st.apps {
         if let Some(s) = search::score(q, &a.name) {
             // Something already open or pinned is more likely to be meant.
@@ -121,7 +118,7 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(app_hit(st, &a.id, s + known));
         }
     }
-    let commands: [(&'static str, char, Act); 13] = [
+    let commands: [(&'static str, char, Act); 12] = [
         ("Settings", g::SETTINGS, Act::Open(What::Settings(Page::General))),
         ("Lock", g::LOCK, Act::Session(Session::Lock)),
         ("Sleep", g::MOON, Act::Session(Session::Sleep)),
@@ -131,7 +128,6 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
         ("Focus", g::FOCUS, Act::Focus),
         ("Quick settings", g::SETTINGS, Act::Open(What::Quick(Quick::Main))),
         ("Screenshot", g::PICTURE, Act::Url("ms-screenclip:".into())),
-        ("Clipboard", g::STASH, Act::Open(What::Clips)),
         ("Colour picker", g::PICKER, Act::ColorPicker),
         ("Task Manager", g::SPEED, Act::Url("taskmgr.exe".into())),
         ("Weather", g::SUN, Act::Open(What::Weather)),
@@ -157,11 +153,6 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             }
         }
     }
-    if let Some(u) = search::as_url(q) {
-        v.push(hit(q, tr("Open in the browser"), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(u), 940));
-    }
-    let e = st.cfg.search.engine;
-    v.push(hit(q, &format!("{} {}", tr("Search with"), e.name()), IconRef::Glyph(g::GLOBE), tr("Web"), Act::Url(e.url(q)), 40));
     sort(&mut v);
     v
 }
@@ -171,11 +162,16 @@ pub fn sort(v: &mut [Hit]) {
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
-    if !v.is_empty() {
+    if !query.trim().is_empty() {
         v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).cloned());
         sort(&mut v);
     }
     v
+}
+/// The results for a query that was just typed. Until the index answers, the files that still fit stay.
+pub fn typed(st: &State, query: &str) -> Vec<Hit> {
+    let still: Vec<Hit> = st.results.iter().filter(|h| search::score(query, &h.title).is_some()).cloned().collect();
+    refresh(st, query, &still)
 }
 
 #[cfg(test)]
@@ -194,10 +190,7 @@ mod tests {
         assert_eq!(first("notep"), "Notepad");
         assert_eq!(first("2+2*3"), "8");
         assert_eq!(first("timer 10"), "Timer 10m");
-        assert_eq!(first("yt lofi beats"), "YouTube: lofi beats");
-        assert_eq!(first("rust-lang.org"), "rust-lang.org");
         assert_eq!(first("shut"), "Shut down");
-        assert_eq!(first("how tall is the eiffel tower"), "how tall is the eiffel tower");
         assert!(results(&st, "  ").is_empty());
     }
     #[test]
@@ -246,8 +239,16 @@ mod tests {
         assert!(missing.is_empty(), "{missing:?}");
     }
     #[test]
-    fn the_web_is_always_an_option() {
-        assert!(results(&state(), "zzzz").iter().any(|h| matches!(&h.act, Act::Url(u) if u.contains("zzzz"))));
+    fn nothing_leads_to_the_web() {
+        for q in ["zzzz", "yt lofi beats", "rust-lang.org", "how tall is the eiffel tower"] {
+            assert!(results(&state(), q).is_empty(), "{q}");
+        }
+    }
+    #[test]
+    fn files_stay_while_they_fit() {
+        let mut st = state();
+        st.results = vec![file_hit(&smooth_platform::files::Hit { name: "zebra.txt".into(), path: r"C:\zebra.txt".into(), folder: false })];
+        assert_eq!((typed(&st, "zeb").len(), typed(&st, "zebq").len(), typed(&st, " ").len()), (1, 0, 0));
     }
     #[test]
     fn refresh_drops_uninstalled_apps_and_keeps_files() {

@@ -1,9 +1,9 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
-use crate::state::{Field, State, What};
+use crate::state::{Act, Field, State, Tile, What};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
-use smooth_compose::glass::{fade, go, scale, zoom};
+use smooth_compose::glass::{fade, go, scale, shrink, vanish, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
@@ -505,13 +505,13 @@ impl Page {
         for (_, l) in old {
             let v: Visual = match (&l.pic, &l.dot) {
                 (Some((holder, l)), _) => {
-                    zoom(&l.visual, None, 0.4, out)?;
+                    shrink(&l.visual, 0.4, out)?;
                     holder.cast()?
                 }
                 (_, Some(d)) => d.visual.cast()?,
                 _ => continue,
             };
-            fade(&v, None, 0.0, out, Duration::ZERO)?;
+            vanish(&v, out, Duration::ZERO)?;
             self.gone.push((self.above.clone(), v, Instant::now() + out));
         }
         self.out.sprites = list;
@@ -548,16 +548,35 @@ impl Page {
             Poke::Dip => play::dip(&v, 7.0 * up, cx.motion.bounce()),
         }
     }
+    /// How far the pictures are from their places before they come out.
+    fn depth(cx: &Cx) -> f32 {
+        if cx.st.cfg.bar.edge == Edge::Bottom {
+            30.0 * cx.scale
+        } else {
+            -30.0 * cx.scale
+        }
+    }
     /// The pictures come out one after another, starting at the pointer. `x` is where that is on the page.
-    pub fn emerge(&self, cx: &Cx, x: f32, after: Duration) -> Result<()> {
-        let down = if cx.st.cfg.bar.edge == Edge::Bottom { 30.0 } else { -30.0 } * cx.scale;
+    /// Unless they are `hidden`, they turn around where they are.
+    pub fn emerge(&self, cx: &Cx, x: f32, after: Duration, hidden: bool) -> Result<()> {
+        let down = Self::depth(cx);
         for l in self.sprites.values().filter(|l| l.sprite.magnify) {
             let Some((_, p)) = &l.pic else { continue };
             let far = (l.sprite.r.cx() - x).abs();
             let after = after + cx.motion.wave(far * 2.2);
             let on = cx.motion.emerge((1.0 - far / 400.0).max(0.0));
-            go(&p.visual, h!("Offset.Y"), on.map(|_| down), 0.0, on, after)?;
-            scale(&p.visual, on.map(|_| 0.3), 1.0, on, after)?;
+            let fresh = on.filter(|_| hidden);
+            go(&p.visual, h!("Offset.Y"), fresh.map(|_| down), 0.0, on, after)?;
+            scale(&p.visual, fresh.map(|_| 0.3), 1.0, on, after)?;
+        }
+        Ok(())
+    }
+    /// They go back in, together with the island.
+    pub fn submerge(&self, cx: &Cx, after: Duration) -> Result<()> {
+        for l in self.sprites.values().filter(|l| l.sprite.magnify) {
+            let Some((_, p)) = &l.pic else { continue };
+            go(&p.visual, h!("Offset.Y"), None, Self::depth(cx), cx.motion.sink(), after)?;
+            scale(&p.visual, None, 0.3, cx.motion.sink(), after)?;
         }
         Ok(())
     }
@@ -633,12 +652,29 @@ impl Page {
     pub fn in_view(&self, r: Rect) -> bool {
         self.body.as_ref().is_none_or(|b| r.bottom() > b.area.y + 2.0 && r.y < b.area.bottom() - 2.0)
     }
-    /// All places in reading order: what is above the scrolled part, the part itself, the rest.
+    /// All places in reading order: what is above the scrolled part, the part itself, the rest. The ground
+    /// of a tile does nothing but be dragged, so it is not among them.
     pub fn order(&self) -> Vec<Place> {
+        let used = |p: &Place| self.spot(*p).is_some_and(|s| s.tile.is_none() || !matches!(s.act, Act::None));
         let chrome = (0..self.out.spots.len()).map(Place::Chrome);
-        let Some(b) = &self.body else { return chrome.collect() };
+        let Some(b) = &self.body else { return chrome.filter(used).collect() };
         let (top, bottom): (Vec<_>, Vec<_>) = chrome.partition(|p| matches!(p, Place::Chrome(i) if self.out.spots[*i].r.y < b.area.y));
-        top.into_iter().chain((0..b.out.spots.len()).map(Place::Body)).chain(bottom).collect()
+        top.into_iter().chain((0..b.out.spots.len()).map(Place::Body)).chain(bottom).filter(used).collect()
+    }
+    /// The tiles like this one, in their order, and where they are on the page.
+    pub fn tiles(&self, like: &Tile) -> Vec<(Tile, Rect)> {
+        let body = self.body.as_ref().map_or(0, |b| b.out.spots.len());
+        let mut v: Vec<(Tile, Rect)> = vec![];
+        for p in (0..self.out.spots.len()).map(Place::Chrome).chain((0..body).map(Place::Body)) {
+            let tile = self.spot(p).and_then(|s| s.tile.as_ref()).filter(|t| t.like(like));
+            if let (Some(t), Some(r)) = (tile, self.place(p)) {
+                // Its first spot covers all of it.
+                if !v.iter().any(|x| x.0 == *t) {
+                    v.push((t.clone(), r));
+                }
+            }
+        }
+        v
     }
     /// The place of a field's text on the page and the size of its letters.
     pub fn edit(&self, f: Field) -> Option<(Rect, f32)> {
@@ -730,13 +766,6 @@ impl Page {
         }
     }
 
-    /// Bring what is selected in the scrolled part into view.
-    pub fn reveal(&mut self, cx: &Cx, w: &What) -> Result<()> {
-        match self.body.as_mut().and_then(|b| Some((b.out.ring?.0, b))) {
-            Some((r, b)) => b.show(cx, w, r),
-            None => Ok(()),
-        }
-    }
     /// Returns whether there was anything to scroll. The pointer may be anywhere on the page.
     pub fn scroll(&mut self, cx: &Cx, w: &What, by: f32) -> Result<bool> {
         let spring = cx.motion.follow().map(|s| Spring::new(s.omega, 1.0));

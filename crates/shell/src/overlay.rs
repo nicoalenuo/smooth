@@ -56,7 +56,7 @@ pub fn grows_from(st: &State, w: &What) -> Option<Island> {
 /// The island that normally expands, even when the panel is set to float.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
-        What::Home | What::Start | What::Code | What::Clips | What::Shot | What::Update => Some(Island::Pill),
+        What::Home | What::Music | What::Start | What::Code | What::Shot | What::Update => Some(Island::Pill),
         What::Quick(_) => Some(Island::Status),
         _ => None,
     }
@@ -169,6 +169,9 @@ pub struct Overlay {
     alone: bool,
     /// What was out of sight goes to its new place unseen.
     unseen: bool,
+    /// Islands on their way out stay as they were. From when on they can catch up, and with what.
+    pub behind: Option<Instant>,
+    missed: u32,
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
     hide_at: Option<Instant>,
@@ -228,6 +231,8 @@ impl Overlay {
             side: Side::Here,
             alone: false,
             unseen: false,
+            behind: None,
+            missed: 0,
             kept_off: false,
             hide_at: None,
         };
@@ -294,6 +299,8 @@ impl Overlay {
     /// Bring everything on this screen in line with the state.
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
         let sh = self.gfx.shared.clone();
+        self.behind = None;
+        let dirty = dirty | std::mem::take(&mut self.missed);
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
         let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
@@ -332,6 +339,13 @@ impl Overlay {
             match old.iter().position(|b| b.0 == *i) {
                 Some(k) => {
                     let (_, mut s) = old.remove(k);
+                    let gone = self.carriers.iter().find(|c| c.0 == *i).and_then(|c| c.1.leaving());
+                    if let Some(t) = gone.filter(|_| matches!(s.what, What::Island(_)) && !self.side.shows(*i)) {
+                        self.behind = self.behind.max(Some(t));
+                        self.missed |= dirty;
+                        self.bar.push((*i, s));
+                        continue;
+                    }
                     let held = shown.held.is_some_and(|h| h.0 == *i);
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
                     // Growing swings a little, going back does not.
@@ -417,7 +431,8 @@ impl Overlay {
                 }
                 (Some(_), None) => {
                     let s = slot.take().unwrap();
-                    s.glass.pop_out(motion.popover().mul_f32(0.8))?;
+                    let time = if s.what == What::Switcher { motion.popover().mul_f32(0.6) } else { motion.popover() };
+                    s.glass.pop_out(time)?;
                     self.leaving.push((s, None));
                 }
                 (None, None) => {}
@@ -463,7 +478,7 @@ impl Overlay {
                 let s = self.cargo.take().unwrap();
                 s.glass.pop_out(motion.popover())?;
                 self.leaving.push((s, None));
-                self.thumbs.clear();
+                self.thumbs.leave(motion.popover());
             }
             (None, None) => {}
         }
@@ -512,7 +527,7 @@ impl Overlay {
     fn pictures(&mut self, motion: Motion) {
         let list = self.wanted_pictures();
         if list.is_empty() {
-            self.thumbs.clear();
+            self.thumbs.leave(motion.popover());
             self.thumbs_at = None;
         } else {
             self.thumbs_at = Some(Instant::now() + if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover() });
@@ -657,22 +672,26 @@ impl Overlay {
             let f = far(s.rect);
             // Gathered under the pointer, from where they spread out.
             let pull = if self.alone { 0.0 } else { ((x - s.rect.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
+            // What grows from less swings further, so the place of the pointer stands out.
+            let near = (1.0 - f / 600.0).max(0.0);
+            let there = Away { x: pull, y: dy, scale: 0.66 - 0.36 * near };
             let _ = if on {
                 let after = motion.wave(f - first);
                 if i == Island::Apps {
-                    let _ = s.page.emerge(&cx, x - s.rect.x, after);
+                    let _ = s.page.emerge(&cx, x - s.rect.x, after, c.hidden());
                 }
-                // What grows from less swings further, so the place of the pointer stands out.
-                let near = (1.0 - f / 600.0).max(0.0);
-                c.enter(Away { x: pull, y: dy, scale: 0.66 - 0.36 * near }, motion.emerge(near), after, motion.content_out())
+                c.enter(there, motion.emerge(near), after, motion.content_out())
             } else {
-                // The furthest go first, the last one is where the pointer was.
-                let after = motion.wave((last - f) * 0.4);
+                // The same way back: the furthest go first, the last one is where the pointer was.
+                let after = motion.wave(last - f);
                 longest = longest.max(after);
-                c.leave(Away { x: pull * 0.6, y: dy, scale: 0.72 }, motion.sink(), after, motion.popover())
+                if i == Island::Apps {
+                    let _ = s.page.submerge(&cx, after);
+                }
+                c.leave(there, motion.sink(), after, motion.sinking())
             };
         }
-        longest + motion.popover()
+        longest + motion.sinking()
     }
 
     /// Step aside, or come back. `from`: where along the bar the pointer is, if it is on this screen.
@@ -829,6 +848,8 @@ impl Overlay {
             self.thumbs.show(&list, 9.0 * self.scale);
         }
         soon(self.thumbs_at);
+        soon(self.thumbs.tick(now));
+        soon(self.behind);
         let panels = &self.panels;
         self.fading_drags.retain(|(v, t)| {
             if now >= *t {
@@ -838,8 +859,11 @@ impl Overlay {
         });
         soon(self.fading_drags.iter().map(|f| f.1).min());
         if self.hide_at.is_some_and(|t| now >= t) {
-            self.hide_at = None;
-            win::visible(self.show, false);
+            // A panel may take longer than the bar.
+            self.hide_at = (!self.leaving.is_empty()).then(|| now + Duration::from_millis(20));
+            if self.hide_at.is_none() {
+                win::visible(self.show, false);
+            }
         }
         soon(self.hide_at);
         next
@@ -874,7 +898,7 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
-            for what in [What::Start, What::Home, What::Clips, What::Code, What::Shot, What::Update] {
+            for what in [What::Start, What::Home, What::Music, What::Code, What::Shot, What::Update] {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));

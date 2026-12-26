@@ -51,7 +51,7 @@ pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
     let top = a.cut_top(48.0);
-    ui.field(top, Field::Search, tr("Search apps, files and the web"), Some(g::SEARCH), 15.0);
+    ui.field(top, Field::Search, tr("Search apps, files and settings"), Some(g::SEARCH), 15.0);
     a.cut_top(12.0);
     if searching(st) {
         return results(ui, a);
@@ -109,7 +109,9 @@ pub fn body(ui: &mut Ui) {
     }
     for row in pins.chunks(COLS) {
         for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
+            let from = ui.out.spots.len();
             tile(ui, r, id);
+            ui.tile(from, r.inset(4.0, 3.0), 16.0, Tile::Pin(id.clone()));
         }
     }
     if recent(st) > 0 {

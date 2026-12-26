@@ -1,6 +1,7 @@
 //! Live pictures of other windows, drawn by the window manager on top of everything else in ours.
 use smooth_shapes::{rect, Rect};
 use std::ffi::c_void;
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::DirectComposition::*;
@@ -29,6 +30,8 @@ pub struct Thumbs {
     win: HWND,
     tree: Option<Tree>,
     shown: Vec<Pic>,
+    /// Fading out, and until when.
+    leaving: Vec<(Pic, Instant)>,
 }
 
 struct Pic {
@@ -44,7 +47,7 @@ struct Pic {
 
 impl Thumbs {
     pub fn new(win: isize) -> Thumbs {
-        Thumbs { win: HWND(win as _), tree: None, shown: vec![] }
+        Thumbs { win: HWND(win as _), tree: None, shown: vec![], leaving: vec![] }
     }
     fn tree(&mut self) -> Option<&Tree> {
         if self.tree.is_none() {
@@ -80,6 +83,9 @@ impl Thumbs {
         for p in old {
             self.drop_pic(p);
         }
+        self.commit();
+    }
+    fn commit(&self) {
         if let Some(t) = &self.tree {
             unsafe {
                 let _ = t.dev.Commit();
@@ -87,17 +93,41 @@ impl Thumbs {
         }
     }
     pub fn clear(&mut self) {
+        if self.shown.is_empty() && self.leaving.is_empty() {
+            return;
+        }
+        for p in std::mem::take(&mut self.shown).into_iter().chain(std::mem::take(&mut self.leaving).into_iter().map(|p| p.0)) {
+            self.drop_pic(p);
+        }
+        self.commit();
+    }
+    /// They go together with the glass they lie on, not a moment before it.
+    pub fn leave(&mut self, time: Duration) {
         if self.shown.is_empty() {
             return;
         }
+        let until = Instant::now() + time;
         for p in std::mem::take(&mut self.shown) {
-            self.drop_pic(p);
-        }
-        if let Some(t) = &self.tree {
-            unsafe {
-                let _ = t.dev.Commit();
+            let fades = !time.is_zero() && self.tree.as_ref().zip(p.page.as_ref()).is_some_and(|(t, v)| fade_out(t, v, time).is_ok());
+            if fades {
+                self.leaving.push((p, until));
+            } else {
+                self.drop_pic(p);
             }
         }
+        self.commit();
+    }
+    /// Take away what has faded. Returns when to call again.
+    pub fn tick(&mut self, now: Instant) -> Option<Instant> {
+        if self.leaving.iter().any(|p| now >= p.1) {
+            let (over, rest): (Vec<_>, Vec<_>) = std::mem::take(&mut self.leaving).into_iter().partition(|p| now >= p.1);
+            self.leaving = rest;
+            for (p, _) in over {
+                self.drop_pic(p);
+            }
+            self.commit();
+        }
+        self.leaving.iter().map(|p| p.1).min()
     }
     fn drop_pic(&self, p: Pic) {
         unsafe {
@@ -168,6 +198,17 @@ impl Pic {
                 }
             };
         }
+    }
+}
+
+fn fade_out(t: &Tree, v: &IDCompositionVisual2, time: Duration) -> Result<()> {
+    let s = time.as_secs_f32();
+    unsafe {
+        let a = t.dev.CreateAnimation()?;
+        // Slow at first, like the glass.
+        a.AddCubic(0.0, 1.0, 0.0, -1.0 / (s * s), 0.0)?;
+        a.End(s as f64, 0.0)?;
+        v.cast::<IDCompositionVisual3>()?.SetOpacity(&a)
     }
 }
 

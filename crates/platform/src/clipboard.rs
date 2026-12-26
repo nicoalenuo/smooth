@@ -82,35 +82,21 @@ unsafe fn copy(g: HGLOBAL) -> Option<Vec<u8>> {
     }
 }
 
-pub fn read(owner: isize) -> Option<Clip> {
-    read_changed(owner, &mut 0)
+fn has(format: u32) -> bool {
+    unsafe { IsClipboardFormatAvailable(format) }.is_ok()
+}
+/// Did whoever copied it ask everybody to look away?
+fn secret() -> bool {
+    let named = |name: PCWSTR| unsafe { RegisterClipboardFormatW(name) };
+    let history = named(w!("CanIncludeInClipboardHistory"));
+    let marks = [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")];
+    marks.into_iter().any(|name| has(named(name))) || has(history) && bytes(history).is_some_and(|b| b.first() == Some(&0))
 }
 
-/// Several notifications may refer to the same clipboard contents. Check while
-/// open, before copying or decoding a potentially large bitmap. Zero is unknown.
-pub fn read_changed(owner: isize, last: &mut u32) -> Option<Clip> {
+pub fn read(owner: isize) -> Option<Clip> {
     unsafe {
         let _open = Open::new(owner)?;
-        let sequence = GetClipboardSequenceNumber();
-        if sequence != 0 && sequence == *last {
-            return None;
-        }
-        let clip = read_open()?;
-        *last = GetClipboardSequenceNumber();
-        Some(clip)
-    }
-}
-
-fn read_open() -> Option<Clip> {
-    unsafe {
-        let has = |f: u32| IsClipboardFormatAvailable(f).is_ok();
-        for name in [w!("ExcludeClipboardContentFromMonitorProcessing"), w!("Clipboard Viewer Ignore")] {
-            if has(RegisterClipboardFormatW(name)) {
-                return None;
-            }
-        }
-        let history = RegisterClipboardFormatW(w!("CanIncludeInClipboardHistory"));
-        if has(history) && bytes(history).is_some_and(|b| b.first() == Some(&0)) {
+        if secret() {
             return None;
         }
         if has(CF_HDROP.0 as u32) {
@@ -120,16 +106,34 @@ fn read_open() -> Option<Clip> {
         if has(CF_UNICODETEXT.0 as u32) {
             return text_in(HGLOBAL(GetClipboardData(CF_UNICODETEXT.0 as u32).ok()?.0)).map(Clip::Text);
         }
-        // The usual bitmap knows nothing of transparency.
-        let png = RegisterClipboardFormatW(PNG);
-        if let Some(b) = has(png).then(|| bytes(png)).flatten().filter(|b| b.starts_with(b"\x89PNG\r\n\x1a\n")) {
-            return Some(Clip::Png(b));
-        }
-        if has(CF_DIB.0 as u32) {
-            return dib(&bytes(CF_DIB.0 as u32)?).map(Clip::Image);
-        }
-        None
+        picture()
     }
+}
+
+/// A picture, and never anything else: texts and files are left alone without a look at them.
+/// Several notifications may refer to the same clipboard contents. Check while
+/// open, before copying or decoding a potentially large bitmap. Zero is unknown.
+pub fn picture_changed(owner: isize, last: &mut u32) -> Option<Clip> {
+    let _open = Open::new(owner)?;
+    let sequence = unsafe { GetClipboardSequenceNumber() };
+    if sequence != 0 && sequence == *last || secret() || has(CF_HDROP.0 as u32) || has(CF_UNICODETEXT.0 as u32) {
+        return None;
+    }
+    let clip = picture()?;
+    *last = unsafe { GetClipboardSequenceNumber() };
+    Some(clip)
+}
+
+fn picture() -> Option<Clip> {
+    // The usual bitmap knows nothing of transparency.
+    let png = unsafe { RegisterClipboardFormatW(PNG) };
+    if let Some(b) = has(png).then(|| bytes(png)).flatten().filter(|b| b.starts_with(b"\x89PNG\r\n\x1a\n")) {
+        return Some(Clip::Png(b));
+    }
+    if has(CF_DIB.0 as u32) {
+        return dib(&bytes(CF_DIB.0 as u32)?).map(Clip::Image);
+    }
+    None
 }
 
 /// Paths carried by a drag or a file copy.

@@ -5,7 +5,7 @@ use crate::date::Date;
 pub struct Entry {
     pub title: String,
     pub day: Date,
-    /// Minutes after midnight. `None` means a thing to do, not an appointment.
+    /// Minutes after midnight. `None` means the whole day.
     pub minutes: Option<i64>,
 }
 

@@ -2,14 +2,14 @@
 use smooth_compose::Bitmap;
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Agents, AppsOn, Config, Island};
+use smooth_core::config::{Agents, AppsOn, Card, Config, Island, Small, Wide};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
-use smooth_core::stash::{Sort, Stash};
-use smooth_core::store::{OwnEvent, ScreenTime, Todo};
+use smooth_core::stash::Stash;
+use smooth_core::store::{OwnEvent, ScreenTime};
 use smooth_core::tasks::Task;
 use smooth_core::usage::Plan;
 use smooth_platform as os;
@@ -20,15 +20,20 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+pub use smooth_core::config::Tab;
+
+/// The cover of what is playing, as it came, as it is drawn, and its colour.
+pub type Cover = (Arc<Pixels>, Rc<Bitmap>, Option<Color>);
+
 /// Something that can be shown in a piece of glass.
 #[derive(Clone, Debug, PartialEq)]
 pub enum What {
     Island(Island),
     Home,
+    /// Everything that is playing, and nothing else.
+    Music,
     Start,
     Code,
-    /// What was copied, to choose from.
-    Clips,
     /// The screenshot that was just taken.
     Shot,
     /// A new version, and what is new in it.
@@ -89,18 +94,28 @@ impl Page {
     pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum Tab {
-    #[default]
-    Stash,
-    Todo,
-    Notes,
+/// Something the user can drag to another place among its like.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Tile {
+    /// An island, by its row in the settings.
+    Island(Island),
+    Wide(Wide),
+    Small(Small),
+    /// An app pinned in Start.
+    Pin(String),
+    /// A part of the home panel.
+    Card(Card),
+    Tab(Tab),
+}
+impl Tile {
+    pub fn like(&self, o: &Tile) -> bool {
+        std::mem::discriminant(self) == std::mem::discriminant(o)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
-    Todo,
     Agenda,
     Timer,
     WifiPassword,
@@ -112,8 +127,6 @@ pub enum Field {
     Name,
     Font,
     Filter,
-    /// The search in what was copied.
-    Clips,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -121,7 +134,8 @@ pub enum Slide {
     Volume,
     Brightness(isize),
     App(String),
-    Seek,
+    /// The place in what one of the players plays.
+    Player(u64),
     Tint,
     IconSize,
 }
@@ -168,17 +182,12 @@ pub enum Act {
     TimerPause,
     TimerStop,
     Tab(Tab),
-    /// Copy it and put it where the user was writing.
-    Paste(u64),
     StashCopy(u64),
     StashPin(u64),
     StashDelete(u64),
     StashClear,
-    Sort(Sort),
     /// Draw on a picture.
     Edit(String),
-    TodoDone(usize),
-    TodoDelete(usize),
     NoteOpen(u32),
     /// Show a thread of T3 Code.
     Agent(String),
@@ -359,7 +368,9 @@ pub struct State {
 
     pub track: Option<os::media::Track>,
     pub players: Vec<os::media::Player>,
-    pub cover: Option<(Arc<Pixels>, Rc<Bitmap>, Option<Color>)>,
+    pub cover: Option<Cover>,
+    /// The covers of all players.
+    pub covers: HashMap<u64, Cover>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub mixer: bool,
@@ -389,7 +400,6 @@ pub struct State {
     pub towns: Vec<Town>,
     pub events: Vec<Event>,
     pub own: Vec<OwnEvent>,
-    pub todos: Vec<Todo>,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
@@ -408,10 +418,9 @@ pub struct State {
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
-    /// What the list of copied things shows, and which part of them.
-    pub clips: Vec<u64>,
-    pub sort: Sort,
-    /// Which of them, in search, in that list and in the switcher.
+    /// The tile that is being dragged.
+    pub moving: Option<Tile>,
+    /// Which of them is chosen, in search and in the switcher.
     pub selected: usize,
     pub screen_day: i64,
     pub wifi_ask: Option<String>,
@@ -450,6 +459,7 @@ impl State {
             track: None,
             players: vec![],
             cover: None,
+            covers: Default::default(),
             levels: Default::default(),
             sound: Default::default(),
             mixer: false,
@@ -474,7 +484,6 @@ impl State {
             towns: vec![],
             events: vec![],
             own: vec![],
-            todos: vec![],
             stash: Default::default(),
             screen: Default::default(),
             accounts: vec![],
@@ -491,8 +500,7 @@ impl State {
             drafts: Default::default(),
             field: None,
             results: vec![],
-            clips: vec![],
-            sort: Sort::All,
+            moving: None,
             selected: 0,
             screen_day: 0,
             wifi_ask: None,
@@ -520,12 +528,6 @@ impl State {
     pub fn draft(&self, f: Field) -> &str {
         self.drafts.get(&f).map_or("", |t| t.text.as_str())
     }
-    /// Which of the listed clips to begin with: the one copied last. Those kept for good stand above
-    /// it. In a search the best is always the first.
-    pub fn newest(&self) -> usize {
-        let kept = |id: &u64| self.stash.get(*id).is_some_and(|i| i.pinned);
-        self.clips.iter().position(|id| !kept(id)).filter(|_| self.draft(Field::Clips).trim().is_empty()).unwrap_or(0)
-    }
     /// The picture for an app or file, or nothing yet; a missing one is asked for.
     pub fn icon(&self, key: &str) -> Option<Rc<Bitmap>> {
         let icons = self.icons.borrow();
@@ -552,6 +554,11 @@ impl State {
     }
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
+    }
+    /// The app a player belongs to, if its windows tell.
+    pub fn player_owner(&self, p: &os::media::Player) -> Option<&str> {
+        let windows = self.wins.iter().filter_map(|w| Some((self.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
+        smooth_core::tasks::media_owner(&p.app, windows)
     }
     pub fn pins(&self) -> &[String] {
         self.cfg.bar.pins.as_deref().unwrap_or(&self.taskbar_pins)

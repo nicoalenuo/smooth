@@ -44,7 +44,6 @@ pub mod g {
     pub const GLOBE: char = '\u{E774}';
     pub const CALC: char = '\u{E8EF}';
     pub const COPY: char = '\u{E8C8}';
-    pub const PASTE: char = '\u{E77F}';
     pub const CAMERA: char = '\u{E722}';
     pub const MIC: char = '\u{E720}';
     pub const SUN: char = '\u{E706}';
@@ -74,7 +73,6 @@ pub mod g {
     pub const HIDE: char = '\u{ED1A}';
     pub const WINDOW: char = '\u{E8A7}';
     pub const FOCUS: char = '\u{F272}';
-    pub const TODO: char = '\u{E9D5}';
     pub const STASH: char = '\u{F0E3}';
     pub const BOLT: char = '\u{E945}';
     pub const SCREEN: char = '\u{E7F4}';
@@ -117,6 +115,8 @@ pub struct Spot {
     pub tip: Option<String>,
     /// Can be dragged along the bar.
     pub drag: Option<String>,
+    /// Dragging this moves a tile.
+    pub tile: Option<Tile>,
     /// Something of the stash that can be dragged into other programs.
     pub take: Option<u64>,
     /// The sprite that gives way when this is pressed.
@@ -234,10 +234,21 @@ impl<'a, 'p> Ui<'a, 'p> {
             value: 0.0,
             tip: None,
             drag: None,
+            tile: None,
             take: None,
             pic: None,
         });
         self.out.spots.last_mut().unwrap()
+    }
+    /// Whatever can be clicked in `r`, which is all there is after the first `from` spots, also moves that
+    /// tile. The first of them has to cover it.
+    pub fn tile(&mut self, from: usize, r: Rect, radius: f32, t: Tile) {
+        if self.st.moving.as_ref() == Some(&t) {
+            self.out.ring = Some((r, radius));
+        }
+        for s in self.out.spots[from..].iter_mut().filter(|s| s.tile.is_none()) {
+            s.tile = Some(t.clone());
+        }
     }
     pub fn icon_button(&mut self, r: Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
         self.p.icon(glyph, r, 15.0, self.c.dim);

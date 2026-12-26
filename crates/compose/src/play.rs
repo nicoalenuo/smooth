@@ -1,6 +1,6 @@
 //! What makes the bar feel alive: coming out from under the pointer, icons that give way and hop,
 //! light spreading from a click. All of it runs in the compositor. Sizes are physical pixels.
-use crate::glass::{fade, go, scale, single, span, ui_color, Glass};
+use crate::glass::{fade, go, scale, single, span, ui_color, vanish, Glass};
 use crate::{Bitmap, Gfx, Painter};
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
@@ -40,9 +40,18 @@ impl Carrier {
         self.gone.set(Some(Instant::now()));
         fade(&self.visual, None, 0.0, Duration::ZERO, Duration::ZERO)
     }
+    /// Nothing of it can be seen.
+    pub fn hidden(&self) -> bool {
+        self.gone.get().is_some_and(|t| Instant::now() >= t)
+    }
+    /// While it is on its way out: when that is over.
+    pub fn leaving(&self) -> Option<Instant> {
+        self.gone.get().filter(|t| Instant::now() < *t)
+    }
     /// Come from there to where it belongs. If it has not quite left yet, it just turns around.
     pub fn enter(&self, from: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {
-        let hidden = self.gone.take().is_some_and(|t| Instant::now() >= t);
+        let hidden = self.hidden();
+        self.gone.set(None);
         let start = |v| hidden.then_some(v);
         let after = if hidden { after } else { Duration::ZERO };
         go(&self.visual, h!("Offset.X"), start(from.x), 0.0, on, after)?;
@@ -56,7 +65,7 @@ impl Carrier {
         go(&self.visual, h!("Offset.X"), None, to.x, on, after)?;
         go(&self.visual, h!("Offset.Y"), None, to.y, on, after)?;
         scale(&self.visual, None, to.scale, on, after)?;
-        fade(&self.visual, None, 0.0, time, after)
+        vanish(&self.visual, time, after)
     }
 }
 

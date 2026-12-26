@@ -78,42 +78,8 @@ fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option
         .max()
 }
 
-/// `yt lofi` and friends. Returns the label and the address.
-pub fn shortcut(query: &str) -> Option<(&'static str, String)> {
-    let (key, rest) = query.trim().split_once(' ')?;
-    let rest = rest.trim();
-    if rest.is_empty() {
-        return None;
-    }
-    let (name, base) = match key.to_lowercase().as_str() {
-        "yt" => ("YouTube", "https://www.youtube.com/results?search_query="),
-        "gh" => ("GitHub", "https://github.com/search?q="),
-        "wiki" | "w" => ("Wikipedia", "https://en.wikipedia.org/w/index.php?search="),
-        "maps" => ("Google Maps", "https://www.google.com/maps/search/"),
-        "so" => ("Stack Overflow", "https://stackoverflow.com/search?q="),
-        "crates" => ("crates.io", "https://crates.io/search?q="),
-        _ => return None,
-    };
-    Some((name, format!("{base}{}", encode(rest))))
-}
-
 pub fn encode(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
-}
-
-/// `example.com/x` typed into search is an address, `file.txt` is not.
-pub fn as_url(q: &str) -> Option<String> {
-    let q = q.trim();
-    if q.contains(char::is_whitespace) {
-        return None;
-    }
-    if q.starts_with("https://") || q.starts_with("http://") {
-        return (q.len() > 10).then(|| q.to_string());
-    }
-    let host = q.split('/').next()?;
-    let tld = host.rsplit('.').next()?;
-    let known = ["com", "org", "net", "io", "dev", "pl", "eu", "de", "uk", "app", "ai", "gg", "tv", "me", "co", "gov", "edu", "xyz", "rs"];
-    (host.contains('.') && !host.starts_with('.') && known.contains(&tld)).then(|| format!("https://{q}"))
 }
 
 #[cfg(test)]
@@ -136,11 +102,7 @@ mod tests {
         assert!(score("steam", "Steam") > score("steam", "Steam Support Center"));
     }
     #[test]
-    fn urls_and_shortcuts() {
-        assert_eq!(as_url("github.com/x").as_deref(), Some("https://github.com/x"));
-        assert_eq!(as_url("notes.txt"), None);
-        assert_eq!(as_url("hello world.com"), None);
-        assert_eq!(shortcut("yt lo fi").unwrap().1, "https://www.youtube.com/results?search_query=lo%20fi");
+    fn addresses_are_plain_text() {
         assert_eq!(encode("zażółć"), "za%C5%BC%C3%B3%C5%82%C4%87");
     }
 }

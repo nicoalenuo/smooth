@@ -15,7 +15,6 @@ use smooth_core::config::{Agents, Config, Edge, Glass, Hide, Island, Lang, Motio
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Memory, News, Version};
-use smooth_core::stash::StashKind;
 use smooth_core::store::{self, KeptTimer};
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::usage::{self, Turn};
@@ -28,10 +27,15 @@ use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
 use std::sync::mpsc::{Receiver, Sender};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 use windows::core::Result;
 use windows::Win32::System::WinRT::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
+
+fn cover(p: &Arc<os::image::Pixels>) -> Cover {
+    (p.clone(), Bitmap::new(p.w, p.h, p.bgra.clone()), smooth_core::color::accent(&p.rgba()))
+}
 
 /// Things that happen at a time.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -50,8 +54,8 @@ pub enum Tick {
     Unhover,
     /// Nothing has come of what was started.
     Passing,
-    /// Put what was chosen where the user was writing.
-    Paste,
+    /// A tile is being dragged, and its list scrolls or has just changed.
+    Drag,
     /// The picture of a screenshot reaches the pill.
     Land,
     /// What is being dragged hangs straight again.
@@ -103,7 +107,6 @@ const LOOK: u64 = 6 * 60 * 60_000;
 #[derive(Default)]
 pub struct Unsaved {
     pub config: bool,
-    pub todos: bool,
     pub own: bool,
     pub stash: bool,
     pub screen: bool,
@@ -127,7 +130,7 @@ pub struct Services {
     pub notes: Sender<notify::Cmd>,
     pub light: Sender<power::Cmd>,
     pub stats: Sender<Option<bool>>,
-    pub clips: Sender<()>,
+    pub shots: Sender<()>,
     pub loader: Loader,
 }
 
@@ -202,16 +205,13 @@ pub struct App {
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
     pub switch_all: Vec<isize>,
-    // What was copied; see `clips`.
-    pub pasting: Option<crate::clips::Pasting>,
+    // What waits in the pill; see `clips`.
     pub flight: Option<crate::clips::Flight>,
     pub shots: smooth_core::stash::ShotOffers,
     /// The last version of a screenshot that is being drawn on.
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
     pub taking: Option<crate::clips::Taking>,
-    /// Bring what is selected into view after the next painting.
-    pub reveal: bool,
     apps_at: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
@@ -238,7 +238,6 @@ impl App {
         gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
-        st.todos = store::load(&file("todos.json"));
         st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
@@ -252,7 +251,7 @@ impl App {
             notes: notify::start(link.post(Msg::Notes)),
             light: power::brightness(link.post(Msg::Screens)),
             stats: jobs::stats(&link),
-            clips: jobs::clips(&link),
+            shots: jobs::shots(&link),
             loader: Loader::new(&link),
         };
         let mut a = App {
@@ -299,12 +298,10 @@ impl App {
             tray_click: None,
             starting: vec![],
             switch_all: vec![],
-            pasting: None,
             flight: None,
             shots: Default::default(),
             sketch: None,
             taking: None,
-            reveal: false,
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
@@ -403,6 +400,10 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
+        let now = Instant::now();
+        if self.screens.iter().any(|s| s.behind.is_some_and(|t| now >= t)) {
+            self.dirty |= topic::CLOCK;
+        }
         if self.dirty != 0 {
             self.aside();
             let dirty = std::mem::take(&mut self.dirty);
@@ -432,14 +433,6 @@ impl App {
         }
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
-        if std::mem::take(&mut self.reveal) {
-            if let Some((n, slot)) = self.front() {
-                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
-                    let what = s.what.clone();
-                    s.page.reveal(cx, &what)
-                });
-            }
-        }
         if !wanted.is_empty() {
             self.thin_out();
         }
@@ -479,13 +472,12 @@ impl App {
             self.cancel(Tick::Stats);
         }
         // The second hand: a running timer, or a song that is being looked at.
-        let home = self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home);
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
             self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
-        } else if home && playing {
+        } else if self.panel() == Some(&What::Music) && self.st.players.iter().any(|p| p.playing) {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
@@ -522,7 +514,7 @@ impl App {
                 if self.st.timer.as_ref().is_some_and(|t| t.paused.is_none() && t.left().is_zero()) {
                     self.timer_done();
                 }
-                self.dirty |= topic::TIMER | if self.shown.panel.as_ref().is_some_and(|p| p.what == What::Home) { topic::MEDIA } else { 0 };
+                self.dirty |= topic::TIMER | if self.panel() == Some(&What::Music) { topic::MEDIA } else { 0 };
             }
             Tick::Stats => {
                 let top = match self.shown.panel.as_ref().map(|p| &p.what) {
@@ -546,7 +538,7 @@ impl App {
                 self.shot_expires();
                 self.dirty |= topic::PILL | topic::NOTES;
             }
-            Tick::Paste => self.go_on_pasting(),
+            Tick::Drag => self.drag_tile(),
             Tick::Land => self.land(),
             Tick::Level => self.level(),
             Tick::Windows => {
@@ -686,8 +678,9 @@ impl App {
             }
             Ev::Shell(code, h) => self.shell(code, h),
             Ev::Clipboard => {
-                if self.st.cfg.feeds.clipboard {
-                    let _ = self.to.clips.send(());
+                // Only to see whether it is a screenshot.
+                if self.st.cfg.alerts.shots {
+                    let _ = self.to.shots.send(());
                 }
             }
             Ev::Settings(what) => {
@@ -842,7 +835,21 @@ impl App {
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
-            Msg::Players(players) => {
+            Msg::Players(mut players) => {
+                // While its slider is being dragged it knows better.
+                if let crate::input::Grab::Slide(Slide::Player(key), ..) = &self.grab {
+                    let mine = st.players.iter().find(|p| p.key == *key).and_then(|p| p.track.as_ref()).map(|t| (t.position, t.at));
+                    let new = players.iter_mut().find(|p| p.key == *key).and_then(|p| p.track.as_mut());
+                    if let (Some(t), Some(mine)) = (new, mine) {
+                        (t.position, t.at) = mine;
+                    }
+                }
+                st.covers.retain(|k, c| players.iter().any(|p| p.key == *k && p.cover().is_some_and(|n| Arc::ptr_eq(n, &c.0))));
+                for p in &players {
+                    if let Some(c) = p.cover() {
+                        st.covers.entry(p.key).or_insert_with(|| cover(c));
+                    }
+                }
                 st.players = players;
                 self.dirty |= topic::PLAYERS;
             }
@@ -850,9 +857,8 @@ impl App {
                 let new = t.as_ref().and_then(|t| t.cover.clone());
                 match new {
                     Some(p) => {
-                        if !st.cover.as_ref().is_some_and(|c| std::sync::Arc::ptr_eq(&c.0, &p)) {
-                            let tint = smooth_core::color::accent(&p.rgba());
-                            st.cover = Some((p.clone(), Bitmap::new(p.w, p.h, p.bgra.clone()), tint));
+                        if !st.cover.as_ref().is_some_and(|c| Arc::ptr_eq(&c.0, &p)) {
+                            st.cover = Some(cover(&p));
                         }
                     }
                     None => st.cover = None,
@@ -916,7 +922,7 @@ impl App {
                 }
                 self.dirty |= topic::STATS;
             }
-            Msg::Copied(c) => self.copied(c),
+            Msg::Snapped(s) => self.snapped(s),
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
@@ -1162,7 +1168,7 @@ impl App {
     }
     pub fn start_over(&mut self) {
         (self.shown, self.hover, self.pointer, self.focus, self.switch_cursor) = (Shown::default(), None, None, None, None);
-        self.grab = crate::input::Grab::None;
+        (self.grab, self.st.moving) = (crate::input::Grab::None, None);
         self.gfx.recover();
         if self.build().is_ok() {
             if self.failed >= GIVE_BACK {
@@ -1190,10 +1196,7 @@ impl App {
         keys::WIN.store(on && g.win_key, Relaxed);
         keys::ALT_TAB.store(on && g.alt_tab, Relaxed);
         keys::VOLUME.store(on && g.media_keys, Relaxed);
-        // The list of Windows does the job when ours has nothing to show.
-        let clips = g.clips_key && self.st.cfg.feeds.clipboard;
-        keys::CLIPS.store(on && clips, Relaxed);
-        if on && !self.game && (g.win_key || g.alt_tab || g.media_keys || clips) {
+        if on && !self.game && (g.win_key || g.alt_tab || g.media_keys) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -1539,7 +1542,6 @@ impl App {
                     jobs::recent(&self.link);
                 }
             }
-            What::Clips => self.open_clips(),
             What::Home => {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
@@ -1676,7 +1678,6 @@ impl App {
         if self.st.cfg.alerts.codes {
             if let Some(d) = smooth_core::codes::find(&format!("{}\n{}", n.title, n.body)) {
                 let from = if n.title.is_empty() { n.app.clone() } else { n.title.clone() };
-                self.keep(StashKind::Code { code: d.clone(), from: from.clone() });
                 self.st.code = Some(Code { digits: d, from, copied: false, until: Instant::now() + CODE });
                 self.dirty |= topic::PILL;
                 return;
@@ -1949,13 +1950,13 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, g.clips_key && c.feeds.clipboard, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.alt_tab, g.media_keys, c.bar.reserve_space, c.bar.hide)
         };
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
         }
-        if !now.alerts.shots || !now.feeds.clipboard {
+        if !now.alerts.shots {
             self.drop_shot();
         }
         if was.weather.town != now.weather.town {
@@ -1999,9 +2000,6 @@ impl App {
         if u.config {
             ok &= st.cfg.save(&file("config.toml")).is_ok();
         }
-        if u.todos {
-            ok &= store::save(&file("todos.json"), &st.todos).is_ok();
-        }
         if u.own {
             ok &= store::save(&file("events.json"), &st.own).is_ok();
         }
@@ -2037,10 +2035,6 @@ impl App {
 
     pub fn link_host(&self) -> isize {
         self.host
-    }
-    /// Whose keyboard it was before a panel took it, or 0.
-    pub fn before(&self) -> isize {
-        self.before
     }
 }
 

@@ -104,6 +104,8 @@ pub struct Glass {
     pressed: Cell<bool>,
     lifted: Cell<f32>,
     fade_until: Cell<Option<Instant>>,
+    /// Where it popped up from, seen from its resting point.
+    origin: Cell<(f32, f32)>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
 }
@@ -180,6 +182,7 @@ impl Glass {
             pressed: Cell::new(false),
             lifted: Cell::new(0.0),
             fade_until: Cell::new(None),
+            origin: Cell::new((0.0, 0.0)),
             frost: RefCell::new(None),
         })
     }
@@ -365,6 +368,8 @@ impl Glass {
     /// Fade and scale in from the point nearest its owner.
     pub fn pop_in(&self, from: (f32, f32), time: Duration) -> Result<()> {
         self.show()?;
+        let (x, y) = self.resting();
+        self.origin.set((from.0 - x, from.1 - y));
         if time.is_zero() {
             return Ok(());
         }
@@ -372,14 +377,21 @@ impl Glass {
         fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)?;
         zoom(&self.root, Some(0.93), 1.0, time)
     }
+    fn resting(&self) -> (f32, f32) {
+        let v = self.values.borrow();
+        (v[0].target(), v[1].target())
+    }
+    /// The same backwards: it goes into the point it came from.
     pub fn pop_out(&self, time: Duration) -> Result<()> {
         if time.is_zero() || !self.visible() {
             return self.hide();
         }
         self.visible.set(false);
         self.fade_until.set(Some(Instant::now() + time));
-        fade(&self.root, None, 0.0, time, Duration::ZERO)?;
-        zoom(&self.root, None, 0.96, time)
+        let ((x, y), (dx, dy)) = (self.resting(), self.origin.get());
+        self.root.SetCenterPoint(Vector3 { X: x + dx, Y: y + dy, Z: 0.0 })?;
+        vanish(&self.root, time, Duration::ZERO)?;
+        shrink(&self.root, 0.93, time)
     }
     /// On its way out, but still to be seen.
     pub fn leaving(&self) -> bool {
@@ -415,7 +427,16 @@ pub fn drive(c: &Compositor, props: &CompositionPropertySet, name: &HSTRING, a: 
     }
 }
 
+type Curve = fn(&Compositor) -> Result<CubicBezierEasingFunction>;
+
 pub fn fade(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, delay: Duration) -> Result<()> {
+    opacity(v, from, to, time, delay, ease)
+}
+/// Fade out while it moves away. It can be seen for most of the time, or there would be no way to see.
+pub fn vanish(v: &impl Interface, time: Duration, delay: Duration) -> Result<()> {
+    opacity(v, None, 0.0, time, delay, gather)
+}
+fn opacity(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, delay: Duration, curve: Curve) -> Result<()> {
     let v: Visual = v.cast()?;
     if time.is_zero() {
         v.SetOpacity(to)?;
@@ -426,7 +447,7 @@ pub fn fade(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, dela
     if let Some(f) = from {
         a.InsertKeyFrame(0.0, f)?;
     }
-    a.InsertKeyFrameWithEasingFunction(1.0, to, &ease(&c)?)?;
+    a.InsertKeyFrameWithEasingFunction(1.0, to, &curve(&c)?)?;
     a.SetDuration(span(time))?;
     if !delay.is_zero() {
         a.SetDelayTime(span(delay))?;
@@ -439,13 +460,20 @@ pub fn fade(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, dela
 const SIDES: [&HSTRING; 2] = [h!("Scale.X"), h!("Scale.Y")];
 
 pub fn zoom(v: &impl Interface, from: Option<f32>, to: f32, time: Duration) -> Result<()> {
+    resize(v, from, to, time, ease)
+}
+/// What goes with `vanish`.
+pub fn shrink(v: &impl Interface, to: f32, time: Duration) -> Result<()> {
+    resize(v, None, to, time, gather)
+}
+fn resize(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, curve: Curve) -> Result<()> {
     let v: Visual = v.cast()?;
     let c = v.Compositor()?;
     let a = c.CreateScalarKeyFrameAnimation()?;
     if let Some(f) = from {
         a.InsertKeyFrame(0.0, f)?;
     }
-    a.InsertKeyFrameWithEasingFunction(1.0, to, &ease(&c)?)?;
+    a.InsertKeyFrameWithEasingFunction(1.0, to, &curve(&c)?)?;
     a.SetDuration(span(time.max(Duration::from_millis(1))))?;
     SIDES.iter().try_for_each(|n| v.StartAnimation(n, &a))
 }
@@ -491,4 +519,8 @@ pub fn scale(v: &impl Interface, from: Option<f32>, to: f32, on: Option<Spring>,
 /// Quick start, long soft landing.
 pub fn ease(c: &Compositor) -> Result<CubicBezierEasingFunction> {
     c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 1.0 }, Vector2 { X: 0.3, Y: 1.0 })
+}
+/// The other way round, for what leaves: slow at first, then faster and faster.
+fn gather(c: &Compositor) -> Result<CubicBezierEasingFunction> {
+    c.CreateCubicBezierEasingFunction(Vector2 { X: 0.5, Y: 0.0 }, Vector2 { X: 0.85, Y: 0.5 })
 }

@@ -6,7 +6,7 @@ use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
 use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
-use smooth_core::stash::{is_shot, Picture, StashKind};
+use smooth_core::stash::{is_shot, Picture};
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
@@ -34,7 +34,7 @@ pub enum Msg {
     Tray(os::tray::Event),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),
-    Copied(Copied),
+    Snapped(Snapped),
     /// The pointer moves with something dragged out of the stash.
     Dragged,
     /// It has been let go; `true` when somebody took it.
@@ -122,38 +122,39 @@ impl Loader {
     }
 }
 
-pub struct Copied {
-    pub kind: StashKind,
-    pub picture: Option<Picture>,
-    /// A small version of a screenshot, to show at once.
-    pub small: Option<Pixels>,
+/// A screenshot that was just taken.
+pub struct Snapped {
+    pub path: String,
+    pub picture: Picture,
+    /// A small version, to show at once.
+    pub small: Pixels,
 }
 
-/// Reads what was copied, when told that something was. Programs may take their time to hand it over,
-/// and a big picture takes a while to save.
-pub fn clips(link: &Link) -> Sender<()> {
+/// Looks for a screenshot when told that something was copied: that is how programs that take them hand
+/// them over. Whatever else is copied is not looked at and not kept.
+pub fn shots(link: &Link) -> Sender<()> {
     let (tx, rx) = channel::<()>();
     let link = link.clone();
-    thread("clipboard", move || {
+    thread("screenshots", move || {
         let mut sequence = 0;
         while rx.recv().is_ok() {
             // Of several in a row only the last is still there.
             while rx.try_recv().is_ok() {}
-            // What we copied ourselves is already where it belongs.
+            // What we copied ourselves is no news.
             if os::clipboard::owner() == link.host {
                 continue;
             }
             // Asked first: the program may be gone once its picture has been read.
-            let from = os::clipboard::owner_program().unwrap_or_default();
-            let plain = |kind| Some(Copied { kind, picture: None, small: None });
-            let c = os::clipboard::read_changed(0, &mut sequence).and_then(|c| match c {
-                os::clipboard::Clip::Text(t) => plain(StashKind::Text(t)),
-                os::clipboard::Clip::Files(f) => plain(StashKind::Files(f)),
-                os::clipboard::Clip::Image(p) => keep_picture(&p, None, &from),
-                os::clipboard::Clip::Png(b) => keep_picture(&os::image::decode(&b, 0).ok()?, Some(&b), &from),
+            if !is_shot(&os::clipboard::owner_program().unwrap_or_default(), os::keys::since_snip()) {
+                continue;
+            }
+            let shot = os::clipboard::picture_changed(0, &mut sequence).and_then(|c| match c {
+                os::clipboard::Clip::Image(p) => keep_shot(&p, None),
+                os::clipboard::Clip::Png(b) => keep_shot(&os::image::decode(&b, 0).ok()?, Some(&b)),
+                _ => None,
             });
-            if let Some(c) = c {
-                link.send(Msg::Copied(c));
+            if let Some(s) = shot {
+                link.send(Msg::Snapped(s));
             }
         }
     });
@@ -161,12 +162,10 @@ pub fn clips(link: &Link) -> Sender<()> {
 }
 /// The longer side of a picture that is looked at closely.
 pub const BIG: u32 = 720;
-/// Save a picture that was copied. It gets a name that says something wherever it is dragged to, in a
-/// folder of its own.
-fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
-    let shot = is_shot(from, os::keys::since_snip());
+/// Save a screenshot. It gets a name that says something wherever it is dragged to, in a folder of its own.
+fn keep_shot(p: &Pixels, png: Option<&[u8]>) -> Option<Snapped> {
     let dir = data_dir().join("stash");
-    // The same picture gets the same name, so copying it twice keeps it once.
+    // The same picture gets the same name, so taking it twice keeps it once.
     let sum = p.bgra.as_chunks::<8>().0.iter().fold(p.w as u64 * 31 + p.h as u64, |h, c| (h.rotate_left(5) ^ u64::from_le_bytes(*c)).wrapping_mul(0x517c_c1b7_2722_0a95));
     let own = dir.join(format!("{sum:016x}"));
     // Versions before 0.4 had no folders.
@@ -176,8 +175,7 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
         Some(p) => p,
         None => {
             std::fs::create_dir_all(&own).ok()?;
-            let what = if shot { tr("Screenshot") } else { tr("Picture") };
-            let path = own.join(format!("{what} {}.png", date::stamp(os::util::local_now())));
+            let path = own.join(format!("{} {}.png", tr("Screenshot"), date::stamp(os::util::local_now())));
             match png {
                 Some(b) => smooth_core::store::write_atomic(&path, b).ok()?,
                 None => os::image::save_png(&path, p).ok()?,
@@ -186,10 +184,10 @@ fn keep_picture(p: &Pixels, png: Option<&[u8]>, from: &str) -> Option<Copied> {
         }
     };
     let k = (BIG as f32 / p.w.max(p.h) as f32).min(1.0);
-    Some(Copied {
-        picture: Some(Picture { w: p.w, h: p.h, bytes: path.metadata().map_or(0, |m| m.len()), shot }),
-        small: shot.then(|| p.shrink((p.w as f32 * k) as u32, (p.h as f32 * k) as u32)),
-        kind: StashKind::Image(path.to_string_lossy().into_owned()),
+    Some(Snapped {
+        picture: Picture { w: p.w, h: p.h, bytes: path.metadata().map_or(0, |m| m.len()), shot: true },
+        small: p.shrink((p.w as f32 * k) as u32, (p.h as f32 * k) as u32),
+        path: path.to_string_lossy().into_owned(),
     })
 }
 
