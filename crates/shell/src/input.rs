@@ -15,7 +15,7 @@ use smooth_core::layout::{drop_index, move_item, move_to};
 use smooth_core::Rect;
 use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
 /// What the held mouse button is doing. Screens are given by their input window.
@@ -64,6 +64,18 @@ pub enum Over {
 }
 /// How long it has to rest there, in milliseconds.
 const SPRING: u64 = 400;
+
+/// What a menu belongs to. It stays lit until the menu is gone, wherever the pointer is.
+pub struct Kept {
+    at: (isize, Slot, Option<Place>),
+    /// The menu is that of a tray icon, so another program shows it. Has it been seen yet?
+    tray: Option<bool>,
+}
+impl Kept {
+    pub fn at(&self) -> (isize, Slot, Option<Place>) {
+        self.at
+    }
+}
 
 /// Pointer travel that turns a click into a drag.
 const APP_DRAG: f32 = 5.0;
@@ -238,7 +250,7 @@ impl App {
     fn light_rail(&mut self, n: usize, at: Option<(f32, f32)>) {
         let win = self.screens[n].input;
         let on = at.and_then(|(x, y)| {
-            let (slot, _) = self.screens[n].hit(&self.st, x, y)?;
+            let (slot, _) = self.under(n, x, y)?;
             let s = self.screens[n].surface(slot)?;
             s.page.on_rail(x - s.rect.x, y - s.rect.y).then_some((win, slot))
         });
@@ -298,7 +310,7 @@ impl App {
     pub fn point(&mut self, n: usize, at: Option<(f32, f32)>) {
         self.light_rail(n, at);
         let win = self.screens[n].input;
-        let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).map(|(s, p)| (win, s, p));
+        let hit = at.and_then(|(x, y)| self.under(n, x, y)).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
         let over_apps = matches!(hit, Some((_, Slot::Bar(Island::Apps), _)));
         if hit == self.hover {
@@ -312,14 +324,8 @@ impl App {
         }
         let was = std::mem::replace(&mut self.hover, hit);
         // Another surface than before: that one loses its highlight.
-        if let Some((w, slot, _)) = was.filter(|w| hit.is_none_or(|h| (h.0, h.1) != (w.0, w.1))) {
-            if let Some(k) = self.index(w) {
-                let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None));
-                self.screens[k].lift(&self.st, slot, false, self.motion);
-                if slot == Slot::Bar(Island::Apps) {
-                    self.screens[k].magnify(None, self.motion);
-                }
-            }
+        if let Some(w) = was.filter(|w| hit.is_none_or(|h| (h.0, h.1) != (w.0, w.1)) && self.kept.as_ref().is_none_or(|k| k.at != *w)) {
+            self.unlight(w);
         }
         if let Some((_, slot, place)) = hit {
             let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
@@ -333,6 +339,58 @@ impl App {
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
         win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
         self.previews(n);
+    }
+
+    /// What answers to the pointer at a point: while a menu is open nothing but the menu.
+    fn under(&self, n: usize, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
+        let busy = self.shown.menu.is_some() || self.kept.is_some();
+        self.screens[n].hit(&self.st, x, y).filter(|h| !busy || h.0 == Slot::Menu)
+    }
+    fn unlight(&mut self, (w, slot, _): (isize, Slot, Option<Place>)) {
+        let Some(n) = self.index(w) else { return };
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None));
+        self.screens[n].lift(&self.st, slot, false, self.motion);
+        if slot == Slot::Bar(Island::Apps) {
+            self.screens[n].magnify(None, self.motion);
+        }
+    }
+    /// The menu of this tray icon is about to come.
+    pub fn keep_tray(&mut self, i: usize) {
+        let lit = self.hover.filter(|(w, slot, p)| {
+            let spot = self.index(*w).zip(*p).and_then(|(n, p)| self.screens[n].spot(*slot, p));
+            matches!(spot, Some((s, _)) if matches!(s.alt, Act::TrayMenu(k) if k == i))
+        });
+        if let Some(at) = lit {
+            self.kept = Some(Kept { at, tray: Some(false) });
+            self.later(Tick::Kept, 150);
+        }
+    }
+    /// Nobody tells when the menu of another program is gone.
+    pub fn tray_menu_stays(&mut self) {
+        let Some(was) = self.kept.as_ref().and_then(|k| k.tray) else { return };
+        let open = self.tray_open();
+
+        let soon = self.tray_used.is_some_and(|u| u.0.elapsed() < Duration::from_secs(1));
+        if open || !was && soon {
+            if let Some(k) = &mut self.kept {
+                k.tray = Some(was || open);
+            }
+            return self.later(Tick::Kept, 150);
+        }
+        self.release_kept();
+        self.scrolled();
+    }
+    /// The menu is gone, and what it belonged to is like everything else again.
+    pub fn release_kept(&mut self) {
+        self.cancel(Tick::Kept);
+        let Some(k) = self.kept.take() else { return };
+        if self.soft {
+            // What had opened by pointing waited for the menu.
+            self.after(Tick::Unhover, 260);
+        }
+        if self.hover != Some(k.at) {
+            self.unlight(k.at);
+        }
     }
 
     /// The part of a button that the pointer is on, for those that have some.
@@ -454,6 +512,10 @@ impl App {
             return self.let_go();
         }
         let (x, y) = self.screens[n].point(x, y);
+        if self.shown.menu.is_none() {
+            // A menu of another program does not outlast a click anywhere else.
+            self.release_kept();
+        }
         self.point(n, Some((x, y)));
         self.hide_tip();
         self.show_focus(None);
@@ -476,6 +538,7 @@ impl App {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
                 self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
+                self.kept = Some(Kept { at: (h, slot, None), tray: None });
             } else {
                 self.set_field(self.home_field());
             }
@@ -589,6 +652,9 @@ impl App {
                         Act::Window(w) => self.act(Act::CloseWindow(w), at),
                         _ => {}
                     },
+                }
+                if self.shown.menu.is_some() && slot != Slot::Menu {
+                    self.kept = Some(Kept { at: (h, slot, Some(place)), tray: None });
                 }
             }
             Grab::Press { slot, place, .. } => {
@@ -1161,6 +1227,14 @@ impl App {
         if self.hover.is_some_and(|h| swapped.contains(&(h.0, h.1))) {
             self.hover = None;
         }
+        if let Some((w, slot, place)) = self.kept.as_ref().map(|k| k.at) {
+            if swapped.contains(&(w, slot)) {
+                // Its number may be that of something else now.
+                self.kept.as_mut().unwrap().at.2 = None;
+            } else if let Some(n) = self.index(w) {
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+            }
+        }
         if std::mem::take(&mut self.focus_tray) && self.panel() == Some(&What::Home) && self.shown.menu.is_none() {
             if let Some((n, slot)) = self.front() {
                 let p = self.screens[n].surface(slot).and_then(|s| first_tray(s.page.order().into_iter().filter_map(|p| Some((p, &s.page.spot(p)?.act)))));
@@ -1175,7 +1249,7 @@ impl App {
         if let (Some((w, x, y)), Grab::None) = (self.pointer, &self.grab) {
             if let Some(n) = self.index(w) {
                 let over = self.hover;
-                let hit = self.screens[n].hit(&self.st, x, y).map(|(s, p)| (w, s, p));
+                let hit = self.under(n, x, y).map(|(s, p)| (w, s, p));
                 if hit == over {
                     if let Some((_, slot, place)) = over {
                         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));

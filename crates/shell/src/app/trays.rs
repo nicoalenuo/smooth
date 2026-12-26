@@ -14,6 +14,9 @@ impl App {
             if c == tray::Click::Right || self.shown.panel.is_none() {
                 self.begin_tray_menu(input, t.hwnd, tray::owner_pid(&t));
             }
+            if c == tray::Click::Right && !self.run.hands_off {
+                self.keep_tray(i);
+            }
             tray::click(&t, c, x, y);
         }
     }

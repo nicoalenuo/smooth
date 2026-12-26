@@ -89,6 +89,8 @@ pub enum Tick {
     TrayClick,
     /// Give a tray app time to take focus or finish exiting.
     TrayMenu,
+    /// Is the menu of a tray icon still there?
+    Kept,
 }
 
 struct TrayMenu {
@@ -161,6 +163,8 @@ pub struct App {
     used_up: HashMap<(String, String, i64), f32>,
     // The pointer and the keyboard.
     pub hover: Option<(isize, Slot, Option<Place>)>,
+    /// What an open menu belongs to.
+    pub kept: Option<crate::input::Kept>,
     /// Where it is, on which input window.
     pub pointer: Option<(isize, f32, f32)>,
     /// Where the last event had it, on the desktop.
@@ -284,6 +288,7 @@ impl App {
             walls: HashMap::new(),
             used_up: HashMap::new(),
             hover: None,
+            kept: None,
             pointer: None,
             last: (0, 0),
             turned: 0,
@@ -469,7 +474,7 @@ impl App {
     }
 
     fn refresh(&mut self, dirty: u32) {
-        self.shown.over = match self.hover {
+        self.shown.over = match self.kept.as_ref().map(|k| k.at()).or(self.hover) {
             Some((h, Slot::Bar(i), _)) => Some((h, i)),
             _ => None,
         };
@@ -623,11 +628,12 @@ impl App {
             Tick::Cover => taskbar::cover(),
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
-                if self.soft {
+                if self.soft && self.kept.is_none() {
                     self.close(false);
                 }
             }
             Tick::Dropped => self.still_at_edge(),
+            Tick::Kept => self.tray_menu_stays(),
             // The pointer may be here before the news that the window was let go of. If that never comes, never mind.
             Tick::Reveal if std::mem::take(&mut self.held) => self.after(Tick::Reveal, 300),
             Tick::Reveal => {
@@ -1008,7 +1014,7 @@ impl App {
         let _ = self.to.light.send(power::Cmd::Refresh);
     }
     pub fn start_over(&mut self) {
-        (self.shown, self.hover, self.pointer, self.focus) = (Shown::default(), None, None, None);
+        (self.shown, self.hover, self.kept, self.pointer, self.focus) = (Shown::default(), None, None, None, None);
         (self.grab, self.st.moving) = (crate::input::Grab::None, None);
         self.gfx.recover();
         if self.build().is_ok() {
@@ -1104,12 +1110,17 @@ impl App {
         !self.screens.is_empty() && self.screens.iter().all(|s| self.covered.contains(&s.m.id))
     }
     /// Has a tray icon put a menu on the screen? The bar waits for it, though the pointer is over the menu and not the bar.
-    fn tray_shows(&mut self) -> bool {
-        let Some((at, pid)) = self.tray_used else { return false };
+    pub fn tray_open(&self) -> bool {
+        let Some((_, pid)) = self.tray_used else { return false };
         let front = wins::foreground();
         // Some programs draw their menus themselves; their ordinary windows are in the list.
         let own = wins::pid(util::hwnd(front)) == pid && wins::floats(front) && !self.st.wins.iter().any(|w| w.hwnd == front);
-        let open = own || wins::menu_open();
+        own || wins::menu_open()
+    }
+    /// The same, or it may be about to.
+    fn tray_shows(&mut self) -> bool {
+        let Some((at, _)) = self.tray_used else { return false };
+        let open = self.tray_open();
         // Not every program is quick to show it.
         if !open && at.elapsed() > Duration::from_secs(3) {
             self.tray_used = None;
@@ -1391,6 +1402,7 @@ impl App {
     }
     pub fn close_menu(&mut self) {
         if self.shown.menu.take().is_some() {
+            self.release_kept();
             self.focus = None;
             self.dirty |= topic::VIEW;
         }
