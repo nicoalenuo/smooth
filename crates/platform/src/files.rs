@@ -3,11 +3,18 @@ use windows::core::*;
 use windows::Storage::Search::*;
 use windows::Storage::*;
 
-#[derive(Clone, Debug, PartialEq)]
+pub fn shortcut(path: &str) -> bool {
+    let p = path.to_lowercase();
+    p.ends_with(".lnk") || p.ends_with(".url")
+}
+
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct Hit {
     pub name: String,
     pub path: String,
     pub folder: bool,
+    /// What it leads to, if it is a shortcut.
+    pub leads: String,
 }
 
 /// Files and folders under the user's profile whose name contains every word of `query`.
@@ -52,7 +59,8 @@ fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
     let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, max as u32)?.join()?;
     Ok(items
         .into_iter()
-        .filter_map(|i| Some(Hit { name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false) }))
+        .filter_map(|i| Some(Hit { name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false), ..Default::default() }))
         .filter(|h| !h.path.is_empty() && !OF_NO_USE.iter().any(|p| h.path.contains(p)))
+        .map(|h| Hit { leads: if shortcut(&h.path) { crate::apps::link_target(&h.path).unwrap_or_default() } else { String::new() }, ..h })
         .collect())
 }

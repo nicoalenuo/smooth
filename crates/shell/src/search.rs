@@ -96,6 +96,19 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     hit(&f.name, &dir, IconRef::File(f.path.clone()), (kind, Scope::Files), Act::Url(f.path.clone()), 60)
 }
 
+/// Is it a shortcut to something that is found as an app already?
+pub fn listed(st: &State, f: &smooth_platform::files::Hit) -> bool {
+    if !smooth_platform::files::shortcut(&f.path) {
+        return false;
+    }
+    let name = search::words(&smooth_platform::util::file_stem(&f.path));
+    st.apps.iter().any(|a| (!f.leads.is_empty() && (a.target.eq_ignore_ascii_case(&f.leads) || a.id.eq_ignore_ascii_case(&f.leads))) || search::words(&a.name) == name)
+}
+/// Can this file be run as administrator?
+pub fn runs(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, e)| ["exe", "lnk", "bat", "cmd"].iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+
 /// What Windows lists as its settings.
 fn settings(st: &State, q: &str) -> Vec<Hit> {
     let words: Vec<String> = search::words(q).split_whitespace().map(|w| format!(" {w}")).collect();
@@ -278,10 +291,21 @@ mod tests {
         assert_eq!(v.iter().map(|h| h.score).collect::<Vec<_>>(), [90, 70, 40]);
     }
     #[test]
+    fn shortcuts_to_apps_are_not_found_twice() {
+        let mut st = state();
+        st.apps[1].name = "Gate II: Enhanced".into();
+        (st.apps[2].target, st.apps[3].id) = (r"C:\Steam\steam.exe".into(), "steam://rungameid/1".into());
+        let f = |path: &str, leads: &str| smooth_platform::files::Hit { name: path.into(), path: path.into(), folder: false, leads: leads.into() };
+        assert!(listed(&st, &f(r"C:\D\Gate II Enhanced.url", "")));
+        assert!(listed(&st, &f(r"C:\D\Games.lnk", r"c:\steam\Steam.exe")) && listed(&st, &f(r"C:\D\Sums.url", "steam://rungameid/1")));
+        assert!(!listed(&st, &f(r"C:\D\Notepad.txt", "")) && !listed(&st, &f(r"C:\D\Report.lnk", r"C:\report.pdf")));
+        assert!(runs(r"C:\a.EXE") && !runs(r"C:\a.pdf") && !runs("a"));
+    }
+    #[test]
     fn apps_and_files_have_a_menu() {
         let st = state();
         assert!(matches!(menu(&results(&st, "notep")[0]), Some(Menu::StartApp(id)) if id == "notepad"));
-        let file = file_hit(&smooth_platform::files::Hit { name: "a.txt".into(), path: r"C:\a.txt".into(), folder: false });
+        let file = file_hit(&smooth_platform::files::Hit { name: "a.txt".into(), path: r"C:\a.txt".into(), folder: false, ..Default::default() });
         assert!(matches!(menu(&file), Some(Menu::File(p)) if p == r"C:\a.txt"));
         assert!(menu(&results(&st, "2+2")[0]).is_none());
     }
@@ -328,14 +352,14 @@ mod tests {
     #[test]
     fn files_stay_while_they_fit() {
         let mut st = state();
-        st.results = vec![file_hit(&smooth_platform::files::Hit { name: "zebra.txt".into(), path: r"C:\zebra.txt".into(), folder: false })];
+        st.results = vec![file_hit(&smooth_platform::files::Hit { name: "zebra.txt".into(), path: r"C:\zebra.txt".into(), folder: false, ..Default::default() })];
         assert_eq!((typed(&st, "zeb").len(), typed(&st, "zebq").len(), typed(&st, " ").len()), (1, 0, 0));
     }
     #[test]
     fn refresh_drops_uninstalled_apps_and_keeps_files() {
         let mut st = state();
         let mut prev = results(&st, "notep");
-        prev.push(file_hit(&smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false }));
+        prev.push(file_hit(&smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false, ..Default::default() }));
         st.apps.retain(|a| a.id != "notepad");
         let after = refresh(&st, "notep", &prev);
         assert!(!after.iter().any(|h| matches!(&h.act, Act::Launch(id) if id == "notepad")));

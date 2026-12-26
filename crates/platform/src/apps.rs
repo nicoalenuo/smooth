@@ -58,6 +58,28 @@ fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
         .collect()
 }
 
+/// All apps and games.
+pub fn all() -> Vec<App> {
+    with_games(installed(), steam())
+}
+/// Steam puts shortcuts of its own into the Start menu, but only Steam knows where a game is and how it is spelled:
+/// the name of a file has no colon.
+fn with_games(mut v: Vec<App>, games: Vec<App>) -> Vec<App> {
+    use smooth_core::search::words;
+    for g in games {
+        if let Some(a) = v.iter_mut().find(|a| a.id == g.id) {
+            *a = g;
+        } else if !v.iter().any(|a| words(&a.name) == words(&g.name)) {
+            v.push(g);
+        }
+    }
+    v
+}
+/// Was this program deleted, and only its shortcut left behind? A disk that is not connected may come back.
+fn gone(target: &str) -> bool {
+    target.get(1..3) == Some(":\\") && Path::new(&target[..3]).exists() && matches!(Path::new(target).try_exists(), Ok(false))
+}
+
 /// Everything in the Start menu's app list.
 pub fn installed() -> Vec<App> {
     let read = || -> Result<Vec<(App, bool)>> {
@@ -77,6 +99,9 @@ pub fn installed() -> Vec<App> {
                 let i = i.cast::<IShellItem2>().ok();
                 let get = |k| i.as_ref().map(|i| prop(i, k)).unwrap_or_default();
                 let mut a = App { id: take(id), name: take(name), target: get(&PKEY_Link_TargetParsingPath), ..Default::default() };
+                if gone(&a.target) {
+                    continue;
+                }
                 if a.id.contains('!') {
                     a.place = get(&PACKAGE_PLACE);
                     a.remove = removable(get(&PACKAGE_NAME));
@@ -393,7 +418,12 @@ pub fn recent(max: usize) -> Vec<(String, String)> {
     }
     out
 }
-fn link_target(lnk: &str) -> Option<String> {
+/// What a shortcut leads to: a file, or a link such as those of Steam.
+pub(crate) fn link_target(lnk: &str) -> Option<String> {
+    if lnk.to_lowercase().ends_with(".url") {
+        let text = std::fs::read(lnk).ok()?;
+        return String::from_utf8_lossy(&text).lines().find_map(|l| l.strip_prefix("URL=").map(|u| u.trim().to_string()));
+    }
     unsafe {
         let i: IShellItem2 = SHCreateItemFromParsingName(&HSTRING::from(lnk), None).ok()?;
         Some(prop(&i, &PKEY_Link_TargetParsingPath)).filter(|t| !t.is_empty())
@@ -518,6 +548,27 @@ mod tests {
         let v = own_targets(vec![(a("Build prompt", &cmd), true), (a("Mail", r"C:\B\brave.exe"), true), (a("Brave", r"C:\B\brave.exe"), false), (a("Discord", r"C:\D\Update.exe"), true)]);
         assert_eq!(v.iter().map(|a| a.target.is_empty()).collect::<Vec<_>>(), [true, true, false, false]);
         assert_eq!((v[1].place.as_str(), v[2].place.as_str()), (r"C:\B", ""));
+    }
+    #[test]
+    fn a_game_is_listed_once_and_knows_its_place() {
+        let start = |n: &str, id: &str| App { id: id.into(), name: n.into(), target: id.into(), ..Default::default() };
+        let game = |n: &str, id: &str| App { id: format!("{STEAM}{id}"), name: n.into(), place: format!(r"D:\{id}"), ..Default::default() };
+        let v = with_games(vec![start("Gate II Enhanced", "steam://rungameid/1"), start("Ring", r"C:\ring.exe")], vec![game("Gate II: Enhanced", "1"), game("RING", "2"), game("Other", "3")]);
+        assert_eq!(v.iter().map(|a| (a.name.as_str(), a.place.as_str())).collect::<Vec<_>>(), [("Gate II: Enhanced", r"D:\1"), ("Ring", ""), ("Other", r"D:\3")]);
+    }
+    #[test]
+    fn a_shortcut_to_nothing_is_no_app() {
+        let me = std::env::current_exe().unwrap().to_string_lossy().into_owned();
+        assert!(!gone(&me) && gone(&format!("{me}.not")));
+        assert!(!gone("steam://rungameid/1") && !gone("") && !gone(r"\\server\a.exe"));
+    }
+    #[test]
+    #[ignore = "shows what is on this very PC"]
+    fn apps_of_this_pc() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        for a in all() {
+            println!("{} | {} | {}", a.name, a.target, a.place);
+        }
     }
     #[test]
     fn dir_watcher_hears_added_and_removed_shortcuts() {

@@ -245,9 +245,17 @@ pub fn run(target: &str, args: &str, admin: bool) -> bool {
 pub fn edit(path: &str) -> bool {
     unsafe { ShellExecuteW(None, w!("edit"), &HSTRING::from(path), None, None, SW_SHOWNORMAL).0 as isize > 32 }
 }
-/// Show a file selected in its folder.
+/// Show a file selected in its folder; for a shortcut that is the program it starts.
 pub fn reveal(path: &str) {
-    run("explorer.exe", &format!("/select,\"{path}\""), false);
+    use std::path::Path;
+    let target = if path.to_lowercase().ends_with(".lnk") { crate::apps::link_target(path).filter(|t| Path::new(t).exists()) } else { None };
+    let path = target.as_deref().unwrap_or(path);
+    if Path::new(path).exists() {
+        run("explorer.exe", &format!("/select,\"{path}\""), false);
+    } else if let Some(near) = Path::new(path).ancestors().skip(1).find(|p| p.is_dir()) {
+        // Explorer would show some other folder that has nothing to do with it.
+        open(&near.to_string_lossy());
+    }
 }
 
 /// Ask Windows for the right to bring a window forward. It is granted to whoever sent the last input.
