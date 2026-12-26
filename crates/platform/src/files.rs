@@ -20,7 +20,7 @@ pub struct Hit {
 /// Files and folders under the user's profile whose name contains every word of `query`.
 pub fn search(query: &str, max: usize) -> Result<Vec<Hit>> {
     let Some((home, names)) = home().zip(names(query)) else { return Ok(vec![]) };
-    find(&home, &names, max)
+    find(query, &home, &names, max)
 }
 /// The same everywhere else, for those who let Windows index more than their own folders. A disk it does not index has
 /// nothing to say, and says so at once.
@@ -30,7 +30,7 @@ pub fn elsewhere(query: &str, max: usize) -> Vec<Hit> {
     let mut out = vec![];
     for disk in crate::stats::fixed() {
         if out.len() < max {
-            out.extend(find(&format!("{disk}:\\"), &filter, max - out.len()).unwrap_or_default());
+            out.extend(find(query, &format!("{disk}:\\"), &filter, max - out.len()).unwrap_or_default());
         }
     }
     out
@@ -47,7 +47,10 @@ fn names(query: &str) -> Option<String> {
     let words: Vec<String> = query.split_whitespace().map(|w| w.replace(['"', '*', '(', ')', ':'], "")).filter(|w| !w.is_empty()).collect();
     (!words.is_empty()).then(|| words.iter().map(|w| format!("System.FileName:~=\"{w}\"")).collect::<Vec<_>>().join(" AND "))
 }
-fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
+/// How many are looked at. The index gives the newest first, and the one that is meant may be older.
+const LOOK: u32 = 100;
+
+fn find(query: &str, dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
     let o = QueryOptions::new()?;
     o.SetFolderDepth(FolderDepth::Deep)?;
     o.SetIndexerOption(IndexerOption::OnlyUseIndexer)?;
@@ -56,11 +59,16 @@ fn find(dir: &str, filter: &str, max: usize) -> Result<Vec<Hit>> {
     sort.Clear()?;
     sort.Append(&SortEntry { PropertyName: h!("System.DateModified").clone(), AscendingOrder: false })?;
     let dir = StorageFolder::GetFolderFromPathAsync(&HSTRING::from(dir))?.join()?;
-    let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, max as u32)?.join()?;
-    Ok(items
+    let items = dir.CreateItemQueryWithOptions(&o)?.GetItemsAsync(0, LOOK)?.join()?;
+    let mut hits: Vec<Hit> = items
         .into_iter()
         .filter_map(|i| Some(Hit { name: i.Name().ok()?.to_string(), path: i.Path().ok()?.to_string(), folder: i.IsOfType(StorageItemTypes::Folder).unwrap_or(false), ..Default::default() }))
         .filter(|h| !h.path.is_empty() && !OF_NO_USE.iter().any(|p| h.path.contains(p)))
-        .map(|h| Hit { leads: if shortcut(&h.path) { crate::apps::link_target(&h.path).unwrap_or_default() } else { String::new() }, ..h })
-        .collect())
+        .collect();
+    hits.sort_by_key(|h| std::cmp::Reverse(smooth_core::search::file_score(query, &h.name)));
+    hits.truncate(max);
+    for h in hits.iter_mut().filter(|h| shortcut(&h.path)) {
+        h.leads = crate::apps::link_target(&h.path).unwrap_or_default();
+    }
+    Ok(hits)
 }

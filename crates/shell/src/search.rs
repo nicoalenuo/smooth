@@ -5,6 +5,7 @@ use crate::views::start::ROWS;
 use smooth_core::catalog::Go;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
+pub use smooth_core::search::runs;
 use smooth_core::{calc, quickadd, search};
 
 /// Pages of Windows settings people look for, in the language of this program. Windows has a much longer list, but only in
@@ -90,10 +91,10 @@ pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
     };
     [run, v, gone]
 }
-pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
+pub fn file_hit(query: &str, f: &smooth_platform::files::Hit) -> Hit {
     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
     let kind = if f.folder { tr("Folder") } else { tr("File") };
-    hit(&f.name, &dir, IconRef::File(f.path.clone()), (kind, Scope::Files), Act::Url(f.path.clone()), 60)
+    hit(&f.name, &dir, IconRef::File(f.path.clone()), (kind, Scope::Files), Act::Url(f.path.clone()), search::file_score(query, &f.name))
 }
 
 /// Is it a shortcut to something that is found as an app already?
@@ -103,10 +104,6 @@ pub fn listed(st: &State, f: &smooth_platform::files::Hit) -> bool {
     }
     let name = search::words(&smooth_platform::util::file_stem(&f.path));
     st.apps.iter().any(|a| (!f.leads.is_empty() && (a.target.eq_ignore_ascii_case(&f.leads) || a.id.eq_ignore_ascii_case(&f.leads))) || search::words(&a.name) == name)
-}
-/// Can this file be run as administrator?
-pub fn runs(path: &str) -> bool {
-    path.rsplit_once('.').is_some_and(|(_, e)| ["exe", "lnk", "bat", "cmd"].iter().any(|x| x.eq_ignore_ascii_case(e)))
 }
 
 /// What Windows lists as its settings.
@@ -221,7 +218,7 @@ pub fn arrange(v: &mut Vec<Hit>, scope: Scope) {
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
     if !query.trim().is_empty() {
-        v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).cloned());
+        v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).map(|h| Hit { score: search::file_score(query, &h.title), ..h.clone() }));
         arrange(&mut v, st.scope);
     }
     v
@@ -304,7 +301,7 @@ mod tests {
     fn apps_and_files_have_a_menu() {
         let st = state();
         assert!(matches!(menu(&results(&st, "notep")[0]), Some(Menu::StartApp(id)) if id == "notepad"));
-        let file = file_hit(&smooth_platform::files::Hit { name: "a.txt".into(), path: r"C:\a.txt".into(), folder: false, ..Default::default() });
+        let file = file_hit("a", &smooth_platform::files::Hit { name: "a.txt".into(), path: r"C:\a.txt".into(), folder: false, ..Default::default() });
         assert!(matches!(menu(&file), Some(Menu::File(p)) if p == r"C:\a.txt"));
         assert!(menu(&results(&st, "2+2")[0]).is_none());
     }
@@ -351,14 +348,14 @@ mod tests {
     #[test]
     fn files_stay_while_they_fit() {
         let mut st = state();
-        st.results = vec![file_hit(&smooth_platform::files::Hit { name: "zebra.txt".into(), path: r"C:\zebra.txt".into(), folder: false, ..Default::default() })];
+        st.results = vec![file_hit("z", &smooth_platform::files::Hit { name: "zebra.txt".into(), path: r"C:\zebra.txt".into(), folder: false, ..Default::default() })];
         assert_eq!((typed(&st, "zeb").len(), typed(&st, "zebq").len(), typed(&st, " ").len()), (1, 0, 0));
     }
     #[test]
     fn refresh_drops_uninstalled_apps_and_keeps_files() {
         let mut st = state();
         let mut prev = results(&st, "notep");
-        prev.push(file_hit(&smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false, ..Default::default() }));
+        prev.push(file_hit("notep", &smooth_platform::files::Hit { name: "notes.txt".into(), path: r"C:\notes.txt".into(), folder: false, ..Default::default() }));
         st.apps.retain(|a| a.id != "notepad");
         let after = refresh(&st, "notep", &prev);
         assert!(!after.iter().any(|h| matches!(&h.act, Act::Launch(id) if id == "notepad")));

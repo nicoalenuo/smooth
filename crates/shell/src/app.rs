@@ -1116,10 +1116,13 @@ impl App {
             }
             Msg::Files(q, v) => {
                 if st.draft(Field::Search).trim() == q {
+                    // What was chosen with the arrows stays chosen, wherever it goes.
+                    let chosen = st.results.get(st.selected).filter(|_| st.selected > 0).map(|h| (h.title.clone(), h.sub.clone(), h.kind));
                     st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
-                    let new: Vec<_> = v.iter().filter(|f| !crate::search::listed(st, f)).map(crate::search::file_hit).collect();
+                    let new: Vec<_> = v.iter().filter(|f| !crate::search::listed(st, f)).map(|f| crate::search::file_hit(&q, f)).collect();
                     st.results.extend(new);
                     crate::search::arrange(&mut st.results, st.scope);
+                    st.selected = chosen.and_then(|(title, sub, kind)| st.results.iter().take(crate::views::start::ROWS).position(|h| h.title == title && h.sub == sub && h.kind == kind)).unwrap_or(0);
                     self.dirty |= topic::SEARCH;
                 }
             }

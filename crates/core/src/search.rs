@@ -78,6 +78,19 @@ fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option
         .max()
 }
 
+/// Can this file be run as administrator?
+pub fn runs(path: &str) -> bool {
+    path.rsplit_once('.').is_some_and(|(_, e)| ["exe", "lnk", "bat", "cmd"].iter().any(|x| x.eq_ignore_ascii_case(e)))
+}
+/// The same for the name of a file or folder, with or without its ending. A program counts as much as an app does,
+/// everything else less than an app that begins like that.
+pub fn file_score(query: &str, name: &str) -> i32 {
+    let stem = name.rsplit_once('.').map_or(name, |n| n.0);
+    // Windows may have found it in another way.
+    let s = score(query, stem).max(score(query, name)).unwrap_or(0);
+    (s - if runs(name) { 40 } else { 250 }).max(0)
+}
+
 /// The words of a text, folded, each after a space. So " blu" is found where a word begins with it.
 pub fn words(s: &str) -> String {
     let mut out = String::from(" ");
@@ -113,6 +126,15 @@ mod tests {
         assert_eq!(best("qqq", &apps), None);
         assert_eq!(best("", &apps), None);
         assert!(score("steam", "Steam") > score("steam", "Steam Support Center"));
+    }
+    #[test]
+    fn files_are_found_by_their_name() {
+        let mut v = ["smooth-notes.txt", "my smooth.md", "smooth", "smooth.exe", "x.txt"];
+        v.sort_by_key(|n| -file_score("smooth", n));
+        assert_eq!(v, ["smooth.exe", "smooth", "smooth-notes.txt", "my smooth.md", "x.txt"]);
+        assert!(score("smooth", "Smooth") > Some(file_score("smooth", "smooth.exe")));
+        assert!(score("not", "Notepad") > Some(file_score("not", "not.txt")));
+        assert!(file_score("smooth.exe", "smooth.exe") > 900);
     }
     #[test]
     fn words_can_be_found_by_their_beginning() {
