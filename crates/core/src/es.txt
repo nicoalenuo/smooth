@@ -107,7 +107,6 @@ Screenshot = Captura
 Colour picker = Cuentagotas
 Night light = Luz nocturna
 Cast = Transmitir
-Accessibility = Accesibilidad
 In the background = En segundo plano
 App in the background = Aplicación en segundo plano
 Using the microphone = Usando el micrófono

@@ -85,7 +85,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let tray = if n > 0.0 { space::LABEL + space::group(n * TRAY) + GAP } else { 0.0 };
             // With no line below it, the gap after the last part goes too.
             let foot = if foot(st).is_some() { LINE } else { -GAP };
-            PAD * 2.0 + 2.0 * (62.0 + GAP) + sliders * (38.0 + GAP) + 2.0 * (66.0 + GAP) + tray + foot
+            PAD * 2.0 + 2.0 * (62.0 + GAP) + sliders * (38.0 + GAP) + tiles_height(st) + tray + foot
         }
         Quick::Wifi | Quick::Bluetooth => {
             let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
@@ -257,8 +257,8 @@ fn main(ui: &mut Ui, mut a: Rect) {
     toggle.role = Role::Toggle(st.mixer);
     toggle.tip = Some(label.into());
 
-    // Use the tile area so the volume control and the tray stay under the pointer.
-    let mut tiles = a.cut_top(2.0 * (66.0 + GAP));
+    // In the place of the tiles, so that the volume control stays under the pointer.
+    let mut tiles = a.cut_top(tiles_height(st));
     if st.mixer {
         ui.label(&mut tiles, label);
         tiles.cut_bottom(GAP);
@@ -291,21 +291,21 @@ fn main(ui: &mut Ui, mut a: Rect) {
     }
 }
 
+/// The tiles below the sliders, or the mixer in their place, which scrolls when there are many programs.
+fn tiles_height(st: &State) -> f32 {
+    if st.mixer {
+        space::LABEL + session_height(st).min(space::group(3.0 * space::LINES)) + GAP
+    } else {
+        st.cfg.quick.small.chunks(4).len() as f32 * (66.0 + GAP)
+    }
+}
 fn shortcuts(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
+    let st = ui.st;
     let tile = |s: Small| -> (char, &'static str, Option<bool>, Act) {
         match s {
             Small::Quiet => (g::BELL, tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
-            Small::Theme => {
-                let dark = c.dark;
-                let turn = Act::Set(Rc::new(move |c| c.look.theme = if dark { smooth_core::config::Theme::Light } else { smooth_core::config::Theme::Dark }));
-                (g::BRUSH, if dark { tr("Dark") } else { tr("Light") }, Some(dark), turn)
-            }
             Small::Screenshot => (g::PICTURE, tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
-            Small::Picker => (g::PICKER, tr("Colour picker"), None, Act::ColorPicker),
-            Small::NightLight => (g::NIGHT, tr("Night light"), None, Act::Url("ms-settings:nightlight".into())),
             Small::Cast => (g::CAST, tr("Cast"), None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
-            Small::Access => (g::ACCESS, tr("Accessibility"), None, Act::Url("ms-settings:easeofaccess".into())),
         }
     };
     for row in st.cfg.quick.small.chunks(4) {
@@ -593,16 +593,17 @@ mod tests {
         assert_eq!(size(&st, ctx, Quick::Main), empty);
     }
     #[test]
-    fn mixer_keeps_volume_and_tray_in_place() {
+    fn the_mixer_takes_what_it_needs_up_to_a_limit() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
-        let closed = size(&st, ctx, Quick::Main);
+        let closed = size(&st, ctx, Quick::Main).1;
         st.mixer = true;
-        assert_eq!(size(&st, ctx, Quick::Main), closed);
+        let one = size(&st, ctx, Quick::Main).1;
+        assert!(one > closed);
         assert_eq!(session_height(&st), space::group(space::LINES));
         st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 10];
-        assert_eq!(size(&st, ctx, Quick::Main), closed);
+        assert_eq!(size(&st, ctx, Quick::Main).1, one + 2.0 * space::LINES);
         assert_eq!(session_height(&st), space::group(10.0 * space::LINES));
     }
 }

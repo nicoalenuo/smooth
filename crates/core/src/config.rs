@@ -67,7 +67,7 @@ choice!(
 );
 choice!(
     /// The small ones below them.
-    Small { Quiet, Theme, Screenshot, Picker, NightLight, Cast, Access }
+    Small { Quiet, Screenshot, Cast }
 );
 
 impl Size {
@@ -558,11 +558,11 @@ mod tests {
     }
     #[test]
     fn every_tile_has_exactly_one_place() {
-        let c = Config::parse("[home]\ncards = [\"calendar\", \"calendar\"]\ntabs = [\"notes\"]\n[quick]\nwide = [\"nonsense\"]\nsmall = [\"night-light\"]\n");
+        let c = Config::parse("[home]\ncards = [\"calendar\", \"calendar\"]\ntabs = [\"notes\"]\n[quick]\nwide = [\"nonsense\"]\nsmall = [\"cast\", \"night-light\"]\n");
         assert_eq!(c.home.cards, [Card::Calendar, Card::Timer, Card::Lists]);
         assert_eq!(c.home.tabs, [Tab::Notes, Tab::Stash]);
         assert_eq!(c.quick.wide, Wide::ALL);
-        assert_eq!((c.quick.small[0], c.quick.small[1], c.quick.small.len()), (Small::NightLight, Small::Quiet, Small::ALL.len()));
+        assert_eq!((c.quick.small[0], c.quick.small[1], c.quick.small.len()), (Small::Cast, Small::Quiet, Small::ALL.len()));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]

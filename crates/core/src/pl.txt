@@ -107,7 +107,6 @@ Screenshot = Zrzut ekranu
 Colour picker = Próbnik koloru
 Night light = Światło nocne
 Cast = Rzutuj
-Accessibility = Dostępność
 In the background = W tle
 App in the background = Aplikacja w tle
 Using the microphone = Używa mikrofonu
