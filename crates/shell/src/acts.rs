@@ -275,6 +275,31 @@ impl App {
                 let _ = self.to.net.send(net::Cmd::BluetoothPower(on));
                 self.dirty |= topic::NET;
             }
+            Act::Airplane(on) => {
+                let n = &mut self.st.net;
+                // Afterwards only what was on before comes back.
+                let (wifi, bluetooth) = if on {
+                    self.st.grounded = (n.wifi, n.bluetooth);
+                    (false, false)
+                } else {
+                    let (w, b) = std::mem::take(&mut self.st.grounded);
+                    (w.unwrap_or(true), b.unwrap_or(true))
+                };
+                if n.wifi.is_some() {
+                    n.wifi = Some(wifi);
+                    let _ = self.to.net.send(net::Cmd::WifiPower(wifi));
+                }
+                if n.bluetooth.is_some() {
+                    n.bluetooth = Some(bluetooth);
+                    let _ = self.to.net.send(net::Cmd::BluetoothPower(bluetooth));
+                }
+                self.dirty |= topic::NET;
+            }
+            Act::Hotspot(on) => {
+                self.st.net.hotspot = Some(on);
+                let _ = self.to.net.send(net::Cmd::Hotspot(on));
+                self.dirty |= topic::NET;
+            }
             Act::Link(id, on) => {
                 let _ = self.to.net.send(net::Cmd::Link(id, on));
             }

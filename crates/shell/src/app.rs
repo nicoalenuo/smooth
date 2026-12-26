@@ -1660,7 +1660,7 @@ impl App {
                         self.after(Tick::Rescan, 0);
                     }
                     Quick::Main => {
-                        let _ = self.to.net.send(net::Cmd::Refresh);
+                        let _ = self.to.net.send(net::Cmd::Tether);
                     }
                     _ => {}
                 }

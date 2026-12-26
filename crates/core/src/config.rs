@@ -62,12 +62,8 @@ choice!(
     Tab { Stash, Notes }
 );
 choice!(
-    /// The wide tiles of the quick settings.
-    Wide { Network, Bluetooth, Sound, Power }
-);
-choice!(
-    /// The small ones below them.
-    Small { Quiet, Screenshot, Cast }
+    /// The tiles of the quick settings.
+    Switch { Network, Bluetooth, Airplane, Hotspot, Project, Cast, Sound, Power, Quiet }
 );
 
 impl Size {
@@ -243,8 +239,7 @@ pub struct Home {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct QuickCfg {
-    pub wide: Vec<Wide>,
-    pub small: Vec<Small>,
+    pub tiles: Vec<Switch>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -368,7 +363,7 @@ impl Default for Home {
 }
 impl Default for QuickCfg {
     fn default() -> Self {
-        Self { wide: Wide::ALL.to_vec(), small: Small::ALL.to_vec() }
+        Self { tiles: Switch::ALL.to_vec() }
     }
 }
 impl Default for WeatherCfg {
@@ -483,8 +478,7 @@ impl Config {
         self.home.focus_minutes = self.home.focus_minutes.clamp(1, 240);
         complete(&mut self.home.cards, Card::ALL);
         complete(&mut self.home.tabs, Tab::ALL);
-        complete(&mut self.quick.wide, Wide::ALL);
-        complete(&mut self.quick.small, Small::ALL);
+        complete(&mut self.quick.tiles, Switch::ALL);
     }
     pub fn load(path: &Path) -> Config {
         let Some(t) = crate::store::read(path) else { return Config::default() };
@@ -558,11 +552,10 @@ mod tests {
     }
     #[test]
     fn every_tile_has_exactly_one_place() {
-        let c = Config::parse("[home]\ncards = [\"calendar\", \"calendar\"]\ntabs = [\"notes\"]\n[quick]\nwide = [\"nonsense\"]\nsmall = [\"cast\", \"night-light\"]\n");
+        let c = Config::parse("[home]\ncards = [\"calendar\", \"calendar\"]\ntabs = [\"notes\"]\n[quick]\nwide = [\"sound\"]\ntiles = [\"cast\", \"night-light\"]\n");
         assert_eq!(c.home.cards, [Card::Calendar, Card::Timer, Card::Lists]);
         assert_eq!(c.home.tabs, [Tab::Notes, Tab::Stash]);
-        assert_eq!(c.quick.wide, Wide::ALL);
-        assert_eq!((c.quick.small[0], c.quick.small[1], c.quick.small.len()), (Small::Cast, Small::Quiet, Small::ALL.len()));
+        assert_eq!((c.quick.tiles[0], c.quick.tiles[1], c.quick.tiles.len()), (Switch::Cast, Switch::Network, Switch::ALL.len()));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]

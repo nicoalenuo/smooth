@@ -1,7 +1,7 @@
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{AppsOn, Card, Config, Island, Small, Wide};
+use smooth_core::config::{AppsOn, Card, Config, Island, Switch};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
@@ -98,8 +98,7 @@ impl Page {
 pub enum Tile {
     /// An island, by its row in the settings.
     Island(Island),
-    Wide(Wide),
-    Small(Small),
+    Switch(Switch),
     /// An app pinned in Start.
     Pin(String),
     /// A part of the home panel.
@@ -208,6 +207,8 @@ pub enum Act {
     Session(Session),
     Wifi(bool),
     Bluetooth(bool),
+    Airplane(bool),
+    Hotspot(bool),
     Connect(String, bool),
     Disconnect,
     Output(String),
@@ -386,6 +387,8 @@ pub struct State {
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     pub mixer: bool,
+    /// Whether Wi-Fi and Bluetooth were on before airplane mode.
+    pub grounded: (Option<bool>, Option<bool>),
     pub net: os::net::Net,
     pub battery: Option<os::power::Battery>,
     pub screens: Vec<os::power::Screen>,
@@ -486,6 +489,7 @@ impl State {
             levels: Default::default(),
             sound: Default::default(),
             mixer: false,
+            grounded: (None, None),
             net: Default::default(),
             battery: None,
             screens: vec![],

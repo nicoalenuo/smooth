@@ -128,6 +128,9 @@ pub mod g {
     pub const SCREEN: char = '\u{E7F4}';
     pub const PLACE: char = '\u{E707}';
     pub const CAST: char = '\u{EC15}';
+    pub const AIRPLANE: char = '\u{E709}';
+    pub const HOTSPOT: char = '\u{E88A}';
+    pub const PROJECT: char = '\u{EBC6}';
     pub const PICKER: char = '\u{EF3C}';
     pub const EDIT: char = '\u{E70F}';
     pub const KEY: char = '\u{E8D7}';

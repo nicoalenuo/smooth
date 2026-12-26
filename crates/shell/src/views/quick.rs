@@ -2,7 +2,7 @@
 use super::bar::{battery_glyph, device_glyph, net_glyph, percent, tray_icons, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Small, Wide};
+use smooth_core::config::Switch;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::net::Kind as Device;
@@ -11,6 +11,10 @@ use space::{GAP, PAD};
 use std::rc::Rc;
 
 const W: f32 = space::WIDE;
+/// The tiles, like those of Windows: a button with its name below it.
+const COLS: usize = 3;
+const BUTTON: f32 = 48.0;
+const TILE: f32 = BUTTON + 22.0;
 /// The name of a page and what follows it.
 const HEAD: f32 = space::HEAD + GAP;
 const TRAY: f32 = 42.0;
@@ -85,7 +89,8 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let tray = if n > 0.0 { space::LABEL + space::group(n * TRAY) + GAP } else { 0.0 };
             // With no line below it, the gap after the last part goes too.
             let foot = if foot(st).is_some() { LINE } else { -GAP };
-            PAD * 2.0 + 2.0 * (62.0 + GAP) + sliders * (38.0 + GAP) + tiles_height(st) + tray + foot
+            let tiles = st.cfg.quick.tiles.len().div_ceil(COLS) as f32 * (TILE + GAP);
+            PAD * 2.0 + tiles + sliders * (38.0 + GAP) + mixer_height(st) + tray + foot
         }
         Quick::Wifi | Quick::Bluetooth => {
             let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
@@ -135,41 +140,6 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
     }
 }
 
-/// A wide tile: the left part switches, the arrow leads further.
-#[allow(clippy::too_many_arguments)]
-fn wide(ui: &mut Ui, r: Rect, glyph: char, title: &str, sub: &str, on: bool, act: Act, more: Option<Act>) {
-    let c = ui.c;
-    ui.p.fill(r, space::ROUND, if on { c.accent.alpha(0.24) } else { c.card });
-    let s = ui.spot(r, &format!("{title}: {sub}"), space::ROUND, act);
-    s.role = Role::Toggle(on);
-    // As far from the side as from the top.
-    let mut a = r.inset(13.0, 0.0);
-    let i = a.cut_left(36.0).center(36.0, 36.0);
-    ui.p.circle(i.cx(), i.cy(), 18.0, if on { c.accent } else { c.track });
-    ui.p.icon(glyph, i, 16.0, if on { c.on_accent } else { c.text });
-    a.cut_left(10.0);
-    a.w += 5.0;
-    if let Some(m) = more {
-        let b = a.cut_right(22.0);
-        ui.p.icon(g::RIGHT, b, 11.0, c.dim);
-        ui.spot(rect(b.x - 6.0, r.y, r.right() - b.x + 6.0, r.h), &format!("{title}: {}", tr("more")), space::ROUND, m);
-    }
-    ui.text(title, rect(a.x, a.cy() - 18.0, a.w, 18.0), font::BODY, 600, c.text);
-    ui.text(sub, rect(a.x, a.cy() + 1.0, a.w, 16.0), font::SMALL, 400, c.dim);
-}
-
-fn small(ui: &mut Ui, r: Rect, glyph: char, label: &str, on: Option<bool>, act: Act) {
-    let c = ui.c;
-    let lit = on == Some(true);
-    ui.p.fill(r, space::ROUND, if lit { c.accent } else { c.card });
-    ui.p.icon(glyph, rect(r.x, r.y + 9.0, r.w, 24.0), 17.0, if lit { c.on_accent } else { c.text });
-    ui.center(label, rect(r.x + 3.0, r.bottom() - 25.0, r.w - 6.0, 16.0), font::TINY, 400, if lit { c.on_accent } else { c.dim });
-    let s = ui.spot(r, label, space::ROUND, act);
-    if let Some(v) = on {
-        s.role = Role::Toggle(v);
-    }
-}
-
 pub fn mode_name(m: Mode) -> &'static str {
     match m {
         Mode::Efficiency => tr("Efficiency"),
@@ -178,67 +148,122 @@ pub fn mode_name(m: Mode) -> &'static str {
     }
 }
 
-/// What a wide tile says and does.
-fn wide_tile(ui: &mut Ui, r: Rect, t: Wide) {
-    let st = ui.st;
+/// What a tile shows and does.
+struct Face<'a> {
+    glyph: char,
+    title: &'a str,
+    /// Below the button: its name, or what it is connected to.
+    label: &'a str,
+    /// How it is at the moment, in words.
+    now: &'a str,
+    /// `None`: it only opens something.
+    on: Option<bool>,
+    act: Act,
+    /// Where the arrow leads.
+    more: Option<Act>,
+}
+fn face(st: &State, t: Switch) -> Face<'_> {
     let n = &st.net;
+    let page = |q| Act::Open(What::Quick(q));
+    let url = |u: &str| Act::Url(u.into());
+    let state = |on: Option<bool>| on.map_or(tr("Not available"), |on| if on { tr("On") } else { tr("Off") });
+    let opens = |glyph, title, act| Face { glyph, title, label: title, now: "", on: None, act, more: None };
     match t {
-        Wide::Network => {
+        Switch::Network => {
             let name = if n.name.is_empty() { tr("Not connected") } else { &n.name };
+            let more = n.wifi.map(|_| page(Quick::Wifi));
             match n.wifi {
                 Some(on) if n.wireless || n.name.is_empty() => {
-                    wide(ui, r, if on { net_glyph(st) } else { g::WIFI[0] }, "Wi-Fi", if on { name } else { tr("Off") }, on, Act::Wifi(!on), Some(Act::Open(What::Quick(Quick::Wifi))))
+                    let label = if on && !n.name.is_empty() { &n.name } else { "Wi-Fi" };
+                    Face { glyph: if on { net_glyph(st) } else { g::WIFI[0] }, title: "Wi-Fi", label, now: if on { name } else { tr("Off") }, on: Some(on), act: Act::Wifi(!on), more }
                 }
-                w => wide(
-                    ui,
-                    r,
-                    net_glyph(st),
-                    tr("Network"),
-                    name,
-                    n.online,
-                    if w.is_some() { Act::Open(What::Quick(Quick::Wifi)) } else { Act::Url("ms-settings:network".into()) },
-                    w.map(|_| Act::Open(What::Quick(Quick::Wifi))),
-                ),
+                w => Face {
+                    glyph: net_glyph(st),
+                    title: tr("Network"),
+                    label: if n.name.is_empty() { tr("Network") } else { &n.name },
+                    now: name,
+                    on: Some(n.online),
+                    act: if w.is_some() { page(Quick::Wifi) } else { url("ms-settings:network") },
+                    more,
+                },
             }
         }
-        Wide::Bluetooth => {
-            let bt = n.bluetooth.unwrap_or(false);
-            let sub = match n.devices.iter().find(|d| d.connected) {
-                _ if n.bluetooth.is_none() => tr("Not available"),
-                _ if !bt => tr("Off"),
-                Some(d) => &d.name,
-                None => tr("On"),
-            };
-            wide(ui, r, g::BLUETOOTH, "Bluetooth", sub, bt, Act::Bluetooth(!bt), n.bluetooth.map(|_| Act::Open(What::Quick(Quick::Bluetooth))));
+        Switch::Bluetooth => {
+            let on = n.bluetooth == Some(true);
+            let device = n.devices.iter().find(|d| on && d.connected).map(|d| d.name.as_str());
+            Face {
+                glyph: g::BLUETOOTH,
+                title: "Bluetooth",
+                label: device.unwrap_or("Bluetooth"),
+                now: device.unwrap_or(state(n.bluetooth)),
+                on: Some(on),
+                act: Act::Bluetooth(!on),
+                more: n.bluetooth.map(|_| page(Quick::Bluetooth)),
+            }
         }
-        Wide::Sound => {
+        Switch::Airplane => {
+            let on = n.airplane();
+            let act = on.map_or(url("ms-settings:network-airplanemode"), |on| Act::Airplane(!on));
+            Face { glyph: g::AIRPLANE, title: tr("Airplane mode"), label: tr("Airplane mode"), now: state(on), on: Some(on == Some(true)), act, more: None }
+        }
+        Switch::Hotspot => {
+            let act = n.hotspot.map_or(url("ms-settings:network-mobilehotspot"), |on| Act::Hotspot(!on));
+            let more = Some(url("ms-settings:network-mobilehotspot"));
+            Face { glyph: g::HOTSPOT, title: tr("Mobile hotspot"), label: tr("Mobile hotspot"), now: state(n.hotspot), on: Some(n.hotspot == Some(true)), act, more }
+        }
+        Switch::Project => opens(g::PROJECT, tr("Project"), url("DisplaySwitch.exe")),
+        Switch::Cast => opens(g::CAST, tr("Cast"), url("ms-settings-connectabledevices:devicediscovery")),
+        Switch::Sound => {
             let out = st.sound.devices.iter().find(|d| d.id == st.sound.device);
-            wide(
-                ui,
-                r,
-                if out.is_some_and(|d| d.headphones) { g::HEADPHONES } else { g::SPEAKER },
-                tr("Sound"),
-                out.map_or(tr("No output"), |d| &d.name),
-                !st.sound.muted && out.is_some(),
-                Act::Mute,
-                Some(Act::Open(What::Quick(Quick::Sound))),
-            );
+            Face {
+                glyph: if out.is_some_and(|d| d.headphones) { g::HEADPHONES } else { g::SPEAKER },
+                title: tr("Sound"),
+                label: tr("Sound"),
+                now: out.map_or(tr("No output"), |d| &d.name),
+                on: Some(!st.sound.muted && out.is_some()),
+                act: Act::Mute,
+                more: Some(page(Quick::Sound)),
+            }
         }
-        Wide::Power => {
+        Switch::Power => {
             let plan = st.mode.map(mode_name).or(st.plans.iter().find(|p| p.active).map(|p| p.name.as_str())).unwrap_or("");
             let saver = st.battery.is_some_and(|b| b.saver) || st.mode == Some(Mode::Efficiency);
-            wide(ui, r, if saver { g::LEAF } else { g::SPEED }, tr("Power"), plan, saver, Act::Open(What::Quick(Quick::Power)), Some(Act::Open(What::Quick(Quick::Power))));
+            Face { now: plan, on: Some(saver), more: Some(page(Quick::Power)), ..opens(if saver { g::LEAF } else { g::SPEED }, tr("Power"), page(Quick::Power)) }
+        }
+        Switch::Quiet => {
+            let on = st.cfg.alerts.do_not_disturb;
+            Face { now: state(Some(on)), on: Some(on), ..opens(g::BELL, tr("Quiet"), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))) }
         }
     }
+}
+/// The button switches, its arrow leads further.
+fn tile(ui: &mut Ui, r: Rect, t: Switch) {
+    let (c, f) = (ui.c, face(ui.st, t));
+    let lit = f.on == Some(true);
+    let ink = if lit { c.on_accent } else { c.text };
+    let mut b = rect(r.x, r.y, r.w, BUTTON);
+    ui.p.fill(b, space::ROUND, if lit { c.accent } else { c.card });
+    let says = if f.now.is_empty() { f.title.to_string() } else { format!("{}: {}", f.title, f.now) };
+    let s = ui.spot(b, &says, space::ROUND, f.act);
+    s.role = f.on.map_or(Role::Button, Role::Toggle);
+    s.tip = Some(says);
+    if let Some(m) = f.more {
+        let arrow = b.cut_right(40.0);
+        ui.p.fill(rect(arrow.x, arrow.y + 12.0, 1.0, arrow.h - 24.0), 0.0, ink.alpha(0.2));
+        ui.p.icon(g::RIGHT, arrow, 11.0, ink);
+        ui.spot(arrow, &format!("{}: {}", f.title, tr("more")), space::ROUND, m);
+    }
+    ui.p.icon(f.glyph, b, 18.0, ink);
+    ui.center(f.label, rect(r.x, r.y + BUTTON + 4.0, r.w, 16.0), font::SMALL, 400, c.text);
 }
 
 fn main(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    for row in st.cfg.quick.wide.chunks(2) {
-        for (t, r) in row.iter().zip(a.cut_top(62.0).columns(2, GAP)) {
+    for row in st.cfg.quick.tiles.chunks(COLS) {
+        for (t, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, GAP)) {
             let from = ui.out.spots.len();
-            wide_tile(ui, r, *t);
-            ui.tile(from, r, space::ROUND, Tile::Wide(*t));
+            tile(ui, r, *t);
+            ui.tile(from, r, space::ROUND, Tile::Switch(*t));
         }
         a.cut_top(GAP);
     }
@@ -257,14 +282,11 @@ fn main(ui: &mut Ui, mut a: Rect) {
     toggle.role = Role::Toggle(st.mixer);
     toggle.tip = Some(label.into());
 
-    // In the place of the tiles, so that the volume control stays under the pointer.
-    let mut tiles = a.cut_top(tiles_height(st));
     if st.mixer {
-        ui.label(&mut tiles, label);
-        tiles.cut_bottom(GAP);
-        ui.out.body = Some((tiles, session_height(st)));
-    } else {
-        shortcuts(ui, tiles);
+        let mut all = a.cut_top(mixer_height(st));
+        ui.label(&mut all, label);
+        all.cut_bottom(GAP);
+        ui.out.body = Some((all, session_height(st)));
     }
     let icons = in_menu(st, ui.ctx);
     if !icons.is_empty() {
@@ -291,31 +313,12 @@ fn main(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-/// The tiles below the sliders, or the mixer in their place, which scrolls when there are many programs.
-fn tiles_height(st: &State) -> f32 {
+/// The programs that play something, below the volume. They scroll when there are many.
+fn mixer_height(st: &State) -> f32 {
     if st.mixer {
         space::LABEL + session_height(st).min(space::group(3.0 * space::LINES)) + GAP
     } else {
-        st.cfg.quick.small.chunks(4).len() as f32 * (66.0 + GAP)
-    }
-}
-fn shortcuts(ui: &mut Ui, mut a: Rect) {
-    let st = ui.st;
-    let tile = |s: Small| -> (char, &'static str, Option<bool>, Act) {
-        match s {
-            Small::Quiet => (g::BELL, tr("Quiet"), Some(st.cfg.alerts.do_not_disturb), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))),
-            Small::Screenshot => (g::PICTURE, tr("Screenshot"), None, Act::Url("ms-screenclip:".into())),
-            Small::Cast => (g::CAST, tr("Cast"), None, Act::Url("ms-settings-connectabledevices:devicediscovery".into())),
-        }
-    };
-    for row in st.cfg.quick.small.chunks(4) {
-        for (s, r) in row.iter().zip(a.cut_top(66.0).columns(row.len(), GAP)) {
-            let (gl, l, on, act) = tile(*s);
-            let from = ui.out.spots.len();
-            small(ui, r, gl, l, on, act);
-            ui.tile(from, r, space::ROUND, Tile::Small(*s));
-        }
-        a.cut_top(GAP);
+        0.0
     }
 }
 

@@ -651,7 +651,7 @@ impl App {
             Tile::Island(_) | Tile::Card(_) => drop_index(&tiles.iter().map(|t| t.1.cy()).collect::<Vec<_>>(), from, y),
             Tile::Tab(_) => drop_index(&tiles.iter().map(|t| t.1.cx()).collect::<Vec<_>>(), from, x),
             // These stand in rows and are all of one size.
-            Tile::Wide(_) | Tile::Small(_) | Tile::Pin(_) => tiles.iter().position(|t| t.1.contains(x, y)).unwrap_or(from),
+            Tile::Switch(_) | Tile::Pin(_) => tiles.iter().position(|t| t.1.contains(x, y)).unwrap_or(from),
         };
         let by = match s.page.out.body {
             Some((a, _)) if matches!(tile, Tile::Island(_) | Tile::Pin(_)) && y < a.y + EDGE => -9.0,
@@ -673,8 +673,7 @@ impl App {
     fn arrange(&mut self, what: &Tile, other: &Tile) {
         match (what, other) {
             (Tile::Island(a), Tile::Island(b)) => self.set(|c| move_to(&mut c.bar.order, a, b)),
-            (Tile::Wide(a), Tile::Wide(b)) => self.set(|c| move_to(&mut c.quick.wide, a, b)),
-            (Tile::Small(a), Tile::Small(b)) => self.set(|c| move_to(&mut c.quick.small, a, b)),
+            (Tile::Switch(a), Tile::Switch(b)) => self.set(|c| move_to(&mut c.quick.tiles, a, b)),
             (Tile::Card(a), Tile::Card(b)) => self.set(|c| move_to(&mut c.home.cards, a, b)),
             (Tile::Tab(a), Tile::Tab(b)) => self.set(|c| move_to(&mut c.home.tabs, a, b)),
             (Tile::Pin(a), Tile::Pin(b)) => {
