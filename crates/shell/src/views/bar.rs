@@ -590,7 +590,7 @@ fn timer(f: &mut Flow, st: &State) {
     f.gap(6.0);
     f.add(30.0, |ui, r| {
         let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
-        ui.icon_button(r.center(30.0, 30.0), gl, l, Act::TimerPause);
+        ui.icon_button(r.center(30.0, 30.0), gl, l, Act::TimerPause).glow = Some(15.0);
     });
     f.gap(6.0);
 }
@@ -658,7 +658,7 @@ fn music(f: &mut Flow, st: &State) {
     f.gap(8.0);
     f.add(30.0, |ui, r| {
         let (gl, l) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
-        ui.icon_button(r.center(30.0, 30.0), gl, l, Act::Media(smooth_platform::media::Cmd::Toggle));
+        ui.icon_button(r.center(30.0, 30.0), gl, l, Act::Media(smooth_platform::media::Cmd::Toggle)).glow = Some(15.0);
     });
     f.gap(8.0);
 }
@@ -716,7 +716,7 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(8.0);
             f.add(30.0, |ui, r| {
-                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+                ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id)).glow = Some(14.0);
             });
             f.gap(12.0);
         }

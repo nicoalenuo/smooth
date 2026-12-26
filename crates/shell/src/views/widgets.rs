@@ -9,7 +9,7 @@ use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::Player;
 use smooth_platform::wins::Win;
-use space::{GAP, PAD};
+use space::{GAP, PAD, ROUND, ROW, ROW_ROUND, RULE};
 
 /// The name of a panel and what follows it.
 const NAME: f32 = space::HEAD + GAP;
@@ -21,7 +21,7 @@ pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
-        What::Weather => (space::WIDE, PAD * 2.0 + NAME + NOW + GAP + 92.0 + GAP + space::group(5.0 * DAY_ROW)),
+        What::Weather => (space::WIDE, PAD * 2.0 + NAME + NOW + RULE + HOURS + RULE + 5.0 * DAY_ROW),
         What::Windows(id) => {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let cols = n.min(4) as f32;
@@ -29,10 +29,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 14.0, (n.div_ceil(4) as f32 * 176.0 + 14.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Timer => (space::WIDE, PAD * 2.0 + NAME + 52.0),
+            Island::Timer => (space::WIDE, PAD * 2.0 + NAME + space::BUTTON),
             Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st)).min(max)),
-            Island::Network => (space::WIDE, PAD * 2.0 + NAME + 138.0 + GAP + 66.0),
-            Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) - GAP }).min(max).min(620.0)),
+            Island::Network => (space::WIDE, PAD * 2.0 + NAME + TRAFFIC + GAP + 44.0),
+            Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max).min(620.0)),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 2.0 * TILES, (n.div_ceil(5) as f32 * 86.0 + 2.0 * TILES).min(max))
@@ -46,9 +46,12 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
 /// Around the tiles of the apps, which have a gap of their own.
 const TILES: f32 = PAD - 2.0;
 
-/// The weather right now, and one of the days to come.
-const NOW: f32 = 64.0;
+/// The weather right now, in the next hours, and one of the days to come.
+const NOW: f32 = 48.0;
+const HOURS: f32 = 78.0;
 const DAY_ROW: f32 = 32.0;
+/// The chart of the network.
+const TRAFFIC: f32 = 120.0;
 
 /// The name of a panel, and something short on the other side.
 fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
@@ -58,7 +61,7 @@ fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
 
 pub fn draw(ui: &mut Ui, w: &What) {
     let (st, c) = (ui.st, ui.c);
-    let mut a = ui.p.area().inset(PAD, PAD);
+    let mut a = ui.panel();
     let i = match w {
         What::Weather => return weather(ui, a),
         What::Windows(id) => return app_windows(ui, id),
@@ -82,23 +85,21 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         Island::Network => {
             title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
-            let r = a.cut_top(138.0);
+            let r = a.cut_top(TRAFFIC).inset(ROW, 0.0);
             a.cut_top(GAP);
-            ui.card(r);
             let peak = st.traffic.iter().flat_map(|t| [t.0, t.1]).fold(64.0 * 1024.0, f32::max);
             for (k, col) in [(0, c.accent), (1, c.good)] {
                 let mut h: Vec<f32> = st.traffic.iter().map(|t| if k == 0 { t.0 } else { t.1 } / peak).collect();
                 while h.len() < 60 {
                     h.insert(0, 0.0);
                 }
-                ui.p.chart(r.inset(space::CARD, 16.0), &h, 2.0, col, k == 0);
+                ui.p.chart(rect(r.x, r.y + 16.0, r.w, r.h - 16.0), &h, 2.0, col, k == 0);
             }
-            ui.right(&speed(peak as f64), rect(r.x, r.y + 5.0, r.w - space::CARD, 14.0), font::TINY, 400, c.faint);
-            for (r, (l, v, col)) in a.columns(2, GAP).into_iter().zip([(tr("Download"), st.stats.down, c.accent), (tr("Upload"), st.stats.up, c.good)]) {
-                ui.card(r);
-                ui.p.circle(r.x + space::CARD + 4.0, r.y + 21.0, 4.0, col);
-                ui.text(l, rect(r.x + 28.0, r.y + 11.0, r.w - 34.0, 18.0), font::SMALL, 400, c.dim);
-                ui.text(&speed(v), rect(r.x + 14.0, r.y + 31.0, r.w - 20.0, 22.0), font::TITLE, 600, c.text);
+            ui.right(&speed(peak as f64), rect(r.x, r.y, r.w, 14.0), font::TINY, 400, c.faint);
+            for (r, (l, v, col)) in a.inset(ROW, 0.0).columns(2, GAP).into_iter().zip([(tr("Download"), st.stats.down, c.accent), (tr("Upload"), st.stats.up, c.good)]) {
+                ui.p.circle(r.x + 4.0, r.y + 10.0, 4.0, col);
+                ui.text(l, rect(r.x + 16.0, r.y, r.w - 16.0, 18.0), font::SMALL, 400, c.dim);
+                ui.text(&speed(v), rect(r.x + 16.0, r.y + 20.0, r.w - 16.0, 22.0), font::TITLE, 600, c.text);
             }
         }
         Island::Ai => limits(ui, a),
@@ -108,7 +109,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             for (n, t) in rest.iter().enumerate() {
                 let r = rect(TILES + (n % 5) as f32 * 84.0, TILES + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
                 let name = st.app_name(&t.id);
-                let s = ui.spot(r, &name, 14.0, Act::App(t.id.clone()));
+                let s = ui.spot(r, &name, ROUND, Act::App(t.id.clone()));
                 s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
                 ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
                 ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), font::SMALL, 400, c.text);
@@ -123,9 +124,10 @@ pub fn draw(ui: &mut Ui, w: &What) {
 }
 
 /// Processor, memory, disks, and the programs that use them the most.
+const LOAD: f32 = 92.0;
+const DISK: f32 = 50.0;
 fn system_height(st: &State) -> f32 {
-    // Half of the gap between two disks is part of each.
-    108.0 + GAP + st.stats.disks.len() as f32 * 66.0 + space::BUTTON + GAP + space::group(TOP as f32 * space::LINE) + GAP + space::BUTTON
+    LOAD + GAP + st.stats.disks.len() as f32 * DISK + GAP + space::BUTTON + GAP + TOP as f32 * space::LINE + GAP + space::BUTTON
 }
 fn meter(ui: &Ui, r: Rect, v: f32) {
     ui.bar(r, v, load_color(&ui.c, v), ui.c.track);
@@ -133,51 +135,46 @@ fn meter(ui: &Ui, r: Rect, v: f32) {
 fn system(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let s = &st.stats;
-    let cards = a.cut_top(108.0).columns(2, GAP);
-    a.cut_top(GAP / 2.0);
-    for (r, (name, v)) in cards.iter().zip([(tr("Processor"), s.cpu), (tr("Memory"), memory(s))]) {
-        ui.card(*r);
-        ui.text(name, rect(r.x + 14.0, r.y + 9.0, r.w - 28.0, 18.0), font::SMALL, 400, c.dim);
-        ui.text(&percent(v), rect(r.x + 14.0, r.y + 28.0, r.w - 28.0, 30.0), font::BIG, 600, c.text);
+    let [cpu, ram] = a.cut_top(LOAD).inset(ROW, 0.0).columns(2, 24.0)[..] else { return };
+    a.cut_top(GAP);
+    for (r, (name, v)) in [cpu, ram].iter().zip([(tr("Processor"), s.cpu), (tr("Memory"), memory(s))]) {
+        ui.text(name, rect(r.x, r.y, r.w, 18.0), font::SMALL, 400, c.dim);
+        ui.text(&percent(v), rect(r.x, r.y + 18.0, r.w, 32.0), font::BIG, 600, c.text);
     }
     let mut h: Vec<f32> = st.cpu.iter().copied().collect();
     while h.len() < 60 {
         h.insert(0, 0.0);
     }
-    let r = cards[0].inset(14.0, 12.0);
-    ui.p.chart(rect(r.x, r.bottom() - 32.0, r.w, 32.0), &h, 2.0, load_color(&c, s.cpu), true);
-    let r = cards[1].inset(14.0, 12.0);
-    ui.text(&format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)), rect(r.x, r.bottom() - 32.0, r.w, 18.0), font::SMALL, 400, c.dim);
-    meter(ui, rect(r.x, r.bottom() - 8.0, r.w, 7.0), memory(s));
+    ui.p.chart(rect(cpu.x, cpu.bottom() - 34.0, cpu.w, 32.0), &h, 2.0, load_color(&c, s.cpu), true);
+    ui.text(&format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)), rect(ram.x, ram.bottom() - 34.0, ram.w, 18.0), font::SMALL, 400, c.dim);
+    meter(ui, rect(ram.x, ram.bottom() - 8.0, ram.w, 6.0), memory(s));
     for d in &s.disks {
-        let r = a.cut_top(66.0).inset(0.0, GAP / 2.0);
-        ui.card(r);
-        let mut q = r.inset(14.0, 9.0);
+        let r = a.cut_top(DISK);
+        let mut q = r.inset(ROW, 7.0);
         let name = if d.label.is_empty() { format!("{} {}:", tr("Disk"), d.letter) } else { format!("{} ({}:)", d.label, d.letter) };
         let mut t = q.cut_top(20.0);
         ui.right(&format!("{} {} · {} {}", percent(d.busy), tr("active"), bytes(d.free), tr("free")), t.cut_right(190.0), font::SMALL, 400, c.dim);
-        ui.text(&name, t, font::BODY, 600, c.text);
-        meter(ui, rect(q.x, q.bottom() - 8.0, q.w, 7.0), 1.0 - d.free as f32 / d.total.max(1) as f32);
-        ui.spot(r, &name, space::ROUND, Act::Url(format!("{}:\\", d.letter)));
+        ui.text(&name, t, font::BODY, 400, c.text);
+        meter(ui, rect(q.x, q.bottom() - 9.0, q.w, 6.0), 1.0 - d.free as f32 / d.total.max(1) as f32);
+        ui.spot(r, &name, ROW_ROUND, Act::Url(format!("{}:\\", d.letter)));
     }
-    a.cut_top(GAP / 2.0);
-    let by = [(tr("Works the hardest").to_string(), !st.top_memory, Act::TopBy(false)), (tr("Takes the most memory").to_string(), st.top_memory, Act::TopBy(true))];
-    ui.segments(a.cut_top(space::BUTTON), &by);
     a.cut_top(GAP);
-    let mut list = ui.group(&mut a, TOP as f32 * space::LINE);
+    let by = [(tr("Works the hardest").to_string(), !st.top_memory, Act::TopBy(false)), (tr("Takes the most memory").to_string(), st.top_memory, Act::TopBy(true))];
+    ui.segments(a.cut_top(space::BUTTON).inset(ROW, 0.0), &by);
+    a.cut_top(GAP);
+    let mut list = a.cut_top(TOP as f32 * space::LINE);
     for p in st.top.iter().take(TOP) {
         let mut r = list.cut_top(space::LINE).inset(space::ROW, 0.0);
         ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(24.0).center(24.0, 24.0));
         r.cut_left(12.0);
         // What they are sorted by stands out.
-        let look = |on: bool| if on { (600, c.text) } else { (400, c.dim) };
-        let ((mw, mc), (cw, cc)) = (look(st.top_memory), look(!st.top_memory));
-        ui.right(&bytes(p.memory), r.cut_right(70.0), font::SMALL, mw, mc);
-        ui.right(&share(p.cpu), r.cut_right(58.0), font::SMALL, cw, cc);
+        let look = |on: bool| if on { c.text } else { c.dim };
+        ui.right(&bytes(p.memory), r.cut_right(70.0), font::SMALL, 400, look(st.top_memory));
+        ui.right(&share(p.cpu), r.cut_right(58.0), font::SMALL, 400, look(!st.top_memory));
         ui.text(&st.app_name(&p.exe), r, font::BODY, 400, c.text);
     }
     a.cut_top(GAP);
-    ui.button(a.cut_top(space::BUTTON), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
+    ui.button(a.cut_top(space::BUTTON).inset(ROW, 0.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
 }
 
 /// Small loads with a digit after the point, or everything would be 0%.
@@ -191,38 +188,33 @@ fn weather(ui: &mut Ui, mut a: Rect) {
     let Some(w) = &st.weather else { return };
     let town = st.cfg.weather.town.as_ref().map_or("", |t| t.name.as_str());
     title(ui, &mut a, town, sky_name(w.sky));
-    let now = a.cut_top(NOW);
-    ui.card(now);
-    let mut h = now.inset(space::CARD, 0.0);
+    let mut h = a.cut_top(NOW).inset(ROW, 0.0);
     ui.p.text(sky_glyph(w.sky, w.day), h.cut_left(52.0), Ui::style(36.0, 400, c.text, smooth_compose::Align::Left));
     ui.text(&degrees(st, w.temp), h.cut_left(74.0), font::BIG, 600, c.text);
     for (r, (l, v)) in h.columns(3, 4.0).into_iter().zip([(tr("Feels like"), degrees(st, w.feels)), (tr("Wind"), format!("{:.0} km/h", w.wind)), (tr("Humidity"), format!("{:.0}%", w.humidity))]) {
         ui.text(l, rect(r.x, r.cy() - 18.0, r.w, 17.0), font::SMALL, 400, c.dim);
-        ui.text(&v, rect(r.x, r.cy(), r.w, 19.0), font::BODY, 600, c.text);
+        ui.text(&v, rect(r.x, r.cy(), r.w, 19.0), font::BODY, 400, c.text);
     }
-    a.cut_top(GAP);
-    let hours = a.cut_top(92.0);
-    ui.card(hours);
-    for (r, (h, t, s, rain)) in hours.inset(8.0, 8.0).columns(7, 0.0).into_iter().zip(w.hours.iter().step_by(2)) {
+    ui.rule(&mut a);
+    for (r, (h, t, s, rain)) in a.cut_top(HOURS).columns(7, 0.0).into_iter().zip(w.hours.iter().step_by(2)) {
         ui.center(&st.clock(*h as i64 * 60), rect(r.x, r.y, r.w, 16.0), font::TINY, 400, c.faint);
         ui.p.text(sky_glyph(*s, (6..21).contains(h)), rect(r.x, r.y + 18.0, r.w, 24.0), Ui::style(17.0, 400, c.text, smooth_compose::Align::Center));
-        ui.center(&degrees(st, *t), rect(r.x, r.y + 43.0, r.w, 18.0), font::BODY, 600, c.text);
-        ui.center(&if *rain >= 10.0 { format!("{rain:.0}%") } else { String::new() }, rect(r.x, r.y + 61.0, r.w, 14.0), font::TINY, 400, c.accent);
+        ui.center(&degrees(st, *t), rect(r.x, r.y + 43.0, r.w, 18.0), font::BODY, 400, c.text);
+        ui.center(&if *rain >= 10.0 { format!("{rain:.0}%") } else { String::new() }, rect(r.x, r.y + 62.0, r.w, 14.0), font::TINY, 400, c.dim);
     }
-    a.cut_top(GAP);
+    ui.rule(&mut a);
     let (lo, hi) = w.days.iter().take(5).fold((f32::MAX, f32::MIN), |m, d| (m.0.min(d.1), m.1.max(d.2)));
-    let mut rows = ui.group(&mut a, 5.0 * DAY_ROW);
     for (n, (d, l, h, s)) in w.days.iter().take(5).enumerate() {
-        let mut r = rows.cut_top(DAY_ROW).inset(space::ROW, 0.0);
+        let mut r = a.cut_top(DAY_ROW).inset(ROW, 0.0);
         let name = if n == 0 { tr("Today").to_string() } else { capital(weekday(d.weekday())) };
         ui.text(&name, r.cut_left(108.0), font::BODY, 400, c.text);
         ui.p.text(sky_glyph(*s, true), r.cut_left(34.0), Ui::style(15.0, 400, c.text, smooth_compose::Align::Center));
         ui.right(&degrees(st, *l), r.cut_left(38.0), font::SMALL, 400, c.dim);
-        ui.right(&degrees(st, *h), r.cut_right(36.0), font::SMALL, 600, c.text);
+        ui.right(&degrees(st, *h), r.cut_right(36.0), font::SMALL, 400, c.text);
         let b = rect(r.x + 10.0, r.cy() - space::BAR / 2.0, r.w - 14.0, space::BAR);
         let k = (hi - lo).max(1.0);
         ui.p.fill(b, space::BAR / 2.0, c.track);
-        ui.p.fill_gradient(rect(b.x + b.w * (l - lo) / k, b.y, (b.w * (h - l) / k).max(space::BAR), space::BAR), space::BAR / 2.0, &[(0.0, c.accent), (1.0, c.warn)], true);
+        ui.p.fill(rect(b.x + b.w * (l - lo) / k, b.y, (b.w * (h - l) / k).max(space::BAR), space::BAR), space::BAR / 2.0, c.dim);
     }
 }
 pub(super) fn sky_name(s: smooth_core::feeds::Sky) -> &'static str {
@@ -263,10 +255,11 @@ fn trouble(p: &Plan, now: i64) -> Option<String> {
 }
 fn plan_height(p: &Plan, now: i64) -> f32 {
     let lines = trouble(p, now).is_some() as u8 + (p.spare > 0) as u8;
-    2.0 * space::CARD + HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE + GAP
+    HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE
 }
 fn plans_height(st: &State) -> f32 {
-    plans(st).map(|p| plan_height(p, utc(st))).sum()
+    let (n, all) = plans(st).fold((0, 0.0), |(n, h), p| (n + 1, h + plan_height(p, utc(st))));
+    all + RULE * (n as f32 - 1.0).max(0.0)
 }
 
 fn limits(ui: &mut Ui, mut a: Rect) {
@@ -276,7 +269,7 @@ fn limits(ui: &mut Ui, mut a: Rect) {
     ui.text(what, h, font::SMALL, 400, ui.c.faint);
     ui.icon_button(rect(h.right() - 24.0, h.y, h.h, h.h), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
     if plans(st).next().is_none() {
-        let foot = a.cut_bottom(space::BUTTON);
+        let foot = a.cut_bottom(space::BUTTON).inset(ROW, 0.0);
         ui.empty(a, g::BOLT, tr("No numbers yet"), "");
         ui.button(foot, None, tr("Choose sources"), Kind::Normal, Act::Open(What::Settings(Page::Ai)));
         return;
@@ -285,8 +278,7 @@ fn limits(ui: &mut Ui, mut a: Rect) {
 }
 fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let (st, c, now) = (ui.st, ui.c, utc(ui.st));
-    ui.card(r);
-    let mut q = r.inset(space::CARD, space::CARD);
+    let mut q = r.inset(ROW, 0.0);
     let mut h = q.cut_top(HEAD).inset(0.0, 1.0);
     h.h = 22.0;
     // The program of that service lends its icon, if it is here.
@@ -313,7 +305,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         let v = w.used / 100.0;
         let shown = st.cfg.ai.shown(v);
         let mut t = l.cut_top(20.0);
-        ui.right(&percent(shown), t.cut_right(42.0), font::BODY, 600, if v > 0.8 { load_color(&c, v) } else { c.text });
+        ui.right(&percent(shown), t.cut_right(42.0), font::BODY, 400, if v > 0.8 { load_color(&c, v) } else { c.text });
         let left = w.resets_at - now;
         let when = match left {
             _ if w.resets_at == 0 => String::new(),
@@ -374,9 +366,9 @@ fn app_windows(ui: &mut Ui, id: &str) {
         let r = rect(10.0 + (n % 4) as f32 * 236.0, 10.0 + (n / 4) as f32 * step, PREVIEW.0, step - 6.0);
         let on = w.hwnd == st.active;
         if on {
-            ui.p.fill(r, 15.0, c.accent.alpha(0.18));
+            ui.p.fill(r, ROUND, c.track);
         }
-        ui.spot(r, &w.title, 15.0, Act::Window(w.hwnd)).role = Role::Radio(on);
+        ui.spot(r, &w.title, ROUND, Act::Window(w.hwnd)).role = Role::Radio(on);
         preview(ui, w, r, true, player);
     }
 }
@@ -392,16 +384,14 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
     if shot.h <= 0.0 {
         return;
     }
-    ui.p.fill(shot, 9.0, ui.c.card);
+    ui.p.fill(shot, ROW_ROUND, ui.c.card);
     if !w.minimized {
         ui.out.thumbs.push((w.hwnd, shot));
     } else if let Some(id) = ui.st.owner.get(&w.hwnd) {
         if let (Some(p), Some(t), Some(cover)) = (player, &ui.st.track, &ui.st.cover) {
             if shot.h > 24.0 && p.app.eq_ignore_ascii_case(&t.app) {
                 let side = (shot.h - 16.0).min(104.0);
-                let tint = music_color(ui.st);
-                ui.p.fill_gradient(shot, 9.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.08))], true);
-                ui.p.image(&cover.1, shot.center(side, side), 10.0, 1.0);
+                ui.p.image(&cover.1, shot.center(side, side), ROW_ROUND, 1.0);
                 return;
             }
         }
@@ -417,9 +407,12 @@ pub fn body(ui: &mut Ui, w: &What) {
     }
     if *w == What::Widget(Island::Ai) {
         let all: Vec<_> = plans(st).cloned().collect();
-        for p in &all {
+        for (n, p) in all.iter().enumerate() {
+            if n > 0 {
+                ui.rule(&mut a);
+            }
             let r = a.cut_top(plan_height(p, utc(st)));
-            plan(ui, rect(r.x, r.y, r.w, r.h - GAP), p);
+            plan(ui, r, p);
         }
     }
 }

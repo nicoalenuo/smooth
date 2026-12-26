@@ -1,17 +1,16 @@
 //! What opens from the music on the bar: every player there is, and nothing else.
-use super::bar::cover_color;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::date::countdown;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Button, Cmd, Player, Track};
-use space::{GAP, PAD};
+use space::{PAD, ROUND, ROW};
 
 const W: f32 = space::WIDE;
 const COVER: f32 = 92.0;
 /// How tall a player is.
-const PLAYER: f32 = COVER + 2.0 * space::CARD;
+const PLAYER: f32 = COVER + 2.0 * ROW;
 
 /// The players with something to show. Some offer controls without ever having played.
 fn players(st: &State) -> impl Iterator<Item = (&Player, &Track)> {
@@ -31,15 +30,17 @@ pub(super) fn others(st: &State) -> Vec<(&Player, &Track)> {
     v
 }
 fn tall(st: &State) -> f32 {
-    players(st).count().max(1) as f32 * (PLAYER + GAP) - GAP
+    players(st).count().max(1) as f32 * PLAYER
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    (W, (tall(st) + space::HEAD + GAP + PAD * 2.0).min(ctx.h - 90.0))
+    (W, (PAD + space::HEAD + space::GAP + tall(st) + space::SIDE).min(ctx.h - 90.0))
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, mut a) = (ui.st, ui.p.area().inset(PAD, PAD));
+    let (st, mut a) = (ui.st, ui.panel());
+    // What is below the last cover is part of its row.
+    a.h += ROW;
     ui.head(&mut a, tr("Music"), None);
     if players(st).next().is_none() {
         return ui.empty(a, g::PLAY, tr("Nothing is playing"), "");
@@ -51,29 +52,26 @@ pub fn body(ui: &mut Ui) {
     let st = ui.st;
     let mut a = ui.p.area();
     for (p, t) in players(st) {
-        card(ui, a.cut_top(PLAYER), p, t);
-        a.cut_top(GAP);
+        player(ui, a.cut_top(PLAYER), p, t);
     }
 }
 
-fn card(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
+fn player(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
     let (st, c) = (ui.st, ui.c);
     let app = st.player_owner(p).unwrap_or(&p.app);
     let art = st.covers.get(&p.key);
-    let tint = cover_color(st, art);
-    ui.p.fill_gradient(r, space::ROUND, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
     // Under the buttons, which come later.
-    ui.spot(r, &format!("{}: {}", tr("Open"), st.app_name(app)), space::ROUND, Act::Player(p.key));
-    let mut a = r.inset(space::CARD, space::CARD);
+    ui.spot(r, &format!("{}: {}", tr("Open"), st.app_name(app)), ROUND, Act::Player(p.key));
+    let mut a = r.inset(ROW, ROW);
     let cover = a.cut_left(COVER);
     match art {
-        Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
+        Some(k) => ui.p.image(&k.1, cover, ROUND, 1.0),
         None => {
-            ui.p.fill(cover, 13.0, c.track);
+            ui.p.fill(cover, ROUND, c.track);
             ui.picture(&IconRef::App(app.into()), cover.center(44.0, 44.0));
         }
     }
-    a.cut_left(space::CARD);
+    a.cut_left(14.0);
     let mut top = a.cut_top(40.0);
     // Whose it is.
     ui.picture(&IconRef::App(app.into()), top.cut_right(28.0).center(20.0, 20.0));
@@ -88,15 +86,12 @@ fn card(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
     let mut keys = a.cut_bottom(32.0);
     if t.duration > 0.0 {
         let now = t.now();
-        let line = rect(a.x, a.y + 3.0, a.w, 14.0);
+        let line = rect(a.x, a.y + 1.0, a.w, 18.0);
         let v = (now / t.duration) as f32;
-        ui.bar(line, v, tint, c.track);
         if t.can_seek {
-            ui.p.circle(line.x + line.w * v, line.cy(), 7.0, tint.mix(c.text, 0.35));
-            let s = ui.spot(line, tr("Position"), 0.0, Act::Slide(Slide::Player(p.key)));
-            s.role = Role::Slider;
-            s.glow = None;
-            s.value = v;
+            ui.slider(line, v, tr("Position"), Slide::Player(p.key));
+        } else {
+            ui.bar(line, v, c.accent, c.track);
         }
         let w = 56.0;
         ui.text(&countdown(now as i64), keys.cut_left(w), font::SMALL, 400, c.dim);
@@ -115,11 +110,9 @@ pub(super) fn transport_keys(ui: &mut Ui, keys: Rect, p: &Player) {
         ui.icon_button(back, g::PREV, tr("Previous"), press(Button::Previous));
     }
     if p.can_play_pause {
-        ui.p.circle(k.cx(), k.cy(), 16.0, c.text);
-        let ink = if c.dark { smooth_core::color::rgb(0x111114) } else { smooth_core::color::Color::WHITE };
         let (gl, l, b) = if p.playing { (g::PAUSE, tr("Pause"), Button::Pause) } else { (g::PLAY, tr("Play"), Button::Play) };
-        ui.p.icon(gl, k, 14.0, ink);
-        ui.spot(k, l, 16.0, press(b));
+        ui.p.icon(gl, k, 18.0, c.text);
+        ui.spot(k, l, space::ROW_ROUND, press(b));
     }
     if p.can_next {
         ui.icon_button(on, g::NEXT, tr("Next"), press(Button::Next));
@@ -130,7 +123,7 @@ pub(super) fn transport_keys(ui: &mut Ui, keys: Rect, p: &Player) {
 mod tests {
     use super::*;
     #[test]
-    fn every_player_has_its_own_card() {
+    fn every_player_has_its_own_place() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
@@ -141,7 +134,7 @@ mod tests {
             st.players.push(Player { key, app: "x".into(), playing, can_play_pause: true, can_prev: false, can_next: false, track: Some(track) });
         }
         assert_eq!(players(&st).map(|p| p.0.key).collect::<Vec<_>>(), [1, 2, 3]);
-        assert_eq!(size(&st, ctx).1, empty + 2.0 * (PLAYER + GAP));
+        assert_eq!(size(&st, ctx).1, empty + 2.0 * PLAYER);
         // The one on the bar is not among the others, and what plays comes first.
         assert_eq!(others(&st).iter().map(|p| p.0.key).collect::<Vec<_>>(), [1, 3, 2]);
         st.track = st.players[0].track.clone();

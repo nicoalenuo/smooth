@@ -33,8 +33,8 @@ pub enum Grab {
         take: Option<u64>,
         tile: Option<Tile>,
     },
-    /// The slider and its box, and whether it is one of the thick ones.
-    Slide(Slide, Rect, bool),
+    /// The slider and its box.
+    Slide(Slide, Rect),
     Text(Field, Slot),
     /// An app being moved along the bar.
     App(String, isize),
@@ -179,9 +179,9 @@ impl App {
                     _ => {}
                 }
             }
-            Grab::Slide(s, r, thick) => {
-                let (s, r, thick) = (s.clone(), *r, *thick);
-                self.slide(&s, r, thick, x);
+            Grab::Slide(s, r) => {
+                let (s, r) = (s.clone(), *r);
+                self.slide(&s, r, x);
             }
             Grab::Text(f, slot) => {
                 let (f, slot) = (*f, *slot);
@@ -430,9 +430,8 @@ impl App {
         win::capture(Some(h));
         self.grab = match (&spot.act, button) {
             (Act::Slide(s), Button::Left) => {
-                let thick = spot.r.h > 26.0;
-                self.slide(s, r, thick, x);
-                Grab::Slide(s.clone(), r, thick)
+                self.slide(s, r, x);
+                Grab::Slide(s.clone(), r)
             }
             (Act::Field(f), Button::Left) => {
                 self.set_field(Some(*f));
@@ -577,8 +576,9 @@ impl App {
         }
     }
 
-    fn slide(&mut self, s: &Slide, r: Rect, thick: bool, x: f32) {
-        let v = if thick { (x - r.x - r.h / 2.0) / (r.w - r.h) } else { (x - r.x) / r.w };
+    fn slide(&mut self, s: &Slide, r: Rect, x: f32) {
+        use crate::ui::space::KNOB;
+        let v = (x - r.x - KNOB) / (r.w - 2.0 * KNOB);
         self.slide_to(s, v.clamp(0.0, 1.0));
     }
     pub fn slide_to(&mut self, s: &Slide, v: f32) {

@@ -4,11 +4,10 @@ use crate::ui::*;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
-use space::{GAP, PAD};
+use space::{GAP, PAD, ROUND, ROW_ROUND};
 
-/// The tiles of the pins come out square.
-const W: f32 = COLS as f32 * TILE + 2.0 * (PAD + space::INSET);
-const FIELD: f32 = 48.0;
+const W: f32 = 548.0;
+const FIELD: f32 = 42.0;
 const COLS: usize = 6;
 const TILE: f32 = 84.0;
 /// An app in the list of all of them.
@@ -22,7 +21,7 @@ const ROW: f32 = space::LINE;
 const BEST: f32 = 58.0;
 const CHIPS: f32 = 30.0;
 /// Room for the most there can be: the chips, the best answer, and the others in three groups.
-const FOUND: f32 = CHIPS + GAP + space::LABEL + BEST + 3.0 * (GAP + space::LABEL) + 8.0 * space::INSET + (ROWS - 1) as f32 * ROW;
+const FOUND: f32 = CHIPS + GAP + space::LABEL + BEST + 3.0 * (GAP + space::LABEL) + (ROWS - 1) as f32 * ROW;
 
 /// What is pinned in Start: the same as in Windows, or the user's choice, or else the taskbar's pins.
 pub fn pinned(st: &State) -> Vec<String> {
@@ -45,8 +44,8 @@ fn searching(st: &State) -> bool {
 
 /// How tall the list is with this many rows of pins and of all apps.
 fn tall(st: &State, pins: usize, apps: f32) -> f32 {
-    let group = |h: f32| if h > 0.0 { GAP + space::LABEL + space::group(h) } else { 0.0 };
-    space::LABEL + space::group(pins as f32 * TILE) + group(recent(st).div_ceil(2) as f32 * RECENT) + group(if listed(st).is_empty() { 0.0 } else { apps * LINE })
+    let group = |h: f32| if h > 0.0 { GAP + space::LABEL + h } else { 0.0 };
+    space::LABEL + pins as f32 * TILE + group(recent(st).div_ceil(2) as f32 * RECENT) + group(if listed(st).is_empty() { 0.0 } else { apps * LINE })
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
@@ -60,8 +59,8 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let mut a = ui.p.area().inset(PAD, PAD);
-    let top = a.cut_top(FIELD);
+    let mut a = ui.panel();
+    let top = a.cut_top(FIELD).inset(space::ROW, 0.0);
     ui.field(top, Field::Search, tr("Search apps, files and settings"), Some(g::SEARCH), font::TITLE);
     a.cut_top(GAP);
     if searching(st) {
@@ -70,23 +69,25 @@ pub fn draw(ui: &mut Ui) {
     // Down to the edge of the panel, so that there is as much above the buttons as below them.
     a.h += PAD;
     let mut foot = a.cut_bottom(FOOT);
-    ui.p.fill(rect(foot.x, foot.y, foot.w, 1.0), 0.0, c.line);
+    ui.p.fill(rect(foot.x + space::ROW, foot.y, foot.w - 2.0 * space::ROW, 1.0), 0.0, c.line);
     ui.out.body = Some((a, tall(st, pinned(st).len().div_ceil(COLS).max(1), listed(st).len() as f32)));
 
     let me = foot.cut_left(260.0);
-    let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
-    ui.p.fill(pic, 15.0, c.accent);
+    let pic = rect(me.x + space::ROW, me.cy() - 14.0, 28.0, 28.0);
+    ui.p.circle(pic.cx(), pic.cy(), 14.0, c.track);
     let name = if st.user.is_empty() { &st.cfg.general.name } else { &st.user };
     let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
-    ui.center(&initial, pic, font::BODY, 600, c.on_accent);
-    ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), font::BODY, 600, c.text);
-    ui.spot(rect(me.x - 4.0, me.cy() - 19.0, me.w, 38.0), tr("Account settings"), 19.0, Act::Url("ms-settings:yourinfo".into()));
+    ui.center(&initial, pic, font::BODY, 600, c.text);
+    ui.text(name, rect(pic.right() + 10.0, me.y, me.right() - pic.right() - 20.0, me.h), font::BODY, 400, c.text);
+    ui.spot(rect(me.x, me.cy() - 20.0, me.w, 40.0), tr("Account settings"), ROW_ROUND, Act::Url("ms-settings:yourinfo".into()));
     for (gl, l, act) in [
         // Behind a menu, so that no single click turns the computer off.
         (g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
         (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into())),
     ] {
-        let b = foot.cut_right(40.0);
+        // Their signs, not the invisible buttons, end where the line does.
+        let b = foot.cut_right(36.0);
+        foot.cut_right(4.0);
         ui.icon_button(b.center(36.0, 36.0), gl, l, act).tip = Some(l.into());
     }
 }
@@ -99,8 +100,8 @@ fn recent(st: &State) -> usize {
 }
 
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
-    let q = r.inset(4.0, 3.0);
-    let name = app(ui, q, space::ROUND, id);
+    let q = r.inset(2.0, 2.0);
+    let name = app(ui, q, ROUND, id);
     ui.picture(&IconRef::App(id.into()), rect(q.cx() - 17.0, q.y + 12.0, 34.0, 34.0));
     ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), font::SMALL, 400, ui.c.text);
 }
@@ -116,7 +117,7 @@ pub fn body(ui: &mut Ui) {
     let mut a = ui.p.area();
     ui.label(&mut a, tr("Pinned"));
     let pins = pinned(st);
-    let mut rows = ui.group(&mut a, pins.len().div_ceil(COLS).max(1) as f32 * TILE);
+    let mut rows = a.cut_top(pins.len().div_ceil(COLS).max(1) as f32 * TILE);
     let theirs = st.windows_pins().is_some();
     if pins.is_empty() {
         let why = if theirs { tr("Nothing is pinned in the Start menu of Windows") } else { tr("Right-click an app to pin it here") };
@@ -128,14 +129,14 @@ pub fn body(ui: &mut Ui) {
             tile(ui, r, id);
             // Their order is that of Windows.
             if !theirs {
-                ui.tile(from, r.inset(4.0, 3.0), space::ROUND, Tile::Pin(id.clone()));
+                ui.tile(from, r.inset(2.0, 2.0), ROUND, Tile::Pin(id.clone()));
             }
         }
     }
     if recent(st) > 0 {
         a.cut_top(GAP);
         ui.label(&mut a, tr("Recent"));
-        let mut rows = ui.group(&mut a, recent(st).div_ceil(2) as f32 * RECENT);
+        let mut rows = a.cut_top(recent(st).div_ceil(2) as f32 * RECENT);
         for row in st.recent[..recent(st)].chunks(2) {
             for ((name, path), r) in row.iter().zip(rows.cut_top(RECENT).columns(2, 0.0)) {
                 ui.spot(r, name, space::ROW_ROUND, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
@@ -152,9 +153,8 @@ pub fn body(ui: &mut Ui) {
     }
     a.cut_top(GAP);
     ui.label(&mut a, tr("All apps"));
-    let mut rows = ui.group(&mut a, listed(st).len() as f32 * LINE);
     for x in listed(st) {
-        let r = rows.cut_top(LINE);
+        let r = a.cut_top(LINE);
         let name = app(ui, r, space::ROW_ROUND, &x.id);
         let mut r = r.inset(space::ROW, 0.0);
         ui.picture(&IconRef::App(x.id.clone()), r.cut_left(24.0).center(24.0, 24.0));
@@ -165,25 +165,26 @@ pub fn body(ui: &mut Ui) {
 
 fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let mut chips = a.cut_top(CHIPS);
+    let mut chips = a.cut_top(CHIPS).inset(space::ROW, 0.0);
     a.cut_top(GAP);
     for (scope, name) in [(Scope::All, tr("All")), (Scope::Apps, tr("Apps")), (Scope::Files, tr("Files")), (Scope::Settings, tr("Settings"))] {
         if scope == Scope::Files && !st.cfg.search.files {
             continue;
         }
-        let r = chips.cut_left(ui.p.measure(name, font::SMALL, 600).ceil() + 28.0);
-        chips.cut_left(6.0);
+        let r = chips.cut_left(ui.p.measure(name, font::SMALL, 400).ceil() + 24.0);
+        chips.cut_left(4.0);
         let on = st.scope == scope;
-        ui.p.fill(r, CHIPS / 2.0, if on { c.accent } else { c.track });
-        ui.center(name, r, font::SMALL, 600, if on { c.on_accent } else { c.text });
-        ui.spot(r, name, CHIPS / 2.0, Act::Scope(scope)).role = Role::Radio(on);
+        if on {
+            ui.p.fill(r, ROW_ROUND, c.raised);
+        }
+        ui.center(name, r, font::SMALL, 400, if on { c.text } else { c.dim });
+        ui.spot(r, name, ROW_ROUND, Act::Scope(scope)).role = Role::Radio(on);
     }
     if st.results.is_empty() {
         ui.empty(a, g::SEARCH, tr("Nothing found"), "");
         return;
     }
     let mut group = None;
-    let mut rows = a;
     for (i, h) in st.results.iter().take(ROWS).enumerate() {
         let best = i == 0;
         if best || group != Some(h.scope) {
@@ -198,12 +199,9 @@ fn results(ui: &mut Ui, mut a: Rect) {
                 a.cut_top(GAP);
             }
             ui.label(&mut a, name);
-            // All of one kind that follow each other share a card.
-            let more = st.results[i..].iter().take(ROWS - i).take_while(|x| x.scope == h.scope).count();
-            rows = ui.group(&mut a, if best { BEST } else { more as f32 * ROW });
         }
         group = (!best).then_some(h.scope);
-        let q = rows.cut_top(if best { BEST } else { ROW });
+        let q = a.cut_top(if best { BEST } else { ROW });
         if i == st.selected {
             ui.out.ring = Some((q, space::ROW_ROUND));
         }
@@ -228,11 +226,11 @@ fn results(ui: &mut Ui, mut a: Rect) {
             s if best => format!("{} · {s}", h.kind),
             s => s.to_string(),
         };
-        let size = if best { font::TITLE } else { font::BODY };
+        let (size, weight) = if best { (font::TITLE, 600) } else { (font::BODY, 400) };
         if sub.is_empty() {
-            ui.text(&h.title, r, size, 600, c.text);
+            ui.text(&h.title, r, size, weight, c.text);
         } else {
-            ui.text(&h.title, rect(r.x, r.cy() - 19.0, r.w, 20.0), size, 600, c.text);
+            ui.text(&h.title, rect(r.x, r.cy() - 19.0, r.w, 20.0), size, weight, c.text);
             ui.text(&sub, rect(r.x, r.cy() + 1.0, r.w, 17.0), font::SMALL, 400, c.dim);
         }
     }

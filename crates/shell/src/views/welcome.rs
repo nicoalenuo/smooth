@@ -63,14 +63,14 @@ pub fn draw(ui: &mut Ui, step: u8) {
                 (tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+B, Win+S"), g.win_key, Act::Set(Rc::new(|c| c.general.win_key ^= true))),
                 (tr("Start with Windows"), tr("Be there right after signing in"), st.autostart, Act::Autostart(!st.autostart)),
             ];
-            for (t, s, on, act) in rows {
-                let r = a.cut_top(60.0).inset(0.0, 4.0);
-                ui.card(r);
-                let pad = space::CARD;
-                let q = r.inset(pad, 0.0);
-                ui.text(t, rect(q.x, q.y + 7.0, q.w - 60.0, 20.0), font::BODY, 600, c.text);
-                ui.text(s, rect(q.x, q.y + 27.0, q.w - 60.0, 18.0), font::SMALL, 400, c.dim);
-                ui.toggle(r, pad, space::ROUND, on, t, act);
+            for (n, (t, s, on, act)) in rows.into_iter().enumerate() {
+                let r = a.cut_top(60.0);
+                if n > 0 {
+                    ui.p.fill(rect(r.x, r.y, r.w, 1.0), 0.0, c.line);
+                }
+                ui.text(t, rect(r.x, r.y + 11.0, r.w - 60.0, 20.0), font::BODY, 400, c.text);
+                ui.text(s, rect(r.x, r.y + 31.0, r.w - 60.0, 18.0), font::SMALL, 400, c.dim);
+                ui.toggle(r.inset(-space::ROW, 2.0), space::ROW, space::ROW_ROUND, on, t, act);
             }
             ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(1)));
             ui.button(next, None, tr("Continue"), Kind::Primary, Act::Close);

@@ -24,19 +24,21 @@ pub mod font {
 pub mod space {
     /// From the edge of a panel to what is in it.
     pub const PAD: f32 = 18.0;
-    /// Between cards, and between the parts of a panel.
-    pub const GAP: f32 = 10.0;
-    /// From the edge of a card to what is in it.
-    pub const CARD: f32 = 14.0;
-    /// From the edge of a row without a card to what is in it. The heading above starts there too.
+    /// From the edge of a row to what is in it.
     pub const ROW: f32 = 10.0;
+    /// From the edge of a panel to its rows, so that what they show starts where everything else does.
+    pub const SIDE: f32 = PAD - ROW;
+    /// Between the parts of a panel.
+    pub const GAP: f32 = 10.0;
+    /// The same with a line in the middle.
+    pub const RULE: f32 = 21.0;
     /// How tall the heading of a group is.
     pub const LABEL: f32 = 28.0;
     /// How tall the buttons at the end of a panel are.
-    pub const BUTTON: f32 = 36.0;
-    /// The corners of a card, and of a row.
-    pub const ROUND: f32 = 16.0;
-    pub const ROW_ROUND: f32 = 12.0;
+    pub const BUTTON: f32 = 34.0;
+    /// The corners of buttons, fields and pictures, and of a row.
+    pub const ROUND: f32 = 8.0;
+    pub const ROW_ROUND: f32 = 6.0;
     /// How wide the panels are that open from the bar.
     pub const WIDE: f32 = 420.0;
     /// How tall the name of a panel is, with the buttons next to it.
@@ -44,14 +46,9 @@ pub mod space {
     /// How tall a row of a list is, and one with a second line.
     pub const LINE: f32 = 40.0;
     pub const LINES: f32 = 52.0;
-    /// From the edge of a card to the rows in it. Their corners then follow those of the card.
-    pub const INSET: f32 = 4.0;
-    /// How thick bars and thin sliders are.
-    pub const BAR: f32 = 6.0;
-    /// How tall a card with this much in rows is.
-    pub fn group(rows: f32) -> f32 {
-        rows + 2.0 * INSET
-    }
+    /// How thick bars and sliders are, and half of what is held of a slider.
+    pub const BAR: f32 = 4.0;
+    pub const KNOB: f32 = 7.0;
 }
 
 pub mod g {
@@ -213,7 +210,7 @@ pub struct Out {
     /// Where the scrolled part goes and how tall it is.
     pub body: Option<(Rect, f32)>,
     pub caret: Option<Rect>,
-    /// The selection frame; it glides between places.
+    /// Behind what is selected; it glides between places.
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
     pub wave: Option<(Rect, Color)>,
@@ -248,6 +245,8 @@ pub enum Kind {
     Normal,
     Quiet,
 }
+/// The corners of the cells of `segments`, which lie this much inside.
+pub const CELL: f32 = space::ROUND - 3.0;
 
 impl<'a, 'p> Ui<'a, 'p> {
     pub fn new(p: &'a mut Painter<'p>, st: &'a State, ctx: Ctx) -> Self {
@@ -271,12 +270,18 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.text(s, rect(r.x, r.y, r.w, h.min(r.h) + 1.0), TextStyle { size, weight: 400, align: Align::Left, color, wrap: true });
         h
     }
-    pub fn card(&self, r: Rect) {
-        self.p.fill(r, space::ROUND, self.c.card);
+    /// Where the rows of a panel go. Everything else starts `space::ROW` further in.
+    pub fn panel(&self) -> Rect {
+        self.p.area().inset(space::SIDE, space::PAD)
+    }
+    /// A thin line between two parts of a panel.
+    pub fn rule(&self, a: &mut Rect) {
+        let r = a.cut_top(space::RULE).inset(space::ROW, 0.0);
+        self.p.fill(rect(r.x, r.y + (r.h - 1.0) / 2.0, r.w, 1.0), 0.0, self.c.line);
     }
     /// The name of a panel at its top. Returns what is left of that line.
     pub fn head(&mut self, a: &mut Rect, title: &str, back: Option<Act>) -> Rect {
-        let mut h = a.cut_top(space::HEAD);
+        let mut h = a.cut_top(space::HEAD).inset(space::ROW, 0.0);
         a.cut_top(space::GAP);
         if let Some(act) = back {
             // The arrow, not the invisible button, lines up with what is below.
@@ -289,17 +294,11 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// The heading of a group.
     pub fn label(&self, a: &mut Rect, s: &str) {
-        self.text(s, a.cut_top(space::LABEL).inset(space::CARD, 0.0), font::SMALL, 600, self.c.dim);
-    }
-    /// A card for rows that are this tall together. Returns the place for them.
-    pub fn group(&self, a: &mut Rect, rows: f32) -> Rect {
-        let r = a.cut_top(space::group(rows));
-        self.card(r);
-        r.inset(space::INSET, space::INSET)
+        self.text(s, a.cut_top(space::LABEL).inset(space::ROW, 0.0), font::SMALL, 600, self.c.dim);
     }
     /// The row that is chosen, or connected.
     pub fn chosen(&self, r: Rect) {
-        self.p.fill(r, space::ROW_ROUND, self.c.accent.alpha(0.22));
+        self.p.fill(r, space::ROW_ROUND, self.c.track);
     }
     /// How much of something there is, in the middle of `r`.
     pub fn bar(&self, r: Rect, v: f32, color: Color, track: Color) {
@@ -341,7 +340,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn icon_button(&mut self, r: Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
         self.p.icon(glyph, r, 15.0, self.c.dim);
-        self.spot(r, label, r.h / 2.0, act)
+        self.spot(r, label, space::ROW_ROUND, act)
     }
     pub fn button(&mut self, r: Rect, glyph: Option<char>, label: &str, kind: Kind, act: Act) -> &mut Spot {
         let (bg, fg) = match kind {
@@ -349,18 +348,19 @@ impl<'a, 'p> Ui<'a, 'p> {
             Kind::Normal => (self.c.track, self.c.text),
             Kind::Quiet => (Color::BLACK.alpha(0.0), self.c.dim),
         };
-        let q = (r.h / 2.0).min(14.0);
+        let q = space::ROUND;
+        let weight = if kind == Kind::Primary { 600 } else { 400 };
         self.p.fill(r, q, bg);
         match glyph {
             Some(gl) if label.is_empty() => self.p.icon(gl, r, 14.0, fg),
             Some(gl) => {
-                let w = self.p.measure(label, font::BODY, 600) + 22.0;
+                let w = self.p.measure(label, font::BODY, weight) + 22.0;
                 let mut row = r.center(w.min(r.w - 12.0), r.h);
                 self.p.icon(gl, row.cut_left(16.0), 14.0, fg);
                 row.cut_left(6.0);
-                self.text(label, row, font::BODY, 600, fg);
+                self.text(label, row, font::BODY, weight, fg);
             }
-            None => self.center(label, r.inset(8.0, 0.0), font::BODY, 600, fg),
+            None => self.center(label, r.inset(8.0, 0.0), font::BODY, weight, fg),
         }
         self.spot(r, label, q, act)
     }
@@ -375,42 +375,40 @@ impl<'a, 'p> Ui<'a, 'p> {
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
         self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
     }
-    /// A thick slider with an icon inside.
-    pub fn slider(&mut self, r: Rect, value: f32, glyph: Option<char>, label: &str, slide: Slide) {
+    /// Something to set by dragging, in the middle of `r`.
+    pub fn slider(&mut self, r: Rect, value: f32, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);
-        let q = r.h / 2.0;
-        self.p.fill(r, q, self.c.track);
-        let fill = rect(r.x, r.y, (r.h + (r.w - r.h) * v).max(r.h), r.h);
-        self.p.fill(fill, q, self.c.accent);
-        if let Some(gl) = glyph {
-            self.p.icon(gl, rect(r.x, r.y, r.h, r.h), (r.h * 0.44).min(17.0), self.c.on_accent);
-        }
-        let s = self.spot(r, label, q, Act::Slide(slide));
+        let x = r.x + space::KNOB + (r.w - 2.0 * space::KNOB) * v;
+        let line = rect(r.x, r.cy() - space::BAR / 2.0, r.w, space::BAR);
+        self.p.fill(line, space::BAR / 2.0, self.c.track);
+        self.p.fill(rect(r.x, line.y, x - r.x, line.h), space::BAR / 2.0, self.c.accent);
+        self.p.circle(x, r.cy(), space::KNOB, self.c.accent);
+        let s = self.spot(r, label, 0.0, Act::Slide(slide));
         s.role = Role::Slider;
         s.glow = None;
         s.value = v;
     }
     pub fn segments(&mut self, r: Rect, items: &[(String, bool, Act)]) {
-        self.p.fill(r, 12.0, self.c.well);
+        self.p.fill(r, space::ROUND, self.c.well);
         let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);
         for ((label, on, act), cell) in items.iter().zip(cells) {
             if *on {
-                self.p.fill(cell, 9.5, self.c.raised);
+                self.p.fill(cell, CELL, self.c.raised);
             }
-            self.center(label, cell.inset(4.0, 0.0), font::SMALL, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });
-            let s = self.spot(cell, label, 9.5, act.clone());
+            self.center(label, cell.inset(4.0, 0.0), font::SMALL, 400, if *on { self.c.text } else { self.c.dim });
+            let s = self.spot(cell, label, CELL, act.clone());
             s.role = Role::Radio(*on);
         }
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let on = self.st.field == Some(f);
-        self.p.fill(r, (r.h / 2.0).min(14.0), if on { self.c.raised } else { self.c.well });
+        self.p.fill(r, space::ROUND, if on { self.c.raised } else { self.c.well });
         let mut a = r.inset(14.0, 0.0);
         if let Some(gl) = glyph {
             self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
             a.cut_left(8.0);
         }
-        let s = self.spot(r, placeholder, 14.0, Act::Field(f));
+        let s = self.spot(r, placeholder, space::ROUND, Act::Field(f));
         s.role = Role::Field;
         s.glow = None;
         self.edit(a, f, placeholder, size);
@@ -476,7 +474,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn empty(&self, r: Rect, glyph: char, title: &str, sub: &str) {
         let a = r.center(r.w - 40.0, if sub.is_empty() { 52.0 } else { 78.0 });
         self.p.icon(glyph, rect(a.x, a.y, a.w, 26.0), 22.0, self.c.faint);
-        self.center(title, rect(a.x, a.y + 32.0, a.w, 20.0), font::BODY, 600, self.c.dim);
+        self.center(title, rect(a.x, a.y + 32.0, a.w, 20.0), font::BODY, 400, self.c.dim);
         self.center(sub, rect(a.x, a.y + 52.0, a.w, 18.0), font::SMALL, 400, self.c.faint);
     }
 }

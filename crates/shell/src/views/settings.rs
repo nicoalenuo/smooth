@@ -12,8 +12,8 @@ use std::rc::Rc;
 pub const W: f32 = 880.0;
 pub const H: f32 = 620.0;
 const NAV: f32 = 216.0;
-const ROW_PAD: f32 = space::CARD;
-const ROW_RADIUS: f32 = space::ROUND;
+const ROW_PAD: f32 = space::ROW;
+const ROW_RADIUS: f32 = space::ROW_ROUND;
 
 fn page(p: Page) -> (char, &'static str) {
     match p {
@@ -47,23 +47,23 @@ pub fn draw(ui: &mut Ui, p: Page) {
         let on = x == p;
         let (gl, name) = page(x);
         if on {
-            ui.out.ring = Some((r, 12.0));
+            ui.out.ring = Some((r, ROW_RADIUS));
         }
-        ui.spot(r, name, 12.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
+        ui.spot(r, name, ROW_RADIUS, Act::Open(What::Settings(x))).role = Role::Radio(on);
         let mut q = r.inset(11.0, 0.0);
         ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
         q.cut_left(11.0);
-        ui.text(name, q, font::BODY, if on { 600 } else { 400 }, c.text);
+        ui.text(name, q, font::BODY, 400, c.text);
     }
     ui.p.fill(rect(a.x, a.y + space::PAD, 1.0, a.h - 2.0 * space::PAD), 0.0, c.line);
-    let mut a = a.inset(space::PAD, space::PAD);
+    let mut a = a.inset(space::SIDE, space::PAD);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
-    ui.text(page(p).1, head, font::HEAD, 600, c.text);
+    ui.text(page(p).1, head.inset(ROW_PAD, 0.0), font::HEAD, 600, c.text);
     a.cut_top(space::GAP);
     // Measure the page by laying it out without painting.
     let h = {
-        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };
+        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true, first: true };
         rows(&mut l, p);
         1e5 - l.a.h
     };
@@ -72,36 +72,46 @@ pub fn draw(ui: &mut Ui, p: Page) {
 
 pub fn body(ui: &mut Ui, p: Page) {
     let a = ui.p.area();
-    rows(&mut List { ui, a, dry: false }, p);
+    rows(&mut List { ui, a, dry: false, first: true }, p);
 }
 
 struct List<'u, 'a, 'p> {
     ui: &'u mut Ui<'a, 'p>,
     a: Rect,
     dry: bool,
+    /// The next row is the first of its group: no line above it.
+    first: bool,
 }
 
 type Pick<'x> = (&'x str, bool, Change);
 
 impl List<'_, '_, '_> {
     fn section(&mut self, s: &str) {
-        self.a.cut_top(8.0);
+        self.a.cut_top(if self.a.y > 0.0 { 14.0 } else { 0.0 });
+        self.first = true;
         let r = self.a.cut_top(28.0);
         if !self.dry {
-            self.ui.text(s, r.inset(space::CARD, 0.0), font::SMALL, 600, self.ui.c.dim);
+            self.ui.text(s, r.inset(ROW_PAD, 0.0), font::SMALL, 600, self.ui.c.dim);
         }
     }
-    /// Inline controls use the padded content area. A switch uses the entire card.
-    fn row(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
-        self.card(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
+    /// The place for the next row, below a line if there is another one above.
+    fn place(&mut self, h: f32) -> Rect {
+        let r = self.a.cut_top(h);
+        if !std::mem::take(&mut self.first) && !self.dry {
+            self.ui.p.fill(rect(r.x + ROW_PAD, r.y, r.w - 2.0 * ROW_PAD, 1.0), 0.0, self.ui.c.line);
+        }
+        r.inset(0.0, 2.0)
     }
-    fn card(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
-        let r = self.a.cut_top(if sub.is_empty() { 50.0 } else { 62.0 }).inset(0.0, 3.0);
+    /// Inline controls use the padded content area. A switch uses the entire row.
+    fn row(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
+        self.line(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
+    }
+    fn line(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
+        let r = self.place(if sub.is_empty() { 48.0 } else { 60.0 });
         if self.dry {
             return None;
         }
         let c = self.ui.c;
-        self.ui.p.fill(r, ROW_RADIUS, c.card);
         let q = r.inset(ROW_PAD, 0.0);
         let w = q.w - ctl - 14.0;
         if sub.is_empty() {
@@ -116,12 +126,12 @@ impl List<'_, '_, '_> {
         self.switch(title, sub, on, Act::Set(Rc::new(f)));
     }
     fn switch(&mut self, title: &str, sub: &str, on: bool, act: Act) {
-        if let Some(r) = self.card(title, sub, 44.0) {
+        if let Some(r) = self.line(title, sub, 44.0) {
             self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, title, act);
         }
     }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
-        let w = items.iter().map(|i| self.ui.p.measure(i.0, font::SMALL, 600)).fold(0.0, f32::max) + 26.0;
+        let w = items.iter().map(|i| self.ui.p.measure(i.0, font::SMALL, 400)).fold(0.0, f32::max) + 26.0;
         let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
         let Some(q) = self.row(title, sub, w) else { return };
         let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
@@ -149,12 +159,11 @@ impl List<'_, '_, '_> {
     }
     /// An island. What is on the bar can be dragged to another place, and what need not be there has a switch.
     fn island(&mut self, i: Island, on: bool) {
-        let r = self.a.cut_top(50.0).inset(0.0, 3.0);
+        let r = self.place(48.0);
         if self.dry {
             return;
         }
         let (name, c) = (island_name(i), self.ui.c);
-        self.ui.p.fill(r, ROW_RADIUS, c.card);
         let mut q = r.inset(ROW_PAD, 0.0);
         let grip = q.cut_left(22.0);
         if on {
@@ -177,11 +186,12 @@ impl List<'_, '_, '_> {
         }
     }
     fn note(&mut self, s: &str) {
-        let w = self.a.w - 2.0 * space::CARD;
+        self.first = true;
+        let w = self.a.w - 2.0 * ROW_PAD;
         let h = self.ui.p.shared().measure(s, font::SMALL, 400, Some(w)).1;
         let r = self.a.cut_top(h + 12.0);
         if !self.dry {
-            self.ui.para(s, rect(r.x + space::CARD, r.y + 4.0, w, h), font::SMALL, self.ui.c.dim);
+            self.ui.para(s, rect(r.x + ROW_PAD, r.y + 4.0, w, h), font::SMALL, self.ui.c.dim);
         }
     }
 }
@@ -236,7 +246,7 @@ fn rows(l: &mut List, p: Page) {
             );
             if let Some(q) = l.row(tr("Tint"), "", 230.0) {
                 let r = rect(q.right() - 220.0, q.cy() - 15.0, 220.0, 30.0);
-                l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, None, tr("Tint"), Slide::Tint);
+                l.ui.slider(r, (cfg.look.tint - 0.3) / 0.65, tr("Tint"), Slide::Tint);
             }
             accent(l);
             l.field(tr("Typeface"), tr("Name of an installed font; empty for the system one"), Field::Font, "Segoe UI");
@@ -290,7 +300,7 @@ fn rows(l: &mut List, p: Page) {
                 let size = cfg.bar.icon_size;
                 let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
                 let range = Bar::ICON_SIZE_MAX - Bar::ICON_SIZE_MIN;
-                l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, None, tr("App icon size"), Slide::IconSize);
+                l.ui.slider(slider, (size - Bar::ICON_SIZE_MIN) / range, tr("App icon size"), Slide::IconSize);
                 let color = l.ui.c.text;
                 l.ui.right(&format!("{} px", size as u32), rect(q.right() - 58.0, q.y, 58.0, q.h), font::SMALL, 400, color);
             }
@@ -348,10 +358,10 @@ fn rows(l: &mut List, p: Page) {
                 ("Esc", tr("Close")),
             ] {
                 if let Some(q) = l.row(t, "", 190.0) {
-                    let w = l.ui.p.measure(k, font::SMALL, 600) + 20.0;
+                    let w = l.ui.p.measure(k, font::SMALL, 400) + 18.0;
                     let r = rect(q.right() - w, q.cy() - 13.0, w, 26.0);
-                    l.ui.p.fill(r, 8.0, l.ui.c.track);
-                    l.ui.center(k, r, font::SMALL, 600, l.ui.c.dim);
+                    l.ui.p.fill(r, ROW_RADIUS, l.ui.c.track);
+                    l.ui.center(k, r, font::SMALL, 400, l.ui.c.dim);
                 }
             }
             l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
@@ -464,7 +474,7 @@ fn accent(l: &mut List) {
     let Some(q) = l.row(tr("Accent"), tr("Automatic follows the wallpaper"), 321.0) else { return };
     let c = l.ui.c;
     let choices = ["", "windows", "#7aa2f7", "#a78bfa", "#f472b6", "#fb7185", "#fb923c", "#facc15", "#4ade80", "#2dd4bf"];
-    let mut x = q.right();
+    let mut x = q.right() + 5.0;
     for hex in choices.iter().rev() {
         let r = rect(x - 28.0, q.cy() - 13.0, 26.0, 26.0);
         x -= 31.0;

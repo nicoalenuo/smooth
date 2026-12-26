@@ -1,5 +1,4 @@
 //! The pill's main panel: timer, things kept, the day.
-use super::bar::greeting;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::Align;
@@ -8,15 +7,15 @@ use smooth_core::config::Card;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::{rect, Rect};
-use space::{GAP, PAD};
+use space::{PAD, ROW, RULE};
 
 const W: f32 = space::WIDE;
-/// The card of the list: three notifications.
-const LIST: f32 = 3.0 * 62.0 + 2.0 * space::INSET;
-/// Above and below what is in the card of the calendar.
-const DAYS: f32 = 8.0;
+/// The list: three notifications.
+const LIST: f32 = 3.0 * 62.0;
 /// Someone who uses the microphone or the camera.
-const USE: f32 = 48.0 + GAP;
+const USE: f32 = 46.0;
+/// An event of the day.
+const EVENT: f32 = 34.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -42,7 +41,7 @@ fn weeks(st: &State) -> usize {
 fn agenda_height(st: &State) -> f32 {
     match st.agenda(st.day).len() {
         0 => 0.0,
-        n => 8.0 + n.min(4) as f32 * 40.0,
+        n => 6.0 + n.min(4) as f32 * EVENT,
     }
 }
 /// What is above the list: tabs to choose from, or only its name.
@@ -54,42 +53,41 @@ fn list_head(st: &State) -> f32 {
     }
 }
 
-/// The cards there is something to show on, and how tall they are.
+/// The parts there is something to show on, and how tall they are.
 fn cards(st: &State) -> Vec<(Card, f32)> {
     let h = &st.cfg.home;
     let tall = |c: Card| match c {
-        Card::Timer => h.timer.then_some(52.0),
+        Card::Timer => h.timer.then_some(space::BUTTON),
         Card::Lists => {
             let used = uses(st).len() as f32 * USE;
             tab(st).map(|_| list_head(st) + LIST + used).or((used > 0.0).then_some(used))
         }
-        Card::Calendar => h.calendar.then(|| 2.0 * DAYS + 34.0 + 22.0 + weeks(st) as f32 * 40.0 + agenda_height(st)),
+        Card::Calendar => h.calendar.then(|| 34.0 + 22.0 + weeks(st) as f32 * 40.0 + agenda_height(st)),
     };
     h.cards.iter().filter_map(|c| Some((*c, tall(*c)?))).collect()
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let y = PAD + 50.0 + GAP + cards(st).iter().map(|c| c.1 + GAP).sum::<f32>() - GAP + PAD;
-    (W, y.min(ctx.h - 24.0))
+    let cards = cards(st);
+    let y = cards.iter().map(|c| c.1).sum::<f32>() + RULE * cards.len().saturating_sub(1) as f32;
+    (W, (2.0 * PAD + if cards.is_empty() { space::HEAD } else { y }).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
-    let mut a = ui.p.area().inset(PAD, PAD);
-    let mut head = a.cut_top(50.0);
-    a.cut_top(GAP);
-    let time = st.clock(minutes(st.now));
-    let w = ui.p.measure(&time, font::BIG, 600) + 6.0;
-    ui.right(&time, head.cut_right(w), font::BIG, 600, c.text);
-    head.cut_right(10.0);
-    ui.text(&greeting(st), rect(head.x, head.y + 2.0, head.w, 26.0), font::HEAD, 600, c.text);
-    ui.text(&capital(&long_date(st.today())), rect(head.x, head.y + 28.0, head.w, 18.0), font::SMALL, 400, c.dim);
-
-    for (card, tall) in cards(st) {
+    let st = ui.st;
+    let mut a = ui.panel();
+    let cards = cards(st);
+    if cards.is_empty() {
+        // Everything is switched off.
+        ui.center(&capital(&long_date(st.today())), a, font::BODY, 400, ui.c.text);
+    }
+    for (n, (card, tall)) in cards.into_iter().enumerate() {
+        if n > 0 {
+            ui.rule(&mut a);
+        }
         let r = a.cut_top(tall);
-        a.cut_top(GAP);
         let from = ui.out.spots.len();
-        // The ground of the card, to take it by.
+        // The ground of the part, to take it by.
         ui.spot(r, "", 0.0, Act::None).glow = None;
         match card {
             Card::Timer => timer(ui, r),
@@ -115,16 +113,10 @@ pub(super) fn uses(st: &State) -> Vec<(char, Color, &'static str, String)> {
 /// They stay above the notifications, which look the same but scroll.
 fn in_use(ui: &mut Ui, a: &mut Rect) {
     for (glyph, color, what, names) in uses(ui.st) {
-        let mut r = a.cut_top(USE);
-        r.h -= GAP;
-        ui.p.fill(r, space::ROUND, color.alpha(0.12));
-        r.cut_left(space::CARD);
-        let i = r.cut_left(34.0).center(32.0, 32.0);
-        ui.p.circle(i.cx(), i.cy(), 16.0, color.alpha(0.2));
-        ui.p.icon(glyph, i, 15.0, color);
+        let mut r = a.cut_top(USE).inset(ROW, 0.0);
+        ui.p.icon(glyph, r.cut_left(34.0).center(32.0, 32.0), 18.0, color);
         r.cut_left(10.0);
-        r.cut_right(space::CARD);
-        ui.text(&names, rect(r.x, r.cy() - 18.0, r.w, 19.0), font::BODY, 600, ui.c.text);
+        ui.text(&names, rect(r.x, r.cy() - 18.0, r.w, 19.0), font::BODY, 400, ui.c.text);
         ui.text(what, rect(r.x, r.cy() + 1.0, r.w, 16.0), font::SMALL, 400, ui.c.dim);
     }
 }
@@ -148,11 +140,11 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     if all.len() > 1 {
         let items: Vec<_> = all.iter().map(|t| (name(*t), *t == on, Act::Tab(*t))).collect();
         let from = ui.out.spots.len();
-        ui.segments(rect(head.x, head.y, head.w, space::BUTTON), &items);
+        ui.segments(rect(head.x + ROW, head.y, head.w - 2.0 * ROW, space::BUTTON), &items);
         for (s, t) in ui.out.spots[from..].iter_mut().zip(all) {
             let t = Tile::Tab(t);
             if st.moving.as_ref() == Some(&t) {
-                ui.out.ring = Some((s.r, 9.5));
+                ui.out.ring = Some((s.r, CELL));
             }
             s.tile = Some(t);
         }
@@ -160,8 +152,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
         ui.label(&mut head, &name(on));
     }
     in_use(ui, &mut a);
-    ui.card(a);
-    let list = a.inset(space::INSET, space::INSET);
+    let list = a;
     let rows = rows(st, on);
     if rows == 0 {
         match on {
@@ -180,8 +171,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
 
 pub(super) fn timer(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
-    ui.card(r);
-    let mut a = r.inset(10.0, 10.0);
+    let mut a = r.inset(ROW, 0.0);
     if let Some(t) = &st.timer {
         let left = t.left().as_secs_f32();
         let ring = a.cut_left(34.0);
@@ -197,13 +187,13 @@ pub(super) fn timer(ui: &mut Ui, r: Rect) {
     }
     let focus = a.cut_right(118.0);
     let m = st.cfg.home.focus_minutes;
-    ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Primary, Act::Focus);
-    a.cut_right(8.0);
+    ui.button(focus, Some(g::FOCUS), &format!("{} {m}", tr("Focus")), Kind::Normal, Act::Focus);
+    a.cut_right(6.0);
     for n in [15, 5] {
         ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} min"), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} min", tr("Timer"));
         a.cut_right(6.0);
     }
-    ui.spot(a, tr("Set a timer"), 10.0, Act::Field(Field::Timer)).role = Role::Field;
+    ui.spot(a, tr("Set a timer"), space::ROW_ROUND, Act::Field(Field::Timer)).role = Role::Field;
     ui.p.icon(g::TIMER, a.cut_left(20.0), 15.0, c.dim);
     a.cut_left(6.0);
     ui.edit(a, Field::Timer, tr("Timer: 1h 30…"), font::BODY);
@@ -242,15 +232,15 @@ pub fn body(ui: &mut Ui) {
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 let title = super::clips::title(i);
-                let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), 12.0, Act::StashCopy(i.id));
+                let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), space::ROW_ROUND, Act::StashCopy(i.id));
                 s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
                 s.take = Some(i.id);
                 r.cut_left(space::ROW);
-                super::clips::tile(ui, i, r.cut_left(34.0).center(34.0, 34.0), 9.0);
+                super::clips::tile(ui, i, r.cut_left(34.0).center(34.0, 34.0), space::ROW_ROUND);
                 r.cut_left(10.0);
                 ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Delete"), Act::StashDelete(i.id));
                 if i.pinned {
-                    ui.p.icon(g::PIN, r.cut_right(20.0), 12.0, c.accent);
+                    ui.p.icon(g::PIN, r.cut_right(20.0), 12.0, c.dim);
                 }
                 ui.right(&ago(st, i.at), r.cut_right(58.0), font::SMALL, 400, c.faint);
                 r.cut_right(8.0);
@@ -262,7 +252,7 @@ pub fn body(ui: &mut Ui) {
             for (n, more) in st.note_rows() {
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
-                ui.spot(hit, &format!("{}: {}. {}", n.app, n.title, n.body), 12.0, Act::NoteOpen(n.id));
+                ui.spot(hit, &format!("{}: {}. {}", n.app, n.title, n.body), space::ROW_ROUND, Act::NoteOpen(n.id));
                 r.cut_left(space::ROW);
                 ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
                 r.cut_left(10.0);
@@ -294,11 +284,11 @@ pub fn body(ui: &mut Ui) {
 
 fn calendar(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    ui.card(a);
-    a = a.inset(space::CARD, DAYS);
     let monday = st.cfg.general.week_starts_monday;
     let today = st.today();
     let mut head = a.cut_top(34.0);
+    // The arrows end where the days do; the buttons around them cannot be seen.
+    head.cut_left(ROW);
     let step = |n: i64| Act::Day(if st.month { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
     ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
@@ -308,7 +298,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let title = format!("{} {}", month(st.day.m), st.day.y);
     let w = ui.p.measure(&title, font::TITLE, 600) + 34.0;
     let mut t = head.cut_left(w);
-    ui.spot(t.inset(-4.0, 3.0), tr("Whole month"), 9.0, Act::Month).role = Role::Toggle(st.month);
+    ui.spot(t.inset(-6.0, 3.0), tr("Whole month"), space::ROW_ROUND, Act::Month).role = Role::Toggle(st.month);
     ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
     ui.text(&title, t, font::TITLE, 600, c.text);
 
@@ -323,38 +313,37 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
             let on = d == st.day;
             let q = r.center(36.0, 36.0);
             if on {
-                ui.p.fill(q, 12.0, c.accent);
-            } else if d == today {
-                ui.p.stroke(q, 12.0, 1.5, c.accent);
+                ui.p.fill(q, space::ROUND, c.accent);
             }
             let col = if on {
                 c.on_accent
+            } else if d == today {
+                c.accent
             } else if st.month && d.m != st.day.m {
                 c.faint
             } else {
                 c.text
             };
-            ui.center(&d.d.to_string(), rect(q.x, q.y - 1.0, q.w, q.h - 4.0), font::BODY, 600, col);
+            ui.center(&d.d.to_string(), rect(q.x, q.y - 1.0, q.w, q.h - 4.0), font::BODY, if on || d == today { 600 } else { 400 }, col);
             for k in 0..st.agenda(d).len().min(3) {
                 let n = st.agenda(d).len().min(3) as f32;
-                ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.7, if on { c.on_accent } else { c.accent });
+                ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.5, if on { c.on_accent } else { c.dim });
             }
-            ui.spot(q, &long_date(d), 12.0, Act::Day(d)).role = Role::Radio(on);
+            ui.spot(q, &long_date(d), space::ROUND, Act::Day(d)).role = Role::Radio(on);
         }
     }
-    a.cut_top(8.0);
+    a.cut_top(6.0);
     let list = st.agenda(st.day);
     for (i, (start, end, title, place)) in list.iter().take(4).enumerate() {
-        let mut r = a.cut_top(40.0).inset(0.0, 2.0);
-        ui.p.fill(r, space::ROW_ROUND, c.card);
+        let mut r = a.cut_top(EVENT).inset(ROW, 0.0);
         let all_day = end - start >= 86400 || minutes(*start) == 0 && end > start && minutes(*end) == 0;
         let past = if all_day { st.day < today } else { *end.max(start) < st.now };
-        ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });
-        r.cut_left(18.0);
+        ui.p.fill(rect(r.x, r.cy() - 8.0, 3.0, 16.0), 1.5, if past { c.faint } else { c.accent });
+        r.cut_left(13.0);
         let when = if all_day { tr("All day").to_string() } else { clock(minutes(*start), st.h24()) };
-        ui.text(&when, r.cut_left(62.0), font::SMALL, 600, c.dim);
+        ui.text(&when, r.cut_left(62.0), font::SMALL, 400, c.dim);
         if i == 3 && list.len() > 4 {
-            ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0).inset(6.0, 0.0), font::SMALL, 600, c.dim);
+            ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0), font::SMALL, 400, c.dim);
         }
         let w = ui.p.measure(title, font::BODY, 400).min(r.w);
         ui.text(title, r, font::BODY, 400, if past { c.dim } else { c.text });

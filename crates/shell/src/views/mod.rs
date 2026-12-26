@@ -159,15 +159,13 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     }
 }
 
-/// Corner radius of the glass.
+/// Corner radius of the glass. What is on the bar is round, what opens from it is not.
 pub fn radius(w: &What, h: f32) -> f32 {
     match w {
         What::Island(_) => (h / 2.0).min(24.0),
-        What::Menu(_) => 18.0,
-        What::Carried(_) => 15.0,
-        What::Tip(_) => 11.0,
-        What::Windows(_) => 24.0,
-        _ => 28.0,
+        What::Menu(_) | What::Carried(_) => 10.0,
+        What::Tip(_) => 6.0,
+        _ => 12.0,
     }
 }
 
