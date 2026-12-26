@@ -424,6 +424,8 @@ pub enum Change {
     Dropped,
     /// A taskbar window of Explorer was shown.
     Taskbar,
+    /// Windows shows a notification, or no longer does.
+    Banner,
 }
 
 /// While a window is dragged it moves with every step of the mouse; this often is enough.
@@ -442,10 +444,11 @@ pub fn watch(post: Post<Change>) {
         if obj != OBJID_WINDOW.0 || child != 0 || h.is_invalid() {
             return;
         }
-        if matches!(ev, EVENT_OBJECT_SHOW | EVENT_OBJECT_CLOAKED | EVENT_OBJECT_UNCLOAKED) {
-            crate::banner::shown(h);
-        }
         let what = match ev {
+            EVENT_OBJECT_SHOW | EVENT_OBJECT_CLOAKED | EVENT_OBJECT_UNCLOAKED if crate::banner::is(h) => {
+                crate::banner::shown(h);
+                Change::Banner
+            }
             EVENT_SYSTEM_FOREGROUND => {
                 follow(h);
                 Change::Foreground

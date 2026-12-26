@@ -34,6 +34,10 @@ pub enum Msg {
     /// Do not disturb was turned on or off.
     Quiet(bool),
     Notes(os::notify::Event),
+    /// The buttons Windows shows with this notification.
+    Buttons(u32, Vec<String>),
+    /// One of its buttons could not be pressed.
+    Unpressed(u32),
     /// A drive that was connected, and its name.
     Drive(char, String),
     Tray(os::tray::Event),

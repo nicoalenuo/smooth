@@ -80,6 +80,8 @@ impl Songs {
 const GLANCE: Duration = Duration::from_secs(2);
 /// How soon it goes once the pointer has left it, or the menu is closed.
 const HELD: Duration = Duration::from_millis(400);
+/// How often to look whether Windows still shows what should be over by now. It says so itself; this is in case it does not.
+const STILL: Duration = Duration::from_secs(1);
 
 /// Until when something stays that was to be gone at `until`. `None`: it is gone.
 fn extended(until: Instant, now: Instant, held: bool) -> Option<Instant> {
@@ -120,7 +122,11 @@ impl App {
         let had = (st.volume_until.is_some(), st.hint.is_some(), st.toast.is_some());
         st.volume_until = st.volume_until.and_then(|t| extended(t, now, held));
         st.hint = st.hint.take().and_then(|h| Some(Hint { until: extended(h.until, now, held)?, ..h }));
-        st.toast = st.toast.take().and_then(|t| Some(Toast { until: extended(t.until, now, held)?, ..t }));
+        st.toast = st.toast.take().and_then(|t| {
+            // A call or an alarm is there until somebody answers it, like that of Windows.
+            let until = if t.up && smooth_platform::banner::up() { Some(t.until.max(now + STILL)) } else { extended(t.until, now, held) };
+            Some(Toast { until: until?, ..t })
+        });
         if had != (st.volume_until.is_some(), st.hint.is_some(), st.toast.is_some()) {
             self.dirty |= topic::PILL | topic::NOTES;
         }

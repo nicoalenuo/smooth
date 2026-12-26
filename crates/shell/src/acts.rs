@@ -196,6 +196,21 @@ impl App {
                     _ => {}
                 }
             }
+            Act::NoteButton(name) => {
+                let Some(t) = self.st.toast.take() else { return };
+                self.dirty |= topic::NOTES;
+                // The program may want to come forward.
+                self.expect();
+                let failed = self.link.post(crate::jobs::Msg::Unpressed);
+                // Windows does not listen to its buttons while the notification is still coming in.
+                let early = Duration::from_millis(500).saturating_sub(t.since.elapsed());
+                util::thread("press", move || {
+                    std::thread::sleep(early);
+                    if !smooth_platform::banner::press(&t.note.title, &name) {
+                        failed(t.note.id);
+                    }
+                });
+            }
             Act::NoteDismiss(id) => self.dismiss(vec![id]),
             Act::NotesDismiss(from) => self.dismiss(self.st.notes.iter().filter(|n| sent_by(n) == from).map(|n| n.id).collect()),
             Act::NotesFold(from) => {
@@ -437,7 +452,7 @@ impl App {
         }
     }
     /// A click on something an app said: bring it forward. Unlike a click on its icon, this never puts it away.
-    fn show(&mut self, id: &str) {
+    pub fn show(&mut self, id: &str) {
         // On whatever screen it is.
         let all: Vec<isize> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.hwnd).collect();
         let Some(w) = smooth_core::tasks::to_show(&all, self.st.active) else {

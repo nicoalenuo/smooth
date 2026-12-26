@@ -17,6 +17,10 @@ pub const H: f32 = 40.0;
 pub const SLOT: f32 = 42.0;
 /// How wide the bar below an app is that shows how far something is.
 const FAR: f32 = 28.0;
+/// How far the buttons of a notification are from its edge.
+const AROUND: f32 = 14.0;
+/// How tall a notification is, without its buttons.
+const TOAST: f32 = 62.0;
 /// How tall the number of notifications is.
 const BUBBLE: f32 = 18.0;
 /// The sprite of the mark, among those of the apps.
@@ -68,7 +72,8 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
 }
 pub fn pill_height(st: &State) -> f32 {
     match st.pill() {
-        Pill::Toast => 62.0,
+        Pill::Toast if st.toast.as_ref().is_some_and(|t| !t.buttons.is_empty()) => TOAST + space::BUTTON + space::ROW,
+        Pill::Toast => TOAST,
         _ => H,
     }
 }
@@ -77,7 +82,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, a.h / 2.0, whole.1);
+        let s = ui.spot(a, &whole.0, super::radius(&What::Island(i), a.h), whole.1);
         s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
@@ -737,7 +742,8 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(20.0);
         }
         Pill::Toast => {
-            let Some(Toast { note: n, .. }) = &st.toast else { return };
+            let Some(Toast { note: n, buttons, .. }) = &st.toast else { return };
+            f.h = TOAST;
             f.gap(16.0);
             f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
                 _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
@@ -748,6 +754,12 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(13.0);
             let body = n.body.replace('\n', " · ");
             let w = f.sh.measure(&n.title, font::BODY, 600, None).0.max(f.sh.measure(&body, font::SMALL, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
+            // Side by side and equally wide, as Windows has them.
+            let widest = buttons.iter().map(|b| f.sh.measure(b, font::BODY, 400, None).0).fold(0.0, f32::max).min(150.0).ceil() + 20.0;
+            let count = buttons.len() as f32;
+            let all = if count > 0.0 { count * widest + (count - 1.0) * space::SIDE + 2.0 * AROUND } else { 0.0 };
+            // The picture and the cross with what is around them are 111 wide.
+            let w = w.max(all - 111.0);
             f.add(w, |ui, r| {
                 ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), font::BODY, 600, c.text);
                 ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), font::SMALL, 400, c.dim);
@@ -757,6 +769,13 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id)).glow = Some(14.0);
             });
             f.gap(12.0);
+            let one = (f.x - 2.0 * AROUND - (count - 1.0) * space::SIDE) / count;
+            if let Some(ui) = &mut f.ui {
+                for (i, b) in buttons.iter().enumerate() {
+                    let r = rect(AROUND + i as f32 * (one + space::SIDE), TOAST, one, space::BUTTON);
+                    ui.button(r, None, b, Kind::Normal, Act::NoteButton(b.clone()));
+                }
+            }
         }
         Pill::Shot => {
             let Some((shot, item, place)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_place(st)?))) else { return };

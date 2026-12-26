@@ -212,7 +212,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
-                    "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon }),
+                    "toast" => st.toast = st.notes.first().map(|n| Toast::new(n.clone(), soon)),
+                    "buttons" => st.toast = st.notes.get(1).map(|n| Toast { buttons: ["Snooze", "Join the meeting", "Dismiss"].map(String::from).into(), ..Toast::new(n.clone(), soon) }),
                     "volume" => st.volume_until = Some(soon),
                     "app" => (st.volume_until, st.volume_of) = (Some(soon), Some(("Microsoft.Windows.Explorer".into(), 0.4))),
                     "device" | "mic" | "drive" | "song" => {
@@ -588,7 +589,6 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         at: utc - ago,
         face: None,
         link: None,
-        waits: false,
     };
     st.notes = vec![
         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),

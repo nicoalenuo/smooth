@@ -413,8 +413,8 @@ impl App {
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
         self.hush();
-        // Shown twice they would be a nuisance. Those we cannot read Windows has to show.
-        os::banner::hide(self.st.cfg.alerts.in_pill && !self.st.notes_denied && !self.run.trial && !self.run.hands_off);
+        // Shown twice they would be a nuisance. Those we cannot read Windows has to show, and over something full screen it decides.
+        os::banner::hide(self.st.cfg.alerts.in_pill && !self.st.notes_denied && !self.full() && !self.run.trial && !self.run.hands_off);
         let now = Instant::now();
         if self.screens.iter().any(|s| s.behind.is_some_and(|t| now >= t)) {
             self.dirty |= topic::CLOCK;
@@ -964,6 +964,20 @@ impl App {
             Msg::AppVolume(_) if matches!(&self.grab, crate::input::Grab::Slide(Slide::Shown(_), ..)) => {}
             Msg::AppVolume(of) => self.volume_shown(Some(of)),
             Msg::Notes(e) => self.notes(e),
+            Msg::Buttons(id, v) => {
+                if let Some(t) = st.toast.as_mut().filter(|t| t.note.id == id) {
+                    (t.up, t.buttons) = (true, v);
+                    self.dirty |= topic::NOTES;
+                }
+            }
+            // It was gone already. The program itself is the next best thing.
+            Msg::Unpressed(id) => {
+                if let Some(n) = st.notes.iter().find(|n| n.id == id && !n.aumid.is_empty()).cloned() {
+                    let id = st.sender(&n);
+                    self.show(&id);
+                }
+            }
+            Msg::Windows(wins::Change::Banner) => self.banner(),
             Msg::Drive(letter, label) => self.drive_named(letter, &label),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
@@ -1742,10 +1756,7 @@ impl App {
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
                 for n in fresh.into_iter().rev() {
-                    // Its buttons are only there.
-                    if !(n.waits && os::banner::let_out()) {
-                        self.toast(n);
-                    }
+                    self.toast(n);
                 }
             }
         }
@@ -1787,14 +1798,35 @@ impl App {
         }
         let secs = Duration::from_secs(self.st.look.seconds as u64);
         if self.st.cfg.alerts.in_pill && !self.st.quiet && !self.full() {
-            self.st.toast = Some(Toast { note: n, until: Instant::now() + secs });
+            // Windows shows it as well, and knows what can be done with it.
+            if n.id != 0 {
+                let (id, title, post) = (n.id, n.title.clone(), self.link.post(|(id, v)| Msg::Buttons(id, v)));
+                util::thread("buttons", move || {
+                    if let Some(v) = os::banner::buttons(&title) {
+                        post((id, v));
+                    }
+                });
+            }
+            self.st.toast = Some(Toast::new(n, Instant::now() + secs));
             self.dirty |= topic::NOTES;
+        }
+    }
+    /// Windows shows a notification, which its list knows of only a little later, or it is done with one.
+    fn banner(&mut self) {
+        if os::banner::up() {
+            let _ = self.to.notes.send(notify::Cmd::Look);
+        } else if let Some(t) = self.st.toast.as_mut().filter(|t| t.up) {
+            t.up = false;
+            t.buttons.clear();
+            // Those that waited for an answer have it, or nobody waits any more.
+            self.dirty |= topic::NOTES;
+            self.later(Tick::Pill, 0);
         }
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None, waits: false };
-        self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.look.seconds as u64) });
+        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
+        self.st.toast = Some(Toast::new(n, Instant::now() + Duration::from_secs(self.st.look.seconds as u64)));
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }
@@ -1904,7 +1936,7 @@ impl App {
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, waits: false });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
                 }
             }
         }
