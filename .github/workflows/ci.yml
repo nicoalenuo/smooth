@@ -31,6 +31,45 @@ jobs:
       - run: cargo clippy --workspace --all-targets --locked --keep-going
       - run: cargo test --workspace --locked
 
+  # Draws every view and says which look different from the ones before.
+  pictures:
+    runs-on: windows-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable --no-self-update && rustup default stable
+      - uses: actions/cache@v4
+        with:
+          path: |
+            ~/.cargo/registry
+            ~/.cargo/git
+            target
+          key: pictures-${{ hashFiles('Cargo.lock') }}
+      - run: cargo build --locked -p smooth-shell
+      - uses: actions/cache/restore@v4
+        with:
+          path: views
+          key: views-${{ github.event.pull_request.base.sha || github.event.before }}
+          restore-keys: views-
+      - run: |
+          if (Test-Path views) { Move-Item views before }
+          target\debug\smooth.exe --render all views es
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if (Test-Path before) {
+            $names = @(target\debug\smooth.exe --render changes before views changed)
+            $text = if ($names) { "Views that look different:`n`n" + (($names | ForEach-Object { "- $_" }) -join "`n") } else { "All views look as before." }
+          } else { $text = "There are no earlier pictures to compare with yet." }
+          $text | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+      - uses: actions/cache/save@v4
+        with:
+          path: views
+          key: views-${{ github.sha }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: changed-views
+          path: changed
+          if-no-files-found: ignore
+
   release:
     runs-on: windows-latest
     steps:

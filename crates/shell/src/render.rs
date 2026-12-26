@@ -18,6 +18,7 @@ use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
+use std::path::Path;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -30,6 +31,9 @@ pub fn run(args: &[String]) -> Result<()> {
     unsafe {
         RoInitialize(RO_INIT_SINGLETHREADED)?;
         let _queue = CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })?;
+        if let ["changes", old, new, out] = args.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+            return changes(old.as_ref(), new.as_ref(), out.as_ref());
+        }
         let has = |f: &str| args.iter().any(|a| a == f);
         let val = |f: &str| args.iter().find_map(|a| a.strip_prefix(f)?.strip_prefix('='));
         use smooth_core::i18n::Lang;
@@ -42,7 +46,11 @@ pub fn run(args: &[String]) -> Result<()> {
         });
         let gfx = Gfx::new()?;
         let scale: f32 = val("scale").and_then(|s| s.parse().ok()).unwrap_or(1.0);
-        let mut st = demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        let made_up = || demo(!has("light"), val("wall"), val("accent").and_then(Color::parse));
+        if has("all") {
+            return all(&gfx, made_up, args.get(1).map_or(".", |s| s.as_str()).as_ref(), scale);
+        }
+        let mut st = made_up();
         let name = args.first().map_or("bar", |s| s.as_str());
         if name == "layers" {
             let dir = std::path::PathBuf::from(args.get(1).map_or(".", |s| s.as_str()));
@@ -80,6 +88,127 @@ pub fn run(args: &[String]) -> Result<()> {
         }
         Ok(())
     }
+}
+
+/// Every view worth looking at after a change, besides the pages of the settings.
+const VIEWS: &[&str] = &[
+    "bar",
+    "busy",
+    "stack",
+    "stack-volume",
+    "home",
+    "month",
+    "in-use",
+    "notes",
+    "notes-open",
+    "start",
+    "search",
+    "shot",
+    "windows",
+    "media-preview",
+    "media-paused",
+    "music",
+    "carried",
+    "quick",
+    "quick-muted",
+    "tray-home",
+    "tray-bar",
+    "tray-list",
+    "wifi",
+    "bluetooth",
+    "sound",
+    "sound-empty",
+    "power",
+    "weather",
+    "menu",
+    "menu-start",
+    "menu-uninstall",
+    "tip",
+    "welcome0",
+    "welcome1",
+    "welcome2",
+    "widget-system",
+    "widget-network",
+    "widget-timer",
+    "widget-batteries",
+    "widget-ai",
+    "pill-music",
+    "pill-players",
+    "pill-toast",
+    "pill-buttons",
+    "pill-reply",
+    "pill-writing",
+    "pill-volume",
+    "pill-app",
+    "pill-device",
+    "pill-mic",
+    "pill-drive",
+    "pill-song",
+    "pill-timer",
+    "pill-timers",
+    "pill-next",
+    "pill-shot",
+];
+fn names() -> impl Iterator<Item = String> {
+    VIEWS.iter().map(|v| v.to_string()).chain(Page::ALL.iter().map(|p| format!("settings-{p:?}").to_lowercase()))
+}
+/// `all folder`: every view into a file of its own.
+fn all(gfx: &Rc<Gfx>, demo: impl Fn() -> State, dir: &Path, scale: f32) -> Result<()> {
+    let _ = std::fs::create_dir_all(dir);
+    let mut icons = std::collections::HashMap::<String, Option<Rc<Bitmap>>>::new();
+    for name in names() {
+        // The first pass finds out which pictures are needed. The second begins anew, so that no time has passed.
+        for last in [false, true] {
+            let mut st = demo();
+            st.icons.borrow_mut().extend(icons.clone());
+            let Some(list) = pick(&mut st, &name) else { break };
+            let (w, h, bgra) = paint(gfx, &st, &list, scale)?;
+            for k in st.wanted.borrow_mut().drain() {
+                icons.entry(k.clone()).or_insert_with(|| crate::icons::load(&k).map(|p| Bitmap::new(p.w, p.h, p.bgra)));
+            }
+            if last {
+                os::image::save_png(&dir.join(format!("{name}.png")), &Pixels { w, h, bgra })?;
+            }
+        }
+    }
+    Ok(())
+}
+/// `changes old new out`: which of the pictures in two folders differ. Those are put next to each other in the third.
+fn changes(old: &Path, new: &Path, out: &Path) -> Result<()> {
+    let load = |dir: &Path, name: &str| os::image::load(&dir.join(name).to_string_lossy(), 16384).ok();
+    let mut files: Vec<String> = [old, new].iter().flat_map(|d| std::fs::read_dir(d).into_iter().flatten().flatten()).map(|f| f.file_name().to_string_lossy().into_owned()).collect();
+    files.retain(|f| f.ends_with(".png"));
+    files.sort();
+    files.dedup();
+    for f in files {
+        let (a, b) = (load(old, &f), load(new, &f));
+        if a == b {
+            continue;
+        }
+        let what = match (&a, &b) {
+            (None, _) => " (new)",
+            (_, None) => " (gone)",
+            _ => "",
+        };
+        println!("{}{what}", f.trim_end_matches(".png"));
+        let _ = std::fs::create_dir_all(out);
+        os::image::save_png(&out.join(&f), &side_by_side(a.iter().chain(&b)))?;
+    }
+    Ok(())
+}
+fn side_by_side<'a>(all: impl Iterator<Item = &'a Pixels> + Clone) -> Pixels {
+    const GAP: u32 = 24;
+    let (w, h) = all.clone().fold((0, 0), |(w, h), p| (w + p.w + GAP, h.max(p.h)));
+    let mut out = Pixels { w, h, bgra: vec![255; (w * h * 4) as usize] };
+    let mut x = 0;
+    for p in all {
+        for (y, line) in p.bgra.chunks_exact(p.w as usize * 4).enumerate() {
+            let at = (y * w as usize + x as usize) * 4;
+            out.bgra[at..at + line.len()].copy_from_slice(line);
+        }
+        x += p.w + GAP;
+    }
+    out
 }
 
 fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
@@ -638,7 +767,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         hours: (0..24).map(|i| (((16 + i) % 24) as u8, 17.0 - i as f32 * 0.4, if i % 5 == 3 { Sky::Rain } else { Sky::Partly }, i as f32 * 7.0 % 60.0)).collect(),
         days: (0..7).map(|i| (day.add(i), 6.0 + i as f32, 15.0 + (i % 3) as f32 * 2.0, [Sky::Partly, Sky::Rain, Sky::Clear][i as usize % 3])).collect(),
     });
-    let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left, length };
+    let win = |label: &str, used, left, length| Window { label: label.into(), used, resets_at: utc + left + 30, length };
     let plan = |id: &str, name: &str, maker: &str, windows, ago| Plan { id: id.into(), name: name.into(), maker: maker.into(), windows, seen: utc - ago, spare: 0 };
     st.accounts = vec![
         plan("claude", "Claude", "Claude", vec![win("", 58.0, 7200, 18000), win("", 34.0, 4 * 86400, 7 * 86400)], 0),
@@ -655,4 +784,19 @@ fn note(st: &mut State, n: usize, field: Option<&str>, buttons: &[&str]) {
     let Some(mut note) = st.notes.get(n).cloned() else { return };
     note.offer = smooth_core::toast::Offer { field: field.map(String::from), send: field.map(|_| "Send".into()), buttons: buttons.iter().map(|b| b.to_string()).collect() };
     st.toast(note, Duration::from_secs(60));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn pictures_are_put_next_to_each_other() {
+        let p = |w: u32, h: u32, v: u8| Pixels { w, h, bgra: vec![v; (w * h * 4) as usize] };
+        let (a, b) = (p(2, 1, 1), p(1, 2, 2));
+        let both = side_by_side([&a, &b].into_iter());
+        assert_eq!((both.w, both.h), (2 + 24 + 1 + 24, 2));
+        let at = |x: u32, y: u32| both.bgra[((y * both.w + x) * 4) as usize];
+        assert_eq!([at(1, 0), at(2, 0), at(26, 0), at(1, 1), at(26, 1)], [1, 255, 2, 255, 2]);
+    }
 }
