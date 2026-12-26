@@ -49,6 +49,8 @@ pub enum Cmd {
     /// Change by hundredths.
     Step(i32),
     ToggleMute,
+    /// Mute every input, as a program may listen to another one than the rest, or undo that.
+    MuteInputs(bool),
     /// Use this output or input from now on.
     Device(String),
     Session(String, f32),
@@ -169,6 +171,25 @@ pub fn link(container: GUID, on: bool) -> bool {
     all().unwrap_or(false)
 }
 
+/// `ours` are the inputs that were muted here. Others may have been muted long before, and stay so.
+fn mute_inputs(e: &IMMDeviceEnumerator, on: bool, ours: &mut Vec<String>) {
+    let volume = |id: &str| unsafe { e.GetDevice(&HSTRING::from(id))?.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) };
+    if on {
+        for d in devices(e, eCapture).unwrap_or_default() {
+            let done = volume(&d.id).and_then(|v| unsafe { Ok(!v.GetMute()?.as_bool() && v.SetMute(true, std::ptr::null()).is_ok()) });
+            if done.unwrap_or(false) && !ours.contains(&d.id) {
+                ours.push(d.id);
+            }
+        }
+        return;
+    }
+    // The one in use has to work, whoever muted it.
+    let used = unsafe { e.GetDefaultAudioEndpoint(eCapture, eMultimedia).and_then(|d| d.GetId()) }.ok().map(take);
+    for id in ours.drain(..).chain(used) {
+        let _ = volume(&id).and_then(|v| unsafe { v.SetMute(false, std::ptr::null()) });
+    }
+}
+
 type Control = (IAudioSessionControl2, ISimpleAudioVolume, String);
 fn controls(d: &IMMDevice) -> Result<Vec<Control>> {
     unsafe {
@@ -236,6 +257,7 @@ pub fn start(post: Post<Sound>, post_app: Post<(String, f32)>) -> Sender<Cmd> {
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
         let on_mute: IAudioEndpointVolumeCallback = Ear(own.clone(), Mutex::new(None)).into();
         let mut mic: Option<(IAudioEndpointVolume, String)> = None;
+        let mut silenced = vec![];
         let mut last = Sound::default();
         let mut watch = false;
         let mut next = Cmd::Refresh;
@@ -317,6 +339,9 @@ pub fn start(post: Post<Sound>, post_app: Post<(String, f32)>) -> Sender<Cmd> {
                             let _ = p.SetDefaultEndpoint(PCWSTR(id.as_ptr()), role).ok();
                         }
                     }
+                }
+                Cmd::MuteInputs(on) => {
+                    mute_inputs(&e, *on, &mut silenced);
                 }
                 Cmd::Watch(w) => watch = *w,
                 _ => {}

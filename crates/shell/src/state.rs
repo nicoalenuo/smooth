@@ -204,6 +204,7 @@ pub enum Act {
     Input(String),
     Mixer,
     Mute,
+    MuteMicrophone(bool),
     MuteApp(String, bool),
     Mode(os::power::Mode),
     Plan(u128),

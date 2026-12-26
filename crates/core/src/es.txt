@@ -100,6 +100,7 @@ Cast = Transmitir
 Airplane mode = Modo avión
 Project = Proyectar
 In the background = En segundo plano
+Mute microphone = Silenciar micrófono
 App in the background = Aplicación en segundo plano
 Using the microphone = Usando el micrófono
 Using the camera = Usando la cámara

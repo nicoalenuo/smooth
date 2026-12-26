@@ -316,6 +316,11 @@ impl App {
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 self.dirty |= topic::SOUND;
             }
+            Act::MuteMicrophone(on) => {
+                self.st.sound.input_muted = on;
+                let _ = self.to.audio.send(audio::Cmd::MuteInputs(on));
+                self.dirty |= topic::SOUND;
+            }
             Act::MuteApp(exe, on) => {
                 for s in self.st.sound.sessions.iter_mut().filter(|s| s.exe == exe) {
                     s.muted = on;

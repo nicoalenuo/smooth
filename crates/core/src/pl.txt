@@ -100,6 +100,7 @@ Cast = Rzutuj
 Airplane mode = Tryb samolotowy
 Project = Wyświetlanie
 In the background = W tle
+Mute microphone = Wycisz mikrofon
 App in the background = Aplikacja w tle
 Using the microphone = Używa mikrofonu
 Using the camera = Używa kamery

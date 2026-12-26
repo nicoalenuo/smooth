@@ -217,6 +217,11 @@ fn face(st: &State, t: Switch) -> Face<'_> {
             let saver = st.battery.is_some_and(|b| b.saver) || st.mode == Some(Mode::Efficiency);
             Face { now: plan, on: Some(saver), more: Some(page(Quick::Power)), ..opens(if saver { g::LEAF } else { g::SPEED }, tr("Power"), page(Quick::Power)) }
         }
+        Switch::Microphone => {
+            let (there, muted) = (!st.sound.input.is_empty(), st.sound.input_muted);
+            let act = if there { Act::MuteMicrophone(!muted) } else { url("ms-settings:sound") };
+            Face { now: state(there.then_some(muted)), on: Some(there && muted), ..opens(if muted { g::MIC_OFF } else { g::MIC }, tr("Mute microphone"), act) }
+        }
         Switch::Quiet => {
             let on = st.cfg.alerts.do_not_disturb;
             Face { now: state(Some(on)), on: Some(on), ..opens(g::BELL, tr("Do not disturb"), Act::Set(Rc::new(|c| c.alerts.do_not_disturb ^= true))) }
