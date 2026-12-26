@@ -108,20 +108,24 @@ impl App {
             *t = (*t + more).min(now + whole);
         }
     }
-    /// What the pill says stays under the pointer, and next to an open menu.
-    fn pill_held(&self) -> bool {
-        let pointed = matches!(self.hover, Some((_, Slot::Bar(Island::Pill) | Slot::Note(_), _)));
+    /// What is said stays under the pointer, and next to an open menu. `note`: notifications, or else the pill.
+    fn held(&self, note: bool) -> bool {
+        let pointed = match self.hover {
+            Some((_, Slot::Note(_), _)) => note,
+            Some((_, Slot::Bar(Island::Pill), _)) => !note,
+            _ => false,
+        };
         pointed || self.shown.menu.is_some() || !self.soft && self.panel().is_some_and(|w| !in_the_middle(w))
     }
-    /// The time of something in the pill is up.
+    /// The time of something in the pill or of a notification is up.
     pub fn pill_expires(&mut self) {
-        let (now, held) = (Instant::now(), self.pill_held());
+        let (now, held, read) = (Instant::now(), self.held(false), self.held(true));
         let replying = self.replying.as_ref().map(|r| r.0);
         let st = &mut self.st;
         let had = (st.volume_until.is_some(), st.hint.is_some(), st.toasts.len());
         st.volume_until = st.volume_until.and_then(|t| extended(t, now, held));
         st.hint = st.hint.take().and_then(|h| Some(Hint { until: extended(h.until, now, held)?, ..h }));
-        st.keep_toasts(|t| extended(t.until, now, held || replying == Some(t.key)).map(|u| t.until = u).is_some());
+        st.keep_toasts(|t| extended(t.until, now, read || replying == Some(t.key)).map(|u| t.until = u).is_some());
         if had != (st.volume_until.is_some(), st.hint.is_some(), st.toasts.len()) {
             self.dirty |= topic::PILL | topic::NOTES;
         }

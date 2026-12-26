@@ -249,8 +249,6 @@ pub struct Ctx {
     pub monitor: isize,
     pub w: f32,
     pub h: f32,
-    /// A panel is open where the notification in the row of the bar would reach, so it is no taller than the bar.
-    pub flat: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]

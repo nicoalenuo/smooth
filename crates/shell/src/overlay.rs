@@ -72,8 +72,8 @@ pub enum Side {
     Here,
     /// Only the pill, because it has something to say.
     Pill,
-    /// Nothing of it, but there is a panel in the middle of the screen.
-    Panel,
+    /// Nothing of it, but there are notifications, or a panel in the middle of the screen.
+    Bare,
     /// Nothing at all, and the window is gone too.
     Gone,
 }
@@ -88,14 +88,17 @@ pub struct Scene {
     /// Something belonging to the bar is open.
     pub used: bool,
     pub middle: bool,
+    /// The pill has something to say.
     pub news: bool,
+    /// There are notifications.
+    pub notes: bool,
 }
 impl Side {
     pub fn of(s: Scene) -> Side {
         match s {
             _ if !s.away || s.revealed || s.used => Side::Here,
             _ if s.news => Side::Pill,
-            _ if s.middle => Side::Panel,
+            _ if s.middle || s.notes => Side::Bare,
             _ => Side::Gone,
         }
     }
@@ -103,7 +106,7 @@ impl Side {
         match self {
             Side::Here => true,
             Side::Pill => i == Island::Pill,
-            Side::Panel | Side::Gone => false,
+            Side::Bare | Side::Gone => false,
         }
     }
 }
@@ -127,7 +130,7 @@ pub enum Slot {
     Sheet,
     Pop,
     Bar(Island),
-    /// A notification below the pill, by its key.
+    /// A notification, by its key.
     Note(u32),
 }
 
@@ -152,8 +155,8 @@ pub struct Overlay {
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
-    /// The notification that is in the pill, and those below it.
-    top: Option<u32>,
+    /// The middle of the place they have, for this order of the bar. It stays where it is as long as there are any.
+    hang: Option<(Vec<Island>, f32)>,
     pub notes: Vec<(u32, Surface, Carrier)>,
     pop: Option<Surface>,
     sheet: Option<Surface>,
@@ -211,7 +214,7 @@ impl Overlay {
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
-            ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale, flat: false },
+            ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
             scale,
             show,
@@ -229,7 +232,7 @@ impl Overlay {
             strip: None,
             bar: vec![],
             carriers: vec![],
-            top: None,
+            hang: None,
             notes: vec![],
             pop: None,
             sheet: None,
@@ -382,8 +385,6 @@ impl Overlay {
             }
         }
         let bottom = st.cfg.bar.edge == Edge::Bottom;
-        let open = grown.is_some_and(|g| g.0 == Island::Pill);
-        let in_pill = st.pill() == Pill::Toast && !open;
         // What floats has its place whatever there is to say, and notifications make room for it.
         let ctx = self.ctx;
         let float = |p: &Panel| {
@@ -394,18 +395,18 @@ impl Overlay {
                 layout::above(st, ctx, p.from, s, 10.0)
             }
         };
-        let over = panel.as_ref().filter(|p| grown.is_none() && !in_the_middle(&p.what)).map(float);
-        self.ctx.flat = false;
-        // Not while it is being answered: there would be no field any more.
-        let first = st.told().first().filter(|t| (in_pill || st.ahead().is_some()) && st.field != Some(Field::Reply(t.key)));
-        if let (Some(o), Some(_), Some(p)) = (over, first, places.iter_mut().find(|p| p.0 == Island::Pill)) {
-            if o.x < p.1.right() && p.1.x < o.right() {
-                self.ctx.flat = true;
-                p.1 = rect(p.1.x, if bottom { p.1.bottom() - views::bar::H } else { p.1.y }, p.1.w, views::bar::H);
-            }
+        let over = match grown {
+            Some((i, _)) => places.iter().find(|p| p.0 == i).map(|p| p.1),
+            None => panel.as_ref().filter(|p| !in_the_middle(&p.what)).map(float),
+        };
+        if self.hang.as_ref().is_some_and(|h| h.0 != st.cfg.bar.order) {
+            self.hang = None;
         }
-        let below = if self.side.shows(Island::Pill) { layout::stack(st, &sh, self.ctx, &mut places, open, over) } else { vec![] };
-        self.swap(st, motion, st.told().first().filter(|_| in_pill).map(|t| t.key))?;
+        let mid = self.hang.get_or_insert_with(|| (st.cfg.bar.order.clone(), layout::hang(st, ctx, &places))).1;
+        let below = if self.side == Side::Gone { vec![] } else { layout::stack(st, &sh, ctx, mid, over) };
+        if below.is_empty() {
+            self.hang = None;
+        }
         let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
@@ -466,7 +467,7 @@ impl Overlay {
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     let alone = self.side == Side::Pill;
-                    let comes = !first && *i == Island::Pill && st.ahead().is_none() && (alone || self.side.shows(*i) && matches!(what, What::Island(_)));
+                    let comes = !first && *i == Island::Pill && (alone || self.side.shows(*i) && matches!(what, What::Island(_)));
                     if comes {
                         rises = Some(r.cx());
                     }
@@ -500,6 +501,7 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         let mut old = std::mem::take(&mut self.notes);
+        let (none, over) = (old.is_empty(), Away { x: 0.0, y: self.beyond(st), scale: 0.3 });
         for (k, r) in &below {
             let what = What::Note(*k);
             let (s, c) = match old.iter().position(|n| n.0 == *k) {
@@ -511,16 +513,28 @@ impl Overlay {
                 None => {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
-                    // Out from behind the one before it.
                     self.bars.Children()?.InsertAtBottom(&c.visual)?;
-                    s.glass.pop_in((r.cx() * self.scale, if bottom { r.bottom() } else { r.y } * self.scale), motion.popover())?;
+                    if none && self.notes.is_empty() {
+                        // The first one comes over the edge.
+                        c.stow()?;
+                        s.glass.show()?;
+                        c.enter(over, motion.emerge(1.0), Duration::ZERO, motion.content_out())?;
+                    } else {
+                        // Out from behind the one before it.
+                        s.glass.pop_in((r.cx() * self.scale, if bottom { r.bottom() } else { r.y } * self.scale), motion.popover())?;
+                    }
                     (s, c)
                 }
             };
             self.notes.push((*k, s, c));
         }
         for (_, s, c) in old {
-            s.glass.pop_out(motion.popover())?;
+            // The last ones go back that way.
+            let last = below.is_empty();
+            if last {
+                c.leave(over, motion.sink(), Duration::ZERO, motion.sinking())?;
+            }
+            s.glass.pop_out(if last { motion.sinking() } else { motion.popover() })?;
             self.leaving.push((s, Some(c)));
         }
 
@@ -570,46 +584,6 @@ impl Overlay {
             self.pictures(motion);
         }
         self.mask(st);
-        Ok(())
-    }
-
-    /// Another notification has the place in the pill, or none. Each of them takes its glass along: when the first one
-    /// goes the next one moves up, and when the pill has something else to say it moves down.
-    fn swap(&mut self, st: &State, motion: Motion, top: Option<u32>) -> Result<()> {
-        let was = std::mem::replace(&mut self.top, top);
-        if was == top {
-            return Ok(());
-        }
-        let pill = |b: &(Island, Surface)| b.0 == Island::Pill && b.1.what == What::Island(Island::Pill);
-        let before = match (self.bar.iter().position(pill), self.carriers.iter().position(|c| c.0 == Island::Pill)) {
-            (Some(i), Some(k)) => Some((self.bar.remove(i).1, self.carriers.remove(k).1)),
-            _ => None,
-        };
-        // It goes on below, unless it was not to be seen anyway.
-        let on = was.filter(|k| st.told().iter().any(|t| t.key == *k) && before.as_ref().is_some_and(|b| !b.1.hidden() && b.1.leaving().is_none()));
-        let up = top.and_then(|k| self.notes.iter().position(|n| n.0 == k)).map(|i| self.notes.remove(i));
-        let mut left = None;
-        match (before, on) {
-            (Some((mut s, c)), Some(k)) => {
-                s.what = What::Note(k);
-                self.notes.push((k, s, c));
-            }
-            // Nothing takes its place: what is in it changes, as ever.
-            (Some((s, c)), None) if up.is_none() => {
-                self.bar.push((Island::Pill, s));
-                self.carriers.push((Island::Pill, c));
-            }
-            (b, _) => left = b,
-        }
-        if let Some((s, c)) = left {
-            s.glass.pop_out(motion.popover())?;
-            self.leaving.push((s, Some(c)));
-        }
-        if let Some((_, mut s, c)) = up {
-            s.what = What::Island(Island::Pill);
-            self.bar.push((Island::Pill, s));
-            self.carriers.push((Island::Pill, c));
-        }
         Ok(())
     }
 
@@ -787,10 +761,11 @@ impl Overlay {
     /// What is at a point, from the top layer down.
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
         let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop];
-        slots.extend(self.notes.iter().map(|n| Slot::Note(n.0)));
         // An open panel covers its neighbours.
         let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
-        slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
+        slots.extend(open.into_iter().map(|b| Slot::Bar(b.0)));
+        slots.extend(self.notes.iter().map(|n| Slot::Note(n.0)));
+        slots.extend(rest.into_iter().map(|b| Slot::Bar(b.0)));
         slots.into_iter().find_map(|s| {
             let f = self.surface(s)?;
             let below = || matches!(f.what, What::Island(_) | What::Note(_)).then(|| self.to_the_edge(st, f.rect)).filter(|e| e.contains(x, y)).map(|_| (x - f.rect.x, f.rect.h / 2.0));
@@ -804,8 +779,7 @@ impl Overlay {
     }
     /// The notification that is answered in this field.
     pub fn answers(&self, f: Field) -> Option<Slot> {
-        let all = std::iter::once(Slot::Bar(Island::Pill)).chain(self.notes.iter().map(|n| Slot::Note(n.0)));
-        all.into_iter().find(|s| self.surface(*s).is_some_and(|s| s.page.edit(f).is_some()))
+        self.notes.iter().map(|n| Slot::Note(n.0)).find(|s| self.surface(*s).is_some_and(|s| s.page.edit(f).is_some()))
     }
     pub fn island(&self, i: Island) -> Option<Rect> {
         self.bar.iter().find(|b| b.0 == i).map(|b| b.1.rect)
@@ -918,10 +892,10 @@ impl Overlay {
         let (left, right) = layout::calling(self.m.w);
         (left..right).contains(&x)
     }
-    /// Is this place on the desktop at the pill or a notification, or between them?
+    /// Is this place on the desktop at a notification, or between two of them?
     pub fn among(&self, (x, y): (i32, i32)) -> bool {
         let (x, y) = self.point(x - self.m.x, y - self.m.y);
-        layout::among(self.island(Island::Pill).into_iter().chain(self.notes.iter().map(|n| n.1.rect)), x, y)
+        layout::among(self.notes.iter().map(|n| n.1.rect), x, y)
     }
     /// The pointer touches the edge where the bar is hidden: answer at once.
     pub fn touched(&mut self, st: &State, motion: Motion, x: f32) {
@@ -1111,7 +1085,9 @@ mod tests {
         assert_eq!(Side::of(Scene { revealed: true, ..away }), Side::Here);
         assert_eq!(Side::of(Scene { used: true, news: true, ..away }), Side::Here);
         assert_eq!(Side::of(Scene { news: true, middle: true, ..away }), Side::Pill);
-        assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Panel);
+        assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Bare);
+        assert_eq!(Side::of(Scene { notes: true, ..away }), Side::Bare);
+        assert_eq!(Side::of(Scene { notes: true, news: true, ..away }), Side::Pill);
         assert!(Side::Pill.shows(Island::Pill) && !Side::Pill.shows(Island::Apps));
     }
 }

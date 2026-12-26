@@ -66,7 +66,8 @@ pub fn topics(w: &What) -> u32 {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
-        What::Island(I::Pill) => PILL | NOTES | EDIT | ICONS | AGENDA | CLOCK | SOUND | LISTS,
+        What::Island(I::Notes) => 0,
+        What::Island(I::Pill) => PILL | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Note(_) => NOTES | EDIT | ICONS,
         What::Island(I::Music) => MEDIA | PLAYERS | ICONS,
         What::Island(I::Timer) => TIMER,
@@ -126,14 +127,11 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Island(I::Pill) => (
             match st.pill() {
                 Pill::Shot => format!("s{}", st.shot.map_or(0, |s| s.id)),
-                Pill::Toast => st.toasts.first().map_or(String::new(), |t| format!("t{}", t.key)),
                 Pill::Hint => st.hint.as_ref().map_or(String::new(), |h| format!("h{}{}{}", h.glyph, h.text, h.more)),
                 p => format!("{p:?}"),
             },
             String::new(),
         ),
-        // The same as in the pill: it can go there without being painted anew.
-        What::Note(k) => (format!("t{k}"), String::new()),
         What::Island(I::Music) => (format!("music{}", st.track.as_ref().map_or("", |t| t.title.as_str())), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),

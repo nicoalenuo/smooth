@@ -417,7 +417,6 @@ impl App {
     fn settle(&mut self) -> Option<Instant> {
         self.hush();
         self.check_reply();
-        self.st.line_up();
         // Shown twice they would be a nuisance. Those we cannot read Windows has to show, and over something full screen it decides.
         os::banner::hide(self.st.cfg.alerts.in_pill && !self.st.notes_denied && !self.full() && !self.run.trial && !self.run.hands_off);
         let now = Instant::now();
@@ -1511,13 +1510,14 @@ impl App {
             // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
-            let pointed = s.side == Side::Pill && s.island(Island::Pill).is_some() && matches!(self.hover, Some((w, Slot::Bar(Island::Pill) | Slot::Note(_), _)) if w == s.input);
+            let pointed = s.side == Side::Pill && s.island(Island::Pill).is_some() && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
                 middle: panel == Some(true) || cargo,
-                news: pointed || shot || self.st.news(full),
+                news: pointed || shot || self.st.news(),
+                notes: self.st.notifies(full),
             });
             if s.side != side {
                 // Out of sight the time stood still.
@@ -1833,7 +1833,7 @@ impl App {
             self.set_quiet(false);
         }
     }
-    /// Let the pill say something.
+    /// Show a notification.
     pub fn toast(&mut self, n: notify::Note) {
         // The same thing said twice: by a program and by the phone, or as a balloon that Windows
         // turns into a notification.

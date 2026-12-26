@@ -126,7 +126,7 @@ mod tests {
     fn every_player_has_its_own_place() {
         let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
-        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0, flat: false };
+        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
         let empty = size(&st, ctx).1;
         for (key, title, playing) in [(1, "Song", true), (2, "Video", false), (3, "", true), (4, "", false)] {
             let at = std::time::Instant::now();

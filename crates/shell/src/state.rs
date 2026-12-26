@@ -184,7 +184,7 @@ pub enum Act {
     /// Draw on a picture.
     Edit(String),
     NoteOpen(u32),
-    /// Press this button of the notification in the pill.
+    /// Press this button of the notification.
     NoteButton(u32, String),
     NoteDismiss(u32),
     /// Everything one program has sent, by `sent_by`.
@@ -278,7 +278,7 @@ impl Timer {
 const MOST: usize = 5;
 const HOUR: Duration = Duration::from_secs(3600);
 
-/// Something the pill says for a few seconds.
+/// A notification on show for a few seconds.
 #[derive(Clone, Debug)]
 pub struct Toast {
     /// Unlike the number of the note, no other has it.
@@ -322,7 +322,6 @@ pub struct Shot {
 pub enum Pill {
     Volume,
     Hint,
-    Toast,
     Shot,
     Next(usize),
     Idle,
@@ -405,8 +404,6 @@ pub struct State {
     /// The notifications on show, the oldest first. Those after the first few wait for a place.
     pub toasts: Vec<Toast>,
     toasted: u32,
-    /// A notification was in the pill before what it says for a moment, and keeps its place.
-    ahead: bool,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
     /// The app whose volume that is, and how loud it is; `None`: all of it.
@@ -510,7 +507,6 @@ impl State {
             unfolded: Default::default(),
             toasts: vec![],
             toasted: 0,
-            ahead: false,
             shot: None,
             volume_until: None,
             volume_of: None,
@@ -669,15 +665,6 @@ impl State {
         self.toasts.iter_mut().skip(MOST).for_each(|t| t.until = now + t.time);
         self.toasts.retain_mut(keep);
     }
-    /// Whoever was there first stays in the pill, and the other one comes below: notifications, or what the pill says for a
-    /// moment.
-    pub fn line_up(&mut self) {
-        self.ahead = !self.toasts.is_empty() && (self.ahead || self.pill() == Pill::Toast);
-    }
-    /// The notification in the place of the pill, while that is below with something else to say.
-    pub fn ahead(&self) -> Option<&Toast> {
-        self.toasts.first().filter(|_| self.ahead && self.pill() != Pill::Toast)
-    }
     /// Those that have a place.
     pub fn told(&self) -> &[Toast] {
         &self.toasts[..self.toasts.len().min(MOST)]
@@ -707,19 +694,21 @@ impl State {
             Pill::Hint
         } else if self.shot.is_some_and(|s| s.until > now) {
             Pill::Shot
-        } else if !self.toasts.is_empty() {
-            Pill::Toast
         } else if let Some(i) = self.next_event() {
             Pill::Next(i)
         } else {
             Pill::Idle
         }
     }
-    /// Has the pill something to say that is worth coming out for? Over something full screen notifications are not.
-    pub fn news(&self, full: bool) -> bool {
+    /// Has the pill something to say that is worth coming out for?
+    pub fn news(&self) -> bool {
         let now = Instant::now();
         let ends = [self.volume_until, self.hint.as_ref().map(|h| h.until), self.shot.map(|s| s.until)];
-        ends.into_iter().flatten().any(|t| t > now) || self.toasts.iter().any(|t| !full || t.ours())
+        ends.into_iter().flatten().any(|t| t > now)
+    }
+    /// Are there notifications to show? Those of other programs are not shown over something full screen.
+    pub fn notifies(&self, full: bool) -> bool {
+        self.toasts.iter().any(|t| !full || t.ours())
     }
     /// The timer that ends first; one that is paused only if no other runs.
     pub fn timer(&self) -> Option<&Timer> {
@@ -792,7 +781,7 @@ mod tests {
     fn only_notifications_wait_until_nothing_is_full_screen() {
         let mut st = State::new(Config::default(), os::util::SystemLook::default());
         let soon = Instant::now() + std::time::Duration::from_secs(60);
-        assert!(!st.news(false) && !st.news(true));
+        assert!(!st.news() && !st.notifies(false));
         let note = |id, aumid: &str| os::notify::Note {
             id,
             app: "x".into(),
@@ -808,17 +797,17 @@ mod tests {
         for n in [note(7, "chat"), note(7, ""), note(0, "tray")] {
             st.toasts.clear();
             st.toast(n, HOUR);
-            assert!(st.news(false) && !st.news(true));
+            assert!(st.notifies(false) && !st.notifies(true) && !st.news());
         }
         st.toasts.clear();
         st.toast(note(0, ""), HOUR);
-        assert!(st.news(true), "Smooth's own");
+        assert!(st.notifies(true), "Smooth's own");
         st.toasts.clear();
         st.volume_until = Some(soon);
-        assert!(st.news(true));
+        assert!(st.news());
         st.volume_until = None;
         st.hint = Some(Hint { glyph: ' ', text: "x".into(), more: String::new(), act: Act::None, until: soon });
-        assert!(st.news(true));
+        assert!(st.news());
     }
     #[test]
     fn the_pill_says_the_newest() {

@@ -210,6 +210,7 @@ pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
         Island::Pill => tr("Pill"),
+        Island::Notes => tr("Notifications"),
         Island::Music => tr("Music"),
         Island::Timer => tr("Timer"),
         Island::Apps => tr("Apps"),
@@ -275,11 +276,11 @@ fn rows(l: &mut List, p: Page) {
             );
             match cfg.bar.hide {
                 Hide::Never => l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true),
-                Hide::Covered => l.note(tr("The bar leaves while a window reaches it. The pill still comes out for notifications and the volume.")),
-                Hide::Always => l.note(tr("The pill still comes out for notifications and the volume.")),
+                Hide::Covered => l.note(tr("The bar leaves while a window reaches it. Notifications and the volume are shown all the same.")),
+                Hide::Always => l.note(tr("Notifications and the volume are shown all the same.")),
             }
             l.section(tr("Islands"));
-            l.note(tr("Drag islands here or along the bar to arrange them."));
+            l.note(tr("Drag islands here or along the bar to arrange them. Notifications appear below their place."));
             let order = &cfg.bar.order;
             for i in order.iter().chain(Island::ALL.iter().filter(|i| !order.contains(i))) {
                 l.island(*i, order.contains(i));
@@ -327,7 +328,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Alerts => {
             l.section(tr("Notifications"));
             l.switch(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), st.quiet, Act::Quiet(!st.quiet));
-            l.toggle(tr("Show in the pill"), tr("Instead of the banners of Windows"), cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
+            l.toggle(tr("Show in Smooth"), tr("Instead of the banners of Windows"), cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
             if st.notes_denied || !cfg.alerts.muted.is_empty() {
                 l.section(tr("From other programs"));
