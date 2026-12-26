@@ -341,6 +341,8 @@ impl App {
         a.refresh_apps();
         a.wallpaper();
         a.power();
+        // The search can set the brightness once it is known which screens let it.
+        let _ = a.to.light.send(power::Cmd::Refresh);
         let now = Instant::now();
         for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Limits, Tick::Look] {
             a.at(t, now);
