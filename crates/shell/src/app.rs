@@ -207,6 +207,11 @@ pub struct App {
     pub taking: Option<crate::clips::Taking>,
     /// When the batteries of the devices were last read.
     batteries_at: Option<Instant>,
+    /// Was anything on show at the last look?
+    saw: bool,
+    /// What waits until somebody looks: reading the list of windows, and asking for the weather.
+    list_due: bool,
+    weather_due: bool,
     apps_at: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
@@ -296,6 +301,9 @@ impl App {
             sketch: None,
             taking: None,
             batteries_at: None,
+            saw: false,
+            list_due: false,
+            weather_due: false,
             apps_at: None,
             apps_again: vec![],
             pins_were: vec![],
@@ -399,6 +407,7 @@ impl App {
         }
         if self.dirty != 0 {
             self.aside();
+            self.make_up();
             let dirty = std::mem::take(&mut self.dirty);
             self.refresh(dirty);
             if self.renew_tip() {
@@ -413,6 +422,24 @@ impl App {
             }
         }
         self.timers.iter().map(|t| t.1).chain(next).min()
+    }
+
+    /// Do what was left for later while nobody could see it.
+    fn make_up(&mut self) {
+        let seen = self.seen();
+        let new = seen && !std::mem::replace(&mut self.saw, seen);
+        if !seen {
+            return;
+        }
+        if self.list_due {
+            self.windows();
+        }
+        if std::mem::take(&mut self.weather_due) {
+            self.later(Tick::Weather, 0);
+        }
+        if new && self.st.timer.is_some() {
+            self.dirty |= topic::TIMER;
+        }
     }
 
     fn refresh(&mut self, dirty: u32) {
@@ -490,7 +517,9 @@ impl App {
         let running = self.st.timer.as_ref().filter(|t| t.paused.is_none()).map(|t| t.left());
         if let Some(left) = running {
             let ms = left.subsec_millis() as u64 + 2;
-            self.after(Tick::Second, if ms > 990 || left.is_zero() { 1 } else { ms });
+            // Unseen, only its end matters.
+            let ms = if !seen { left.as_millis() as u64 + 2 } else { ms };
+            self.after(Tick::Second, if seen && ms > 990 || left.is_zero() { 1 } else { ms });
         } else if self.panel() == Some(&What::Music) && self.st.players.iter().any(|p| p.playing) {
             self.after(Tick::Second, 1000);
         }
@@ -516,6 +545,7 @@ impl App {
     }
 
     fn tick(&mut self, t: Tick) {
+        let seen = self.seen();
         match t {
             Tick::Minute => {
                 if self.needs_clock() {
@@ -615,10 +645,11 @@ impl App {
                 }
             }
             Tick::Weather => {
-                if let Some(t) = &self.st.cfg.weather.town {
+                if let Some(t) = self.st.cfg.weather.town.as_ref().filter(|_| seen) {
                     jobs::weather(&self.link, t);
                     self.after(Tick::Weather, 30 * 60_000);
                 }
+                self.weather_due = !seen;
             }
             Tick::Calendars => {
                 let urls = self.st.cfg.feeds.calendars.clone();
@@ -737,6 +768,7 @@ impl App {
     fn shell(&mut self, code: u32, h: isize) {
         const ACTIVATED: [u32; 2] = [4, 0x8004];
         const FLASH: u32 = 0x8006;
+        const RENAMED: u32 = 6;
         if code == FLASH && self.pass_to(h) {
             return;
         }
@@ -747,6 +779,11 @@ impl App {
                     self.poke(&id, Poke::Hop(LEAP));
                 }
             }
+            return;
+        }
+        // Terminals and browsers do this all the time. A window that is waited for may only now get its name.
+        if code == RENAMED && self.passing.is_none() && !self.seen() {
+            self.list_due = true;
             return;
         }
         if ACTIVATED.contains(&code) {
@@ -1279,6 +1316,7 @@ impl App {
     /// Read the list of windows and match them with apps. That takes a look at every app, so whose a window is stays as
     /// it was found, until `owner` is cleared because the apps have changed.
     pub fn windows(&mut self) {
+        self.list_due = false;
         let list = self.lister.list();
         let st = &mut self.st;
         let apps: Vec<(&str, &str)> = st.apps.iter().map(|a| (a.id.as_str(), a.target.as_str())).collect();
