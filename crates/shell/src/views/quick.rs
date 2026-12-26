@@ -482,18 +482,15 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 if d.connected {
                     ui.chosen(r);
                 }
-                let mut r = r.inset(space::ROW, 0.0);
-                ui.p.icon(device_glyph(d), r.cut_left(24.0), 16.0, if d.connected { c.accent } else { c.text });
-                r.cut_left(12.0);
                 let busy = st.net.linking == Some(d.id);
                 // Headphones can be called from here. A mouse, a keyboard or a gamepad comes by itself.
                 let sounds = matches!(d.kind, Sort::Headphones | Sort::Speaker);
                 if sounds && !busy {
-                    let label = if d.connected { tr("Disconnect") } else { tr("Connect") };
-                    let w = ui.p.measure(label, font::BODY, 600).ceil() + 28.0;
-                    ui.button(r.cut_right(w).center(w, 30.0), None, label, Kind::Normal, Act::Link(d.id, !d.connected)).detail = d.name.clone();
-                    r.cut_right(8.0);
+                    ui.spot(r, &d.name, space::ROW_ROUND, Act::Link(d.id, !d.connected)).role = Role::Radio(d.connected);
                 }
+                let mut r = r.inset(space::ROW, 0.0);
+                ui.p.icon(device_glyph(d), r.cut_left(24.0), 16.0, if d.connected { c.accent } else { c.text });
+                r.cut_left(12.0);
                 if let Some(b) = d.battery {
                     ui.right(&format!("{b}%"), r.cut_right(44.0), font::SMALL, 400, c.dim);
                 }

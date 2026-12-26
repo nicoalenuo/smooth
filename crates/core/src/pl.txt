@@ -123,7 +123,6 @@ Connected = Połączono
 Connect = Połącz
 Password = Hasło
 Paired = Sparowane
-Disconnect = Rozłącz
 Connecting… = Łączenie…
 Disconnecting… = Rozłączanie…
 Connects when you switch it on = Połączy się po włączeniu
