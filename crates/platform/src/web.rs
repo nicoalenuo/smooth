@@ -41,6 +41,8 @@ fn fetch(url: &str) -> Result<Vec<u8>> {
         let agent = HSTRING::from(concat!("Smooth/", env!("CARGO_PKG_VERSION")));
         let s = Handle::new(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
         WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 10000)?;
+        // Some hosts have an IPv6 address that never answers. Without this the other one is tried only when the time is up.
+        let _ = WinHttpSetOption(Some(s.0), WINHTTP_OPTION_IPV6_FAST_FALLBACK, Some(&1u32.to_ne_bytes()));
         // No compression: with it, reading fails on some machines, and the documents are small.
         let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
         let r = Handle::new(WinHttpOpenRequest(c.0, w!("GET"), &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
@@ -62,5 +64,18 @@ fn fetch(url: &str) -> Result<Vec<u8>> {
             out.extend_from_slice(&b[..n as usize]);
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    #[ignore = "needs the network"]
+    fn a_host_with_a_dead_address_answers_all_the_same() {
+        let t = std::time::Instant::now();
+        let r = get("https://geocoding-api.open-meteo.com/v1/search?count=1&language=en&name=Madrid");
+        println!("{:?} {:?}", t.elapsed(), r.as_ref().map(|x| x.len()));
+        assert!(r.is_ok_and(|x| x.contains("Madrid")) && t.elapsed().as_secs() < 5);
     }
 }

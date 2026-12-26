@@ -1042,9 +1042,17 @@ impl App {
                 // Perhaps there is no network yet.
                 None => self.later(Tick::Weather, 60_000),
             },
-            Msg::Towns(v) => {
-                st.towns = v;
-                self.dirty |= topic::VIEW;
+            Msg::Towns(name, found) => {
+                // Something else may have been typed in the meantime.
+                if st.draft(Field::Town).trim() == name {
+                    st.town_search = match &found {
+                        None => TownSearch::Failed,
+                        Some(v) if v.is_empty() => TownSearch::Nothing,
+                        Some(_) => TownSearch::Done,
+                    };
+                    st.towns = found.unwrap_or_default();
+                    self.dirty |= topic::VIEW;
+                }
             }
             Msg::Events(v) => {
                 st.events = v;

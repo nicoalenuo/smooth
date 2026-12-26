@@ -57,7 +57,8 @@ pub enum Msg {
     Files(String, Vec<os::files::Hit>),
     Settings(Vec<os::settings::Setting>),
     Weather(Option<Weather>),
-    Towns(Vec<Town>),
+    /// The towns of that name; `None` if nobody could be asked.
+    Towns(String, Option<Vec<Town>>),
     Events(Vec<Event>),
     Limits(Vec<Plan>, Found),
     /// The colour of the desktop, and blurred pictures of it for glass, by screen.
@@ -318,7 +319,8 @@ pub fn towns(link: &Link, name: &str) {
     let lang = smooth_core::i18n::lang().code();
     let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
     let link = link.clone();
-    thread("towns", move || link.send(Msg::Towns(os::web::get(&url).map(|j| feeds::towns(&j)).unwrap_or_default())));
+    let name = name.to_string();
+    thread("towns", move || link.send(Msg::Towns(name, os::web::get(&url).ok().map(|j| feeds::towns(&j)))));
 }
 /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
 pub fn calendars(link: &Link, urls: Vec<String>) {

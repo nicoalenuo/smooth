@@ -300,6 +300,16 @@ pub enum Pill {
     Idle,
 }
 
+/// How the search for a town by name is going.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum TownSearch {
+    /// Not started, or here are the towns.
+    Done,
+    Looking,
+    Nothing,
+    Failed,
+}
+
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
@@ -367,6 +377,7 @@ pub struct State {
 
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
+    pub town_search: TownSearch,
     pub events: Vec<Event>,
     pub stash: Stash,
     pub accounts: Vec<Plan>,
@@ -461,6 +472,7 @@ impl State {
             tray: vec![],
             weather: None,
             towns: vec![],
+            town_search: TownSearch::Done,
             events: vec![],
             stash: Default::default(),
             accounts: vec![],

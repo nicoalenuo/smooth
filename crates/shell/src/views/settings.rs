@@ -428,6 +428,12 @@ fn rows(l: &mut List, p: Page) {
                 Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
                 None => {
                     l.field(tr("Town"), tr("Weather comes from Open-Meteo once you choose one"), Field::Town, tr("Search for a town"));
+                    match st.town_search {
+                        TownSearch::Done => {}
+                        TownSearch::Looking => l.note(tr("Searching…")),
+                        TownSearch::Nothing => l.note(tr("Nothing found")),
+                        TownSearch::Failed => l.note(tr("Open-Meteo does not answer. Try again in a moment.")),
+                    }
                     for t in st.towns.iter().take(6) {
                         l.button(&t.name, &t.region, tr("Choose"), Act::Town(t.clone()));
                     }

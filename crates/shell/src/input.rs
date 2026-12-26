@@ -866,7 +866,13 @@ impl App {
                 self.later(Tick::Files, 120);
                 self.dirty |= topic::SEARCH;
             }
-            Field::Town => self.later(Tick::Towns, 350),
+            Field::Town => {
+                // What was found for another name is of no use.
+                self.st.towns.clear();
+                let long = self.st.draft(f).trim().chars().count() >= 2;
+                self.st.town_search = if long { TownSearch::Looking } else { TownSearch::Done };
+                self.later(Tick::Towns, 350);
+            }
             _ => {}
         }
     }
