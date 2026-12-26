@@ -278,19 +278,21 @@ pub fn body(ui: &mut Ui) {
                 } else {
                     ui.icon_button(x, g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
                 }
+                ui.right(&ago(st, n.at), r.cut_right(58.0), font::SMALL, 400, c.faint);
+                r.cut_right(8.0);
                 if more > 0 {
-                    // The others of this program wait behind it.
-                    let b = r.cut_right(50.0).center(44.0, 26.0);
-                    if open {
-                        ui.icon_button(b, g::UP, tr("Show less"), Act::NotesFold(from));
-                    } else {
-                        ui.button(b, None, &format!("+{more}"), Kind::Normal, Act::NotesFold(from)).label = format!("{}: +{more}", n.app);
-                    }
+                    // The others of this program wait behind it. It says the same while they are shown.
+                    let label = if open { tr("Show less").to_string() } else { format!("{}: +{more}", n.app) };
+                    let b = ui.button(r.cut_right(44.0).center(44.0, 26.0), None, &format!("+{more}"), Kind::Normal, Act::NotesFold(from));
+                    (b.label, b.role) = (label, Role::Toggle(open));
+                    r.cut_right(8.0);
                 }
-                ui.right(&ago(st, n.at), rect(r.right() - 60.0, r.y + 8.0, 56.0, 16.0), font::SMALL, 400, c.faint);
-                ui.text(&n.title, rect(r.x, r.y + 6.0, r.w - 64.0, 20.0), font::BODY, 600, c.text);
                 let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-                ui.p.text(&body, rect(r.x, r.y + 25.0, r.w, 32.0), smooth_compose::TextStyle { size: font::SMALL, weight: 400, align: Align::Left, color: c.dim, wrap: true });
+                // One line or two: both are in the middle of the row, as is everything next to them.
+                let lines = ui.p.shared().measure(&body, font::SMALL, 400, Some(r.w)).1.min(32.0);
+                let mut r = r.center(r.w, 20.0 + lines);
+                ui.text(&n.title, r.cut_top(20.0), font::BODY, 600, c.text);
+                ui.p.text(&body, r, smooth_compose::TextStyle { size: font::SMALL, weight: 400, align: Align::Left, color: c.dim, wrap: true });
             }
             ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
         }

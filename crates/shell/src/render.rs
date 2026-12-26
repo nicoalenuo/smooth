@@ -113,8 +113,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.in_use.camera = vec![r"C:\Chat\Chat.exe".into(), r"C:\Meet\Meeting.exe".into()];
             What::Home
         }
-        "notes" => {
+        "notes" | "notes-open" => {
             st.tab = Tab::Notes;
+            let more = os::notify::Note { id: 3, body: "See you there".into(), at: st.notes[0].at - 7200, ..st.notes[0].clone() };
+            if name == "notes-open" {
+                st.unfolded.insert(sent_by(&more).to_string());
+            }
+            st.notes.push(more);
             What::Home
         }
         "start" => What::Start,
