@@ -62,6 +62,14 @@ impl App {
             Act::Input(id) => self.use_input(id),
             Act::Mute => self.mute(),
             Act::MuteMicrophone(on) => self.mute_microphone(on),
+            Act::Volume(v) => {
+                self.slide_to(&Slide::Volume, v);
+                self.volume_shown(None);
+            }
+            Act::Brightness(v) => {
+                let all: Vec<isize> = self.st.screens.iter().map(|s| s.monitor).collect();
+                all.into_iter().for_each(|m| self.slide_to(&Slide::Brightness(m), v));
+            }
             Act::MuteApp(exe, on) => self.mute_app(exe, on),
 
             Act::Timer(s) => self.timer(s, false),
@@ -105,6 +113,10 @@ impl App {
             Act::Submit(f) => self.submit(f),
             Act::Result(i) => {
                 if let Some(h) = self.st.results.get(i).cloned() {
+                    // Done at once, and seen on the bar.
+                    if matches!(h.act, Act::Volume(_) | Act::Brightness(_) | Act::Link(..)) {
+                        self.close(true);
+                    }
                     self.act(h.act, at);
                 }
             }

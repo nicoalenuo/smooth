@@ -210,6 +210,9 @@ pub enum Act {
     Input(String),
     Mute,
     MuteMicrophone(bool),
+    /// How loud everything is, and how bright all screens are, 0–1.
+    Volume(f32),
+    Brightness(f32),
     Quiet(bool),
     MuteApp(String, bool),
     Mode(os::power::Mode),

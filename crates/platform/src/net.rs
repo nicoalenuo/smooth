@@ -58,6 +58,12 @@ pub struct Bluetooth {
     pub connected: bool,
     pub battery: Option<u8>,
 }
+impl Bluetooth {
+    /// Headphones can be called from here. A mouse, a keyboard or a gamepad comes by itself.
+    pub fn sounds(&self) -> bool {
+        matches!(self.kind, Kind::Headphones | Kind::Speaker)
+    }
+}
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Net {
     pub online: bool,

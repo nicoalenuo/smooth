@@ -1,4 +1,4 @@
-//! How long a timer is to run, the way people write it.
+//! How long a timer is to run and how loud something is to be, the way people write it.
 
 /// `25`, `10m`, `1h 30m`, `90s`, `1:30` → seconds.
 pub fn duration(text: &str) -> Option<i64> {
@@ -49,9 +49,22 @@ pub fn duration(text: &str) -> Option<i64> {
 }
 const DAY_MAX: i64 = 86_400;
 
+/// `volume 30`, `volume 30%` → what is to be set, and to how much of it.
+pub fn level(text: &str) -> Option<(&str, f32)> {
+    let (what, n) = text.trim().trim_end_matches('%').trim_end().rsplit_once(char::is_whitespace)?;
+    let n = n.parse::<u8>().ok().filter(|n| *n <= 100)?;
+    Some((what.trim(), n as f32 / 100.0))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn levels() {
+        assert_eq!(level("volume 30"), Some(("volume", 0.3)));
+        assert_eq!(level(" screen light  100 % "), Some(("screen light", 1.0)));
+        assert_eq!([level("volume"), level("30"), level("volume 101"), level("volume -3"), level("volume 3 x")], [None; 5]);
+    }
     #[test]
     fn durations() {
         for (s, v) in [

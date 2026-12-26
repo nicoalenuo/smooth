@@ -45,7 +45,7 @@ Start shows what is pinned in the Start menu of Windows; with *Same pins as Wind
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the stash if you need it later.
 
 **Start and search** open with the Windows key: apps, settings, files (from the index Windows already keeps), sums
-and timers (`timer 10`). The buttons above the results narrow them down to apps, files or settings. A right click on an app, or the three dots next to it, pins it, runs it as administrator, shows where
+and timers (`timer 10`). They also set the volume and the brightness (`volume 30`, `brightness 50`) and connect headphones by their name. The buttons above the results narrow them down to apps, files or settings. A right click on an app, or the three dots next to it, pins it, runs it as administrator, shows where
 its file is, or uninstalls it.
 
 **AI plan limits** of all your accounts are one small mark on the bar, a ring for each that empties as the plan is used,

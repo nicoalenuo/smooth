@@ -158,6 +158,25 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::date::exact(s)), "", IconRef::Glyph(g::TIMER), (tr("Command"), Scope::All), Act::Timer(s), 990));
         }
     }
+    if let Some((what, to)) = quickadd::level(q) {
+        let what = search::words(what);
+        let mut levels = vec![("Volume", g::SPEAKER, Act::Volume(to))];
+        if !st.screens.is_empty() {
+            levels.push(("Brightness", g::SUN, Act::Brightness(to)));
+        }
+        for (name, glyph, act) in levels {
+            // The beginning of the word is enough.
+            if what.trim().len() > 2 && [name, tr(name)].iter().any(|n| search::words(n).starts_with(&what)) {
+                v.push(hit(&format!("{}: {:.0}%", tr(name), to * 100.0), "", IconRef::Glyph(glyph), (tr("Command"), Scope::Settings), act, 990));
+            }
+        }
+    }
+    for d in st.net.devices.iter().filter(|d| d.sounds()) {
+        if let Some(s) = search::score(q, &d.name) {
+            let what = if d.connected { tr("Disconnect") } else { tr("Connect") };
+            v.push(hit(&d.name, what, IconRef::Glyph(crate::views::bar::device_glyph(d)), ("Bluetooth", Scope::Settings), Act::Link(d.id, !d.connected), s));
+        }
+    }
     for a in &st.apps {
         if let Some(s) = search::score(q, &a.name) {
             // Something already open or pinned is more likely to be meant.
@@ -266,6 +285,21 @@ mod tests {
         assert_eq!(results(&st, "encender blue").len(), 1);
         st.scope = Scope::Settings;
         assert_eq!(results(&st, "bluetoo").len(), 4);
+    }
+    #[test]
+    fn levels_and_devices_are_set_from_here() {
+        let mut st = state();
+        let bt = |name: &str, kind, connected| smooth_platform::net::Bluetooth { name: name.into(), kind, connected, ..Default::default() };
+        let act = |st: &State, q: &str| results(st, q).first().map(|h| h.act.clone());
+        assert!(matches!(act(&st, "vol 30"), Some(Act::Volume(v)) if v == 0.3));
+        assert!(act(&st, "vo 30").is_none() && act(&st, "brightness 50").is_none(), "no screen lets us");
+        st.screens = vec![smooth_platform::power::Screen { monitor: 1, level: 1.0 }];
+        assert!(matches!(act(&st, "brightness 50%"), Some(Act::Brightness(v)) if v == 0.5));
+        use smooth_platform::net::Kind;
+        st.net.devices = vec![bt("Quiet Phones", Kind::Headphones, false), bt("Loud Box", Kind::Speaker, true), bt("Quiet Mouse", Kind::Mouse, false)];
+        assert!(matches!(act(&st, "quiet"), Some(Act::Link(_, true))));
+        assert!(matches!(act(&st, "loud"), Some(Act::Link(_, false))));
+        assert!(act(&st, "quiet mouse").is_none(), "it comes by itself");
     }
     #[test]
     fn pinning_can_be_taken_back() {

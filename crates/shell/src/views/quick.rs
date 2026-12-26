@@ -6,7 +6,6 @@ use smooth_core::config::Switch;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::audio::Device;
-use smooth_platform::net::Kind as Sort;
 use smooth_platform::power::Mode;
 use space::{GAP, PAD, ROW, ROW_ROUND};
 use std::rc::Rc;
@@ -444,8 +443,8 @@ pub fn body(ui: &mut Ui, q: Quick) {
                     ui.chosen(r);
                 }
                 let busy = st.net.linking == Some(d.id);
-                // Headphones can be called from here. A mouse, a keyboard or a gamepad comes by itself.
-                let sounds = matches!(d.kind, Sort::Headphones | Sort::Speaker);
+                let sounds = d.sounds();
+
                 if sounds && !busy {
                     ui.spot(r, &d.name, space::ROW_ROUND, Act::Link(d.id, !d.connected)).role = Role::Radio(d.connected);
                 }
