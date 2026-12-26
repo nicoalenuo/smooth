@@ -202,7 +202,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {
                 match mode {
-                    "music" => {}
+                    "music" | "music-volume" => {}
                     "players" => players(st)?,
                     _ => st.track = None,
                 }
@@ -210,7 +210,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 match mode {
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon, to: To::Sender }),
                     "code" => {}
-                    "volume" => st.volume_until = Some(soon),
+                    "volume" | "music-volume" => st.volume_until = Some(soon),
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
@@ -222,7 +222,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 }
                 What::Island(match mode {
                     "timer" => Island::Timer,
-                    "music" | "players" => Island::Music,
+                    "music" | "music-volume" | "players" => Island::Music,
                     _ => Island::Pill,
                 })
             }

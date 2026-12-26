@@ -1408,6 +1408,11 @@ impl App {
                 self.after(Tick::Look, 400);
             }
         }
+        let out = self.screens.iter().any(|s| s.side == Side::Here);
+        if self.st.bar_out != out {
+            self.st.bar_out = out;
+            self.dirty |= topic::PILL;
+        }
     }
     /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
     fn news(&self, full: bool) -> bool {

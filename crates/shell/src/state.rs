@@ -405,6 +405,8 @@ pub struct State {
     pub code: Option<Code>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    /// Is the bar on a screen, and not only the pill?
+    pub bar_out: bool,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -500,6 +502,7 @@ impl State {
             code: None,
             shot: None,
             volume_until: None,
+            bar_out: true,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -605,11 +608,18 @@ impl State {
             own
         }
     }
+    fn volume_shows(&self) -> bool {
+        self.volume_until.is_some_and(|t| t > Instant::now())
+    }
+    /// The volume takes the place of the music for a moment. While the bar is hidden the pill comes out with it.
+    pub fn volume_for_music(&self) -> bool {
+        self.bar_out && self.track.is_some() && self.volume_shows()
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if self.volume_until.is_some_and(|t| t > now) {
+        if self.volume_shows() && !self.volume_for_music() {
             Pill::Volume
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
