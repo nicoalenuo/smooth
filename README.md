@@ -84,6 +84,7 @@ whether each shows all open apps or only those with a window on that screen.
 To keep a notification-area icon on the bar, open quick settings and choose *Pin icons* beside *In the background*.
 You can also use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
 Drag the group to move it. When space runs out, select the count to see the rest in quick settings.
+Turn on *Settings → Bar → Show all tray icons on the bar* to have them all there, new ones too. They then leave quick settings.
 
 ## Your taskbar always comes back
 

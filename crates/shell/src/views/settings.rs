@@ -176,7 +176,7 @@ impl List<'_, '_, '_> {
         if i.fixed() {
             self.ui.right(tr("Always"), q, 12.5, 400, c.faint);
         }
-        if i == Island::Tray {
+        if i == Island::Tray && !self.ui.st.cfg.bar.all_tray {
             let label = tr("Choose");
             let w = self.ui.p.measure(label, 13.0, 600) + 32.0;
             self.ui.button(rect(q.right() - w, q.cy() - 16.0, w, 32.0), None, label, Kind::Normal, Act::Open(What::Quick(Quick::Tray))).detail = name.into();
@@ -285,6 +285,7 @@ fn rows(l: &mut List, p: Page) {
             for i in order.iter().chain(Island::ALL.iter().filter(|i| !order.contains(i))) {
                 l.island(*i, order.contains(i));
             }
+            l.toggle(tr("Show all tray icons on the bar"), tr("They leave quick settings; only what does not fit stays there"), cfg.bar.all_tray, |c| c.bar.all_tray ^= true);
             if cfg.bar.order.contains(&Island::Disk) {
                 l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }

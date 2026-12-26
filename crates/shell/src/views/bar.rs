@@ -230,25 +230,31 @@ pub fn battery_glyph(b: &smooth_platform::power::Battery) -> char {
     }
 }
 
-fn pinned_tray(st: &State) -> impl Iterator<Item = usize> + '_ {
-    st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key))
+/// The tray icons that belong on the bar: those with a place there, and those there is no room for.
+pub(super) fn tray_icons(st: &State, ctx: Ctx) -> (Vec<usize>, Vec<usize>) {
+    let mut icons: Vec<usize> = st.cfg.bar.tray_pins.iter().filter_map(|key| st.tray.iter().position(|t| t.available() && t.pin_key == *key)).collect();
+    if st.cfg.bar.all_tray {
+        let others: Vec<usize> = (0..st.tray.len()).filter(|i| st.tray[*i].available() && !icons.contains(i)).collect();
+        icons.extend(others);
+    }
+    let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
+    let rest = if icons.len() > slots { icons.split_off(slots - 1) } else { vec![] };
+    (icons, rest)
 }
 
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
-    let pins: Vec<_> = pinned_tray(st).collect();
-    if pins.is_empty() {
+    let (icons, rest) = tray_icons(st, ctx);
+    if icons.is_empty() {
         return;
     }
-    let slots = ((ctx.w * 0.18 / 32.0) as usize).max(2);
-    let visible = if pins.len() > slots { slots - 1 } else { pins.len() };
     f.gap(5.0);
-    for &i in &pins[..visible] {
+    for i in icons {
         f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
     }
-    if visible < pins.len() {
+    if !rest.is_empty() {
         f.add(36.0, |ui, r| {
             let q = r.center(36.0, 32.0);
-            ui.center(&format!("+{}", pins.len() - visible), q, 12.0, 600, ui.c.dim);
+            ui.center(&format!("+{}", rest.len()), q, 12.0, 600, ui.c.dim);
             ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
         });
     }

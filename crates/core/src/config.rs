@@ -186,6 +186,8 @@ pub struct Bar {
     pub start_pins: Option<Vec<String>>,
     /// Persistent notification icon identities, in the order they were pinned.
     pub tray_pins: Vec<String>,
+    /// All tray icons are on the bar, pinned or not.
+    pub all_tray: bool,
 }
 
 impl Bar {
@@ -194,10 +196,13 @@ impl Bar {
             self.tray_pins.retain(|k| k != key);
         } else {
             self.tray_pins.push(key.to_owned());
-            if !self.order.contains(&Island::Tray) {
-                let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
-                self.order.insert(at, Island::Tray);
-            }
+            self.place_tray();
+        }
+    }
+    fn place_tray(&mut self) {
+        if !self.order.contains(&Island::Tray) {
+            let at = self.order.iter().position(|i| *i == Island::Status).unwrap_or(0);
+            self.order.insert(at, Island::Tray);
         }
     }
 }
@@ -340,6 +345,7 @@ impl Default for Bar {
             icons: BTreeMap::new(),
             start_pins: None,
             tray_pins: vec![],
+            all_tray: false,
         }
     }
 }
@@ -440,6 +446,9 @@ impl Config {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
             }
         }
+        if self.bar.all_tray {
+            self.bar.place_tray();
+        }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
         self.bar.icon_size = if self.bar.icon_size.is_finite() { self.bar.icon_size.clamp(Bar::ICON_SIZE_MIN, Bar::ICON_SIZE_MAX).round() } else { 26.0 };
         if !matches!(self.look.accent.as_str(), "" | "windows") && Color::parse(&self.look.accent).is_none() {
@@ -506,6 +515,12 @@ mod tests {
         c.bar.toggle_tray_pin("app:chat:1");
         assert_eq!(c.bar.order.last(), Some(&Island::Tray));
         assert_eq!(c.bar.order.iter().filter(|i| **i == Island::Tray).count(), 1);
+    }
+    #[test]
+    fn all_tray_icons_have_an_island_to_be_on() {
+        let c = Config::parse("[bar]\norder = [\"pill\", \"status\", \"apps\"]\nall_tray = true");
+        assert_eq!(c.bar.order, [Island::Pill, Island::Tray, Island::Status, Island::Apps]);
+        assert!(!Config::default().bar.all_tray && !Config::default().bar.order.contains(&Island::Tray));
     }
     #[test]
     fn one_bad_value_costs_one_value() {

@@ -1,5 +1,5 @@
 //! Quick settings: what the status island grows into.
-use super::bar::{battery_glyph, net_glyph, percent, volume_glyph};
+use super::bar::{battery_glyph, net_glyph, percent, tray_icons, volume_glyph};
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Small, Wide};
@@ -14,6 +14,15 @@ const TRAY_COLS: usize = 8;
 
 fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
+}
+
+/// Those shown here: all of them, or only what the bar has no room for.
+fn in_menu(st: &State, ctx: Ctx) -> Vec<usize> {
+    if st.cfg.bar.all_tray {
+        tray_icons(st, ctx).1
+    } else {
+        tray(st)
+    }
 }
 
 fn tray_label(st: &State, i: usize) -> String {
@@ -55,7 +64,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            let n = tray(st).len().div_ceil(TRAY_COLS) as f32;
+            let n = in_menu(st, ctx).len().div_ceil(TRAY_COLS) as f32;
             PAD * 2.0 + 2.0 * 62.0 + 8.0 + 12.0 + sliders * 48.0 + 2.0 * 66.0 + 8.0 + 12.0 + if n > 0.0 { 28.0 + n * 42.0 + 8.0 } else { 0.0 } + 36.0
         }
         Quick::Wifi | Quick::Bluetooth => 440.0,
@@ -233,12 +242,14 @@ fn main(ui: &mut Ui, mut a: Rect) {
     } else {
         shortcuts(ui, tiles);
     }
-    let icons = tray(st);
+    let icons = in_menu(st, ui.ctx);
     if !icons.is_empty() {
         let mut heading = a.cut_top(28.0).inset(4.0, 0.0);
-        let label = tr("Pin icons");
-        let width = ui.p.measure(label, 13.0, 600) + 40.0;
-        ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
+        if !st.cfg.bar.all_tray {
+            let label = tr("Pin icons");
+            let width = ui.p.measure(label, 13.0, 600) + 40.0;
+            ui.button(heading.cut_right(width), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
+        }
         ui.text(tr("In the background"), heading, 12.5, 600, c.dim);
         for row in icons.chunks(TRAY_COLS) {
             for (i, r) in row.iter().zip(a.cut_top(42.0).columns(TRAY_COLS, 0.0)) {
@@ -492,6 +503,28 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
 mod tests {
     use super::*;
 
+    #[test]
+    fn icons_on_the_bar_leave_the_menu_unless_they_do_not_fit() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };
+        let mut st = State::new(Default::default(), look);
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let empty = size(&st, ctx, Quick::Main);
+        for i in 0..30 {
+            let mut icon = smooth_platform::tray::Icon::default();
+            icon.pin_key = format!("app:chat:{i}");
+            icon.image = Some(smooth_platform::image::Pixels { w: 1, h: 1, bgra: vec![255; 4] }.into());
+            st.tray.push(icon);
+        }
+        st.cfg.bar.toggle_tray_pin("app:chat:7");
+        assert_eq!(in_menu(&st, ctx).len(), 30);
+        st.cfg.bar.all_tray = true;
+        let (on_bar, rest) = tray_icons(&st, ctx);
+        assert_eq!((on_bar[0], on_bar.len() + rest.len()), (7, 30));
+        assert!(!rest.is_empty() && in_menu(&st, ctx) == rest);
+        st.tray.truncate(3);
+        assert_eq!(tray_icons(&st, ctx), (vec![0, 1, 2], vec![]));
+        assert_eq!(size(&st, ctx, Quick::Main), empty);
+    }
     #[test]
     fn mixer_keeps_volume_and_tray_in_place() {
         let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, polish: false, accent: None };

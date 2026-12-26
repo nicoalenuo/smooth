@@ -470,7 +470,12 @@ impl App {
                                 let Some(icon) = self.st.tray.get(*i) else { return };
                                 let pid = smooth_platform::tray::owner_pid(icon);
                                 let end = (pid != 0 && !wins::is_shell(pid)).then_some(pid);
-                                Act::Open(What::Menu(Menu::Tray(end, icon.pin_key.clone())))
+                                // With all of them on the bar there is nothing to pin.
+                                if end.is_none() && self.st.cfg.bar.all_tray {
+                                    spot.alt.clone()
+                                } else {
+                                    Act::Open(What::Menu(Menu::Tray(end, icon.pin_key.clone())))
+                                }
                             }
                             _ => spot.alt,
                         };
