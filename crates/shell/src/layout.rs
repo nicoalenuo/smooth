@@ -1,5 +1,5 @@
 //! Where the islands of one screen go.
-use crate::state::{State, Toast};
+use crate::state::{Pill, State};
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
@@ -28,7 +28,18 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 pub fn around(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>, still: Option<Island>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    let ahead = st.ahead().map(|t| bar::note_size(st, sh, t));
+    let mut items: Vec<_> = order
+        .iter()
+        .map(|i| Item {
+            kind: *i,
+            w: match (i, ahead) {
+                (Island::Apps, _) => 0.0,
+                (Island::Pill, Some(a)) => a.0,
+                _ => bar::size(st, sh, *ctx, *i).0,
+            },
+        })
+        .collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| !matches!(i.kind, Island::Music | Island::Timer | Island::Batteries) || i.w > 0.0 || grown.is_some_and(|g| g.0 == i.kind));
     if st.pill_rests() && grown.is_none_or(|g| g.0 != Island::Pill) {
@@ -81,7 +92,7 @@ pub fn around(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f3
     let place = |p: Placed<Island>| {
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
-            _ if p.kind == Island::Pill => bar::pill_height(st),
+            _ if p.kind == Island::Pill => ahead.map_or_else(|| bar::pill_height(st), |a| a.1),
             _ => bar::H,
         };
         // Panels grow away from the edge.
@@ -101,31 +112,46 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     rect(x, y, w, h)
 }
 
-/// Where notifications go that have no place in the bar: one after the other, away from the edge, starting at the pill.
-/// Those that do not fit are left out.
-pub fn notes(st: &State, sh: &Shared, ctx: Ctx, places: &[(Island, Rect)], list: &[Toast]) -> Vec<(u32, Rect)> {
-    let mid = places.iter().find(|p| p.0 == Island::Pill).map_or(ctx.w / 2.0, |p| p.1.cx());
-    let mut out: Vec<(u32, Rect)> = vec![];
-    for t in list {
-        let (w, h) = bar::note_size(st, sh, t);
+/// Where notifications go besides the one in the pill: one after the other, away from the edge, starting at its place.
+/// Those that do not fit are left out. If one was there before the pill had something else to say, that comes after
+/// them instead. `open`: a panel has grown out of the pill.
+pub fn stack(st: &State, sh: &Shared, ctx: Ctx, places: &mut [(Island, Rect)], open: bool) -> Vec<(u32, Rect)> {
+    let pill = places.iter().position(|p| p.0 == Island::Pill);
+    let mid = pill.map_or(ctx.w / 2.0, |p| places[p].1.cx());
+    let taken: Vec<Rect> = places.iter().map(|p| p.1).collect();
+    let next = |out: &[(u32, Rect)], (w, h): (f32, f32)| {
         let x = (mid - w / 2.0).round().clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
-        // The pill may have a wider one below it that reaches its neighbours, one of which may be an open panel.
-        let near = places.iter().map(|p| p.1).chain(out.iter().map(|n| n.1)).filter(|r| r.x < x + w && x < r.right());
+        // A wider one reaches the neighbours of the pill, one of which may be an open panel.
+        let near = taken.iter().copied().chain(out.iter().map(|n| n.1)).filter(|r| r.x < x + w && x < r.right());
         let r = if st.cfg.bar.edge == Edge::Bottom {
             rect(x, near.map(|r| r.y).fold(ctx.h - MARGIN - bar::H, f32::min) - GAP - h, w, h)
         } else {
             rect(x, near.map(|r| r.bottom()).fold(MARGIN + bar::H, f32::max) + GAP, w, h)
         };
-        if r.y < MARGIN || r.bottom() > ctx.h - MARGIN {
-            break;
-        }
+        (r.y >= MARGIN && r.bottom() <= ctx.h - MARGIN).then_some(r)
+    };
+    let ahead = st.ahead().filter(|_| !open).and_then(|t| Some((t.key, places[pill?].1)));
+    let first = ahead.is_some() || st.pill() == Pill::Toast && !open;
+    let mut out: Vec<(u32, Rect)> = ahead.into_iter().collect();
+    for t in &st.told()[first as usize..] {
+        let Some(r) = next(&out, bar::note_size(st, sh, t)) else { break };
         out.push((t.key, r));
+    }
+    if let (Some(p), true) = (pill, ahead.is_some()) {
+        let size = bar::size(st, sh, ctx, Island::Pill);
+        // Without room for it, it takes the place of the last one.
+        while places[p].1 == taken[p] && !out.is_empty() {
+            match next(&out, size) {
+                Some(r) => places[p].1 = r,
+                None => drop(out.pop()),
+            }
+        }
     }
     out
 }
 /// The place of a panel beyond the notifications that would be under it.
-pub fn beyond(st: &State, ctx: Ctx, r: Rect, notes: &[(u32, Rect)]) -> Rect {
-    notes.iter().map(|n| n.1).fold(r, |r, n| {
+pub fn beyond(st: &State, ctx: Ctx, r: Rect, notes: &[Rect]) -> Rect {
+    notes.iter().fold(r, |r, n| {
         if n.x >= r.right() || r.x >= n.right() || n.y >= r.bottom() + GAP || r.y >= n.bottom() + GAP {
             r
         } else if st.cfg.bar.edge == Edge::Bottom {
@@ -196,9 +222,9 @@ mod tests {
                 };
                 st.toast(note, std::time::Duration::from_secs(60));
             }
-            let places = islands(&st, &sh, &mut ctx, None);
+            let mut places = islands(&st, &sh, &mut ctx, None);
             let pill = places.iter().find(|p| p.0 == Island::Pill).unwrap().1;
-            let list = notes(&st, &sh, ctx, &places, &st.told()[1..]);
+            let list = stack(&st, &sh, ctx, &mut places, false);
             assert_eq!(list.iter().map(|n| n.0).collect::<Vec<_>>(), [st.toasts[1].key, st.toasts[2].key]);
             let all: Vec<Rect> = std::iter::once(pill).chain(list.iter().map(|n| n.1)).collect();
             for w in all.windows(2) {
@@ -208,13 +234,26 @@ mod tests {
             }
             // A panel that opens there goes beyond them, one at the side stays where it is.
             let r = popover(&st, ctx, pill, (400.0, 5000.0));
-            let moved = beyond(&st, ctx, r, &list);
+            let moved = beyond(&st, ctx, r, &all[1..]);
             assert!(list.iter().all(|n| moved.y >= n.1.bottom() || moved.bottom() <= n.1.y) && moved.y >= MARGIN && moved.bottom() <= ctx.h - MARGIN);
             let aside = rect(MARGIN, r.y, 200.0, r.h);
-            assert_eq!(beyond(&st, ctx, aside, &list), aside);
+            assert_eq!(beyond(&st, ctx, aside, &all[1..]), aside);
             // On a very low screen there is no room for all of them.
             let low = Ctx { h: 260.0, ..ctx };
-            assert!(notes(&st, &sh, low, &islands(&st, &sh, &mut low.clone(), None), &st.told()[1..]).len() < 2);
+            assert!(stack(&st, &sh, low, &mut islands(&st, &sh, &mut low.clone(), None), false).len() < 2);
+            // What the pill says for a moment comes after them, and nothing moves.
+            st.line_up();
+            st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+            let mut with = islands(&st, &sh, &mut ctx, None);
+            assert_eq!(with, places);
+            let all_of_them = stack(&st, &sh, ctx, &mut with, false);
+            assert_eq!(all_of_them, [&[(st.toasts[0].key, pill)], &list[..]].concat());
+            let volume = with.iter().find(|p| p.0 == Island::Pill).unwrap().1;
+            assert!(volume.h == bar::H && all.iter().all(|r| volume.y >= r.bottom() + GAP || volume.bottom() + GAP <= r.y));
+            // If it was there first, they come after it.
+            st.toasts.clear();
+            st.line_up();
+            assert!(st.ahead().is_none());
         }
     }
     #[test]
@@ -287,7 +326,18 @@ mod tests {
         let mut place = |st: &State, i: Island| islands(st, &sh, &mut ctx, None).iter().find(|x| x.0 == i).map(|x| x.1);
         assert_eq!(place(&st, Island::Music), None);
         let at = std::time::Instant::now();
-        st.track = Some(smooth_platform::media::Track { app: "x".into(), title: "Song".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_seek: false });
+        st.track = Some(smooth_platform::media::Track {
+            app: "x".into(),
+            title: "Song".into(),
+            artist: String::new(),
+            album: String::new(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 0.0,
+            at,
+            can_seek: false,
+        });
         for music_first in [true, false] {
             st.volume_until = None;
             let alone = place(&st, Island::Music);
@@ -308,7 +358,18 @@ mod tests {
         st.cfg.home.stash = false;
         st.cfg.bar.order = vec![Island::System, Island::Apps, Island::Status, Island::Pill, Island::Music];
         let at = std::time::Instant::now();
-        st.track = Some(smooth_platform::media::Track { app: "x".into(), title: "Song".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_seek: false });
+        st.track = Some(smooth_platform::media::Track {
+            app: "x".into(),
+            title: "Song".into(),
+            artist: String::new(),
+            album: String::new(),
+            cover: None,
+            playing: true,
+            position: 0.0,
+            duration: 0.0,
+            at,
+            can_seek: false,
+        });
         let rest = islands(&st, &sh, &mut ctx, None);
         st.volume_until = Some(at + std::time::Duration::from_secs(60));
         let least: f32 = rest.iter().map(|r| r.1.w + GAP).sum::<f32>() + bar::size(&st, &sh, ctx, Island::Pill).0 + 2.0 * MARGIN;

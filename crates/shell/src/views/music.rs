@@ -130,7 +130,7 @@ mod tests {
         let empty = size(&st, ctx).1;
         for (key, title, playing) in [(1, "Song", true), (2, "Video", false), (3, "", true), (4, "", false)] {
             let at = std::time::Instant::now();
-            let track = Track { app: "x".into(), title: title.into(), artist: String::new(), cover: None, playing, position: 0.0, duration: 0.0, at, can_seek: false };
+            let track = Track { app: "x".into(), title: title.into(), artist: String::new(), album: String::new(), cover: None, playing, position: 0.0, duration: 0.0, at, can_seek: false };
             st.players.push(Player { key, app: "x".into(), playing, can_play_pause: true, can_prev: false, can_next: false, track: Some(track) });
         }
         assert_eq!(players(&st).map(|p| p.0.key).collect::<Vec<_>>(), [1, 2, 3]);
@@ -145,7 +145,8 @@ mod tests {
         let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
         let at = std::time::Instant::now();
-        let track = Track { app: "web.exe".into(), title: "A Video".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_seek: false };
+        let track =
+            Track { app: "web.exe".into(), title: "A Video".into(), artist: String::new(), album: String::new(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_seek: false };
         let mut p = Player { key: 1, app: "web.exe".into(), playing: true, can_play_pause: true, can_prev: false, can_next: false, track: Some(track) };
         assert_eq!(st.player_window(&p), None);
         for (hwnd, exe, title) in [(1, r"C:\Other.exe", "a video"), (2, r"C:\Web.exe", "News"), (3, r"C:\Web.exe", "a video - Web")] {

@@ -98,6 +98,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             note(st, 0, Some("Reply to Olek"), &["Mark as read"]);
             note(st, 1, None, &["Snooze", "Dismiss"]);
             note(st, 0, None, &[]);
+            st.line_up();
             st.volume_until = (name == "stack-volume").then(|| Instant::now() + Duration::from_secs(60));
             return Some(vec![]);
         }
@@ -448,8 +449,8 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         }
         match list.first() {
             None => {
-                let all = layout::islands(st, sh, &mut ctx, None);
-                let below = layout::notes(st, sh, ctx, &all, &st.told()[(st.pill() == Pill::Toast) as usize..]);
+                let mut all = layout::islands(st, sh, &mut ctx, None);
+                let below = layout::stack(st, sh, ctx, &mut all, false);
                 for (what, r) in all.into_iter().map(|(i, r)| (What::Island(i), r)).chain(below.into_iter().map(|(k, r)| (What::Note(k), r))) {
                     let r = r.offset(0.0, h - ctx.h);
                     glass(p, st, r, views::radius(&what, r.h));
@@ -548,6 +549,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         app: "MSEdge".into(),
         title: "Northern Lights".into(),
         artist: "The Quiet Hours".into(),
+        album: String::new(),
         cover: Some(cover),
         playing: true,
         position: 83.0,

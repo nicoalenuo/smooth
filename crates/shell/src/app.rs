@@ -417,6 +417,7 @@ impl App {
     fn settle(&mut self) -> Option<Instant> {
         self.hush();
         self.check_reply();
+        self.st.line_up();
         // Shown twice they would be a nuisance. Those we cannot read Windows has to show, and over something full screen it decides.
         os::banner::hide(self.st.cfg.alerts.in_pill && !self.st.notes_denied && !self.full() && !self.run.trial && !self.run.hands_off);
         let now = Instant::now();

@@ -60,14 +60,14 @@ fn emptied<'a>(new: &'a Net, told: &mut HashSet<String>) -> Vec<(&'a str, u8)> {
 #[derive(Default)]
 struct Songs(Option<HashMap<String, String>>);
 impl Songs {
-    /// Has this song just begun? Going on after a pause is no news, nor is what was already playing at the first look.
+    /// Has this song just begun? Pages play videos all the time without being asked, so it has to be from an album. Going on after a pause is no news, nor is what was already playing at the first look.
     fn begins(&mut self, new: Option<&Track>) -> bool {
         let first = self.0.is_none();
         let known = self.0.get_or_insert_default();
         match new {
             // All players are gone. Even the same song is a new one then.
             None => known.clear(),
-            Some(t) if t.playing && known.get(&t.app) != Some(&t.title) => {
+            Some(t) if t.playing && !t.album.is_empty() && known.get(&t.app) != Some(&t.title) => {
                 known.insert(t.app.clone(), t.title.clone());
                 return !first;
             }
@@ -243,6 +243,7 @@ mod tests {
             app: app.into(),
             title: title.into(),
             artist: String::new(),
+            album: "x".into(),
             cover: None,
             playing,
             position: 0.0,
@@ -260,6 +261,8 @@ mod tests {
         assert_eq!(told(&[None, Some(t("x", "1", false)), one.clone()]), [false, false, true], "a player opens before it plays");
         assert_eq!(told(&[None, one.clone(), Some(t("x", "1", false)), one.clone()]), [false, true, false, false], "a pause");
         assert_eq!(told(&[None, one.clone(), Some(t("y", "3", true)), one.clone()]), [false, true, true, false], "back to the first player");
+        let video = Some(Track { album: String::new(), ..t("x", "3", true) });
+        assert_eq!(told(&[None, video.clone(), one.clone(), video, one.clone()]), [false, false, true, false, false], "a video");
         assert_eq!(told(&[None, one.clone(), None, one]), [false, true, false, true]);
     }
 }

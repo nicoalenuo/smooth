@@ -403,6 +403,8 @@ pub struct State {
     /// The notifications on show, the oldest first. Those after the first few wait for a place.
     pub toasts: Vec<Toast>,
     toasted: u32,
+    /// A notification was in the pill before what it says for a moment, and keeps its place.
+    ahead: bool,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
     /// The app whose volume that is, and how loud it is; `None`: all of it.
@@ -505,6 +507,7 @@ impl State {
             unfolded: Default::default(),
             toasts: vec![],
             toasted: 0,
+            ahead: false,
             shot: None,
             volume_until: None,
             volume_of: None,
@@ -647,6 +650,15 @@ impl State {
         let now = Instant::now();
         self.toasts.iter_mut().skip(MOST).for_each(|t| t.until = now + t.time);
         self.toasts.retain_mut(keep);
+    }
+    /// Whoever was there first stays in the pill, and the other one comes below: notifications, or what the pill says for a
+    /// moment.
+    pub fn line_up(&mut self) {
+        self.ahead = !self.toasts.is_empty() && (self.ahead || self.pill() == Pill::Toast);
+    }
+    /// The notification in the place of the pill, while that is below with something else to say.
+    pub fn ahead(&self) -> Option<&Toast> {
+        self.toasts.first().filter(|_| self.ahead && self.pill() != Pill::Toast)
     }
     /// Those that have a place.
     pub fn told(&self) -> &[Toast] {

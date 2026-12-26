@@ -18,6 +18,8 @@ pub struct Track {
     pub app: String,
     pub title: String,
     pub artist: String,
+    /// What a song is from. Videos have none, nor do pages that do not say what they play.
+    pub album: String,
     pub cover: Option<Arc<Pixels>>,
     pub playing: bool,
     /// Seconds at the moment `at`.
@@ -43,7 +45,7 @@ impl PartialEq for Track {
             (a, b) => a.is_none() && b.is_none(),
         };
         same_cover
-            && (&self.app, &self.title, &self.artist, self.playing, self.duration, self.can_seek) == (&o.app, &o.title, &o.artist, o.playing, o.duration, o.can_seek)
+            && (&self.app, &self.title, &self.artist, &self.album, self.playing, self.duration, self.can_seek) == (&o.app, &o.title, &o.artist, &o.album, o.playing, o.duration, o.can_seek)
             && (self.now() - o.now()).abs() < 1.5
     }
 }
@@ -91,19 +93,20 @@ impl Player {
     }
 }
 
-/// Title, artist and cover.
-type Song = (String, String, Option<Arc<Pixels>>);
+/// Title, artist, cover and album.
+type Song = (String, String, Option<Arc<Pixels>>, String);
 
 /// What a session plays now. The same picture object stays when nothing changed, so nothing is redrawn.
 fn song(s: &Session, was: &Song) -> Song {
     let Ok(p) = s.TryGetMediaPropertiesAsync().and_then(|a| a.join()) else { return was.clone() };
     let title = p.Title().map(|t| one_line(&t.to_string())).unwrap_or_default();
     let artist = p.Artist().map(|t| one_line(&t.to_string())).unwrap_or_default();
+    let album = p.AlbumTitle().map(|t| one_line(&t.to_string())).unwrap_or_default();
     let new = p.Thumbnail().ok().and_then(|t| cover(&t));
-    if was.0 == title && was.1 == artist && was.2.as_deref() == new.as_ref() {
+    if was.0 == title && was.1 == artist && was.3 == album && was.2.as_deref() == new.as_ref() {
         was.clone()
     } else {
-        (title, artist, new.map(Arc::new))
+        (title, artist, new.map(Arc::new), album)
     }
 }
 
@@ -247,6 +250,7 @@ fn read(s: &Session, song: &Song) -> Result<Track> {
         title: song.0.clone(),
         artist: song.1.clone(),
         cover: song.2.clone(),
+        album: song.3.clone(),
         playing,
         position: (t.Position()?.Duration as f64 / TICKS + age).max(0.0),
         duration: end.max(0.0),
