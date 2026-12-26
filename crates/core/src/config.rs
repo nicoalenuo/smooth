@@ -38,10 +38,6 @@ choice!(
     Detail { Rings, Numbers, Names }
 );
 choice!(
-    /// Which news of the agents in T3 Code the pill tells: none, only when one cannot go on alone, or also when one is done.
-    Agents { Off, Needed, All }
-);
-choice!(
     /// Where an AI account is shown.
     Seat { Bar, Panel, Hidden }
 );
@@ -96,7 +92,6 @@ pub enum Island {
     Disk,
     Network,
     Ai,
-    Github,
     ScreenTime,
     Wallpaper,
     Tray,
@@ -104,7 +99,7 @@ pub enum Island {
 
 impl Island {
     pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::Github, Island::ScreenTime, Island::Wallpaper, Island::Tray];
+        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::ScreenTime, Island::Wallpaper, Island::Tray];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -256,7 +251,6 @@ pub struct Alerts {
     pub in_pill: bool,
     pub codes: bool,
     pub seconds: u32,
-    pub agents: Agents,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     pub muted: Vec<String>,
@@ -272,7 +266,6 @@ pub struct Games {
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Feeds {
-    pub github: String,
     pub calendars: Vec<String>,
 }
 
@@ -371,7 +364,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, agents: Agents::Off, shots: true, muted: vec![] }
+        Self { do_not_disturb: false, in_pill: true, codes: true, seconds: 6, shots: true, muted: vec![] }
     }
 }
 impl Default for Games {
@@ -411,13 +404,20 @@ impl Config {
             if let Ok(x) = v.clone().try_into() {
                 return x;
             }
-            // Drop the keys that do not parse, keep the rest.
+            // Drop the keys that do not parse, and what is not known in a list, keep the rest.
             let mut good = toml::Table::new();
             for (key, val) in v.as_table().into_iter().flatten() {
-                let mut one = toml::Table::new();
-                one.insert(key.clone(), val.clone());
-                if toml::Value::Table(one).try_into::<T>().is_ok() {
-                    good.insert(key.clone(), val.clone());
+                let fits = |val: &toml::Value| {
+                    let mut one = toml::Table::new();
+                    one.insert(key.clone(), val.clone());
+                    toml::Value::Table(one).try_into::<T>().is_ok()
+                };
+                let mut val = val.clone();
+                if let Some(list) = val.as_array_mut() {
+                    list.retain(|x| fits(&toml::Value::Array(vec![x.clone()])));
+                }
+                if fits(&val) {
+                    good.insert(key.clone(), val);
                 }
             }
             toml::Value::Table(good).try_into().unwrap_or_default()
@@ -544,6 +544,9 @@ mod tests {
     fn settings_that_are_gone_do_no_harm() {
         let c = Config::parse("[home]\nmedia = false\ntodo = false\ncalendar = false\n[search]\nengine = \"bing\"\nrecent = false\n");
         assert_eq!((c.home.calendar, c.home.timer, c.search.recent, c.search.files), (false, true, false, true));
+        // An island that is gone does not take the arrangement of the others with it.
+        let c = Config::parse("[bar]\norder = [\"github\", \"cpu\", \"apps\", \"pill\", \"status\"]\n[alerts]\nagents = \"all\"\nseconds = 9\n[feeds]\ngithub = \"ada\"\n");
+        assert_eq!((c.bar.order, c.alerts.seconds), (vec![Island::Cpu, Island::Apps, Island::Pill, Island::Status], 9));
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {
