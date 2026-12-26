@@ -641,6 +641,8 @@ impl App {
             Tick::Trim => {
                 if self.shown.panel.is_none() {
                     self.thin_out();
+                    // Previews of files and wallpapers are made again when somebody looks.
+                    self.st.icons.borrow_mut().retain(|k, _| !k.starts_with("preview:") && !k.starts_with("wall:"));
                     self.gfx.trim();
                     util::give_back();
                 }
@@ -841,7 +843,8 @@ impl App {
                 st.covers.retain(|k, c| players.iter().any(|p| p.key == *k && p.cover().is_some_and(|n| Arc::ptr_eq(n, &c.0))));
                 for p in &players {
                     if let Some(c) = p.cover() {
-                        st.covers.entry(p.key).or_insert_with(|| cover(c));
+                        let shown = st.cover.as_ref().filter(|s| Arc::ptr_eq(&s.0, c));
+                        st.covers.entry(p.key).or_insert_with(|| shown.cloned().unwrap_or_else(|| cover(c)));
                     }
                 }
                 st.players = players;
@@ -852,7 +855,7 @@ impl App {
                 match new {
                     Some(p) => {
                         if !st.cover.as_ref().is_some_and(|c| Arc::ptr_eq(&c.0, &p)) {
-                            st.cover = Some(cover(&p));
+                            st.cover = Some(st.covers.values().find(|c| Arc::ptr_eq(&c.0, &p)).cloned().unwrap_or_else(|| cover(&p)));
                         }
                     }
                     None => st.cover = None,

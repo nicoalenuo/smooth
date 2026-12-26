@@ -20,7 +20,7 @@ const SHOT_H: f32 = 30.0;
 const SHOT_GAP: f32 = 5.0;
 pub const SHOT_ROUND: f32 = 10.0;
 /// How far the cover of another player looks out from behind.
-const PEEK: f32 = 9.0;
+const PEEK: f32 = 16.0;
 pub const CODE_SIZE: (f32, f32) = (392.0, 192.0);
 
 /// Lays things out from left to right. Without a painter it only measures.
@@ -595,15 +595,19 @@ fn music(f: &mut Flow, st: &State) {
     let more = others.len().min(2);
     f.add(30.0 + more as f32 * PEEK, |ui, r| {
         let main = rect(r.x, r.cy() - 15.0, 30.0, 30.0);
-        for (n, (p, _)) in others[..more].iter().enumerate().rev() {
-            let side = 25.0 - n as f32 * 5.0;
+        for (n, (p, t)) in others[..more].iter().enumerate().rev() {
+            let side = 26.0 - n as f32 * 4.0;
             let q = rect(main.right() + (n + 1) as f32 * PEEK - side, main.cy() - side / 2.0, side, side);
             // Only what is not covered, with a gap before it: icons are see-through.
-            let from = main.right() + n as f32 * PEEK + 1.5;
-            ui.p.clip(rect(from, q.y, q.right() - from, q.h));
+            let from = main.right() + n as f32 * PEEK + 2.0;
+            let seen = rect(from, q.y, q.right() - from, q.h);
+            ui.p.clip(seen);
             match st.covers.get(&p.key) {
-                Some(k) => ui.p.image(&k.1, q, 7.0, if p.playing { 1.0 } else { 0.6 }),
-                None => ui.p.fill(q, 7.0, if p.playing { c.dim } else { c.faint }),
+                Some(k) => ui.p.image(&k.1, q, 7.0, 1.0),
+                None => {
+                    ui.p.fill(q, 7.0, c.track);
+                    ui.picture(&IconRef::App(st.player_owner(p).unwrap_or(&t.app).into()), seen.center(12.0, 12.0));
+                }
             }
             ui.p.unclip();
         }

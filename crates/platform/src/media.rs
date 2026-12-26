@@ -185,6 +185,8 @@ impl Drop for Transport {
 }
 
 const TICKS: f64 = 1e7;
+/// Pixels of a cover. The largest one shown is 92 units wide.
+const COVER: u32 = 256;
 
 fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
     let s = r.OpenReadAsync().ok()?.join().ok()?;
@@ -196,7 +198,7 @@ fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
     rd.LoadAsync(n as u32).ok()?.join().ok()?;
     let mut b = vec![0u8; n as usize];
     rd.ReadBytes(&mut b).ok()?;
-    image::decode(&b, 400).ok()
+    image::decode(&b, COVER).ok()
 }
 
 struct Watch {
@@ -328,7 +330,14 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     let _ = w.session.TryTogglePlayPauseAsync();
                 }
                 if cmd == Cmd::Song {
-                    current = song(&w.session, &current);
+                    // Of the player with the same session, so that both share one picture.
+                    match transports.iter_mut().find(|t| t.session == w.session) {
+                        Some(t) => {
+                            t.song = song(&w.session, &t.song);
+                            current = t.song.clone();
+                        }
+                        None => current = song(&w.session, &current),
+                    }
                 }
             } else {
                 current = Song::default();
