@@ -1350,6 +1350,12 @@ impl App {
         self.covered = covered;
         self.aside();
     }
+    fn catch_up(&mut self, n: usize) {
+        if self.screens[n].catch_up(&self.st, self.motion).is_err() {
+            // The next repaint sees to the graphics device.
+            self.dirty |= topic::ALL;
+        }
+    }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
         for n in 0..self.screens.len() {
@@ -1379,6 +1385,7 @@ impl App {
                 news: pointed || shot || self.news(full),
             });
             if s.side != side {
+                self.catch_up(n);
                 let from = self.along(&self.screens[n]);
                 self.screens[n].step_aside(&self.st, self.motion, side, from);
                 self.dirty |= topic::CLOCK;
@@ -1472,6 +1479,10 @@ impl App {
             Some(p) => p.monitor,
             None => self.here(),
         });
+        if let Some(n) = self.screens.iter().position(|s| s.m.id == monitor) {
+            // It opens from a button, which has to be where it will be seen.
+            self.catch_up(n);
+        }
         let island = match &what {
             What::Widget(i) => *i,
             What::Weather | What::Quick(_) => Island::Status,
@@ -1755,9 +1766,12 @@ impl App {
         match e {
             tray::Event::Icons(v) => {
                 let mut icons = self.st.icons.borrow_mut();
+                // Most of the time only the words of one of them are new.
+                let was: Vec<_> = self.st.tray.iter().enumerate().filter_map(|(i, t)| Some((t.image.clone()?, icons.remove(&format!("tray:{i}"))??))).collect();
                 icons.retain(|k, _| !k.starts_with("tray:"));
                 for (i, t) in v.iter().enumerate() {
-                    let b = t.image.as_ref().map(|p| Bitmap::new(p.w, p.h, p.bgra.clone()));
+                    let kept = |p| was.iter().find(|w| Arc::ptr_eq(&w.0, p)).map(|w| w.1.clone());
+                    let b = t.image.as_ref().map(|p| kept(p).unwrap_or_else(|| Bitmap::new(p.w, p.h, p.bgra.clone())));
                     icons.insert(format!("tray:{i}"), b);
                 }
                 drop(icons);

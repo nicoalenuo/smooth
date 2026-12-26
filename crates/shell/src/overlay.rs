@@ -172,6 +172,8 @@ pub struct Overlay {
     /// Islands on their way out stay as they were. From when on they can catch up, and with what.
     pub behind: Option<Instant>,
     missed: u32,
+    /// What has changed on islands out of sight. They are painted when they are about to come back.
+    owed: u32,
     /// Something is full screen here, and the edge belongs to it.
     kept_off: bool,
     hide_at: Option<Instant>,
@@ -233,6 +235,7 @@ impl Overlay {
             unseen: false,
             behind: None,
             missed: 0,
+            owed: 0,
             kept_off: false,
             hide_at: None,
         };
@@ -296,6 +299,39 @@ impl Overlay {
         self.strip = None;
     }
 
+    /// Where the islands go.
+    fn places(&mut self, st: &State, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
+        let mut places = layout::islands(st, &self.gfx.shared, &mut self.ctx, grown);
+        if self.alone {
+            if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
+                p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
+            }
+        }
+        places
+    }
+
+    /// Paint what has changed on the islands while they were out of sight, before anybody sees them or asks where things are.
+    pub fn catch_up(&mut self, st: &State, motion: Motion) -> Result<()> {
+        let dirty = std::mem::take(&mut self.owed);
+        if dirty == 0 {
+            return Ok(());
+        }
+        let places = self.places(st, None);
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        for (i, s) in &mut self.bar {
+            if self.side.shows(*i) || !matches!(s.what, What::Island(_)) {
+                continue;
+            }
+            if self.carriers.iter().any(|c| c.0 == *i && c.1.leaving().is_some()) {
+                // Still to be seen; it catches up once it is gone, or has turned around.
+                self.missed |= dirty;
+            } else if let Some((_, r)) = places.iter().find(|p| p.0 == *i) {
+                s.update(&cx, &What::Island(*i), *r, dirty, None)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Bring everything on this screen in line with the state.
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
         let sh = self.gfx.shared.clone();
@@ -304,7 +340,7 @@ impl Overlay {
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.picker).or_else(|| mine(&shown.tip)));
         let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
-        let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
+        let mut places = self.places(st, grown);
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
         if matches!(panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Tray))) {
             let old = self.surface(Slot::Bar(Island::Status)).filter(|s| s.what == What::Quick(Quick::Tray));
@@ -314,11 +350,6 @@ impl Overlay {
                     r.x += dx;
                     *i == Island::Status || (r.x >= layout::MARGIN && r.right() <= self.ctx.w - layout::MARGIN)
                 });
-            }
-        }
-        if self.alone {
-            if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
-                p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
             }
         }
         if let Some((i, x)) = shown.held {
@@ -343,6 +374,17 @@ impl Overlay {
                     if let Some(t) = gone.filter(|_| matches!(s.what, What::Island(_)) && !self.side.shows(*i)) {
                         self.behind = self.behind.max(Some(t));
                         self.missed |= dirty;
+                        self.bar.push((*i, s));
+                        continue;
+                    }
+                    if !self.side.shows(*i) && matches!(s.what, What::Island(_)) && matches!(what, What::Island(_)) {
+                        self.owed |= dirty;
+                        if *i == Island::Apps {
+                            // Pictures take a while to load, so they are asked for all the same.
+                            for t in st.tasks_on(self.m.id) {
+                                let _ = st.icon(st.cfg.bar.icons.get(&t.id).unwrap_or(&t.id));
+                            }
+                        }
                         self.bar.push((*i, s));
                         continue;
                     }
