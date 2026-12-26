@@ -552,6 +552,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         networks: vec![wifi("Lighthouse", 90, true, true, true), wifi("Harbour Guest", 70, false, false, false), wifi("Library", 40, true, false, false)],
         blocked: false,
         failed: Some("Harbour Guest".into()),
+        listed: true,
         linking: None,
         unreached: None,
         devices: vec![bt("Headphones", os::net::Kind::Headphones, true, Some(80)), bt("Keyboard", os::net::Kind::Keyboard, false, None)],

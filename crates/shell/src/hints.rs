@@ -36,9 +36,13 @@ fn output<'a>(old: &Sound, new: &'a Sound) -> Option<&'a Device> {
 fn microphone(old: &Sound, new: &Sound) -> Option<bool> {
     (!new.input.is_empty() && old.input == new.input && old.input_muted != new.input_muted).then_some(new.input_muted)
 }
-/// The devices that came or went. One that was not in the list before may have been there all along.
+/// The devices that came or went. At the first look those that are there may have been there all along; later, one that
+/// was not in the list is new, or Bluetooth was off.
 fn devices<'a>(old: &'a Net, new: &'a Net) -> impl Iterator<Item = &'a Bluetooth> {
-    new.devices.iter().filter(|d| old.devices.iter().any(|o| o.id == d.id && o.name == d.name && o.connected != d.connected))
+    new.devices.iter().filter(|d| match old.devices.iter().find(|o| o.id == d.id && o.name == d.name) {
+        Some(o) => o.connected != d.connected,
+        None => old.listed && d.connected,
+    })
 }
 /// The devices whose battery has just run low.
 fn emptied<'a>(new: &'a Net, told: &mut HashSet<String>) -> Vec<(&'a str, u8)> {
@@ -198,7 +202,7 @@ mod tests {
     use smooth_platform::net::Kind;
     fn net(list: &[(&str, Kind, bool, Option<u8>)]) -> Net {
         let devices = list.iter().map(|d| Bluetooth { name: d.0.into(), kind: d.1, connected: d.2, battery: d.3, ..Default::default() }).collect();
-        Net { devices, ..Default::default() }
+        Net { devices, listed: true, ..Default::default() }
     }
     #[test]
     fn what_is_looked_at_stays() {
@@ -222,7 +226,8 @@ mod tests {
     fn devices_that_come_and_go_are_told() {
         let step = |old: &Net, new: &Net| devices(old, new).count();
         let (on, off) = (net(&[("H", Kind::Headphones, true, None), ("M", Kind::Mouse, true, None)]), net(&[("H", Kind::Headphones, false, None), ("M", Kind::Mouse, false, None)]));
-        assert_eq!(step(&net(&[]), &off), 0, "the first look");
+        assert_eq!([step(&Net::default(), &off), step(&Net::default(), &on)], [0, 0], "the first look");
+        assert_eq!([step(&net(&[]), &on), step(&net(&[]), &off), step(&on, &net(&[]))], [2, 0, 0], "Bluetooth was off");
         assert_eq!([step(&off, &on), step(&on, &on), step(&on, &off)], [2, 0, 2]);
     }
     #[test]

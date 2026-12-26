@@ -76,6 +76,8 @@ pub struct Net {
     /// The network that could not be joined last time.
     pub failed: Option<String>,
     pub devices: Vec<Bluetooth>,
+    /// The devices have been looked at, or Bluetooth is off and there are none. Who turns up after that has just come.
+    pub listed: bool,
     /// The device that is being connected or disconnected.
     pub linking: Option<GUID>,
     /// The one that did not answer last time.
@@ -453,7 +455,9 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             }
             status(&mut net);
             let on = |k| radio(k).map(|r| r.State().is_ok_and(|s| s == RadioState::On));
+            let was = net.bluetooth;
             (net.wifi, net.bluetooth) = (on(RadioKind::WiFi), on(RadioKind::Bluetooth));
+            let back = was != Some(true) && net.bluetooth == Some(true);
             if scan {
                 if let Some(w) = Wlan::open() {
                     unsafe { WlanScan(w.handle, &w.interface, None, None, None) };
@@ -468,8 +472,10 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                     }
                 }
             }
-            if devices {
-                net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
+            if back || devices && net.bluetooth == Some(true) {
+                (net.devices, net.listed) = (paired(), true);
+            } else if devices || net.bluetooth == Some(false) {
+                (net.devices, net.listed) = (vec![], true);
             }
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());
