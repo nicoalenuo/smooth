@@ -1,7 +1,7 @@
 //! Notification-area icons. Programs send them to whatever window is called `Shell_TrayWnd`;
 //! this one stands in front of Explorer's, keeps a copy, and passes every message on.
 use crate::image::{self, Pixels};
-use crate::util::{hwnd, id, text};
+use crate::util::{hwnd, id, reg_bytes, reg_keys, reg_text, reg_u32, text};
 use crate::Post;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
@@ -9,6 +9,7 @@ use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 use windows::Win32::UI::Shell::*;
 use windows::Win32::UI::WindowsAndMessaging::*;
@@ -64,7 +65,7 @@ pub enum Event {
 }
 
 /// One request to add, change or remove an icon, as it travels between processes.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Default, PartialEq)]
 struct Request {
     what: u32,
     hwnd: isize,
@@ -160,6 +161,28 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
     }
 }
 
+/// NVIDIA's icon belongs to a window that no broadcast reaches, so it cannot be asked for again: whoever starts after it never
+/// hears of it. This is what it sent Explorer, with the picture that Windows remembers. `None` if Explorer does not have it either.
+fn nvidia(known: &[Icon]) -> Option<(Request, Pixels)> {
+    const UID: u32 = 1051;
+    const CALLBACK: u32 = 0xB00;
+    const LIST: &str = r"Control Panel\NotifyIconSettings";
+    let h = unsafe { FindWindowExW(Some(HWND_MESSAGE), None, w!("NotificationIconWindowClass"), None) }.ok()?;
+    if known.iter().any(|i| i.hwnd == id(h) && i.uid == UID) {
+        return None;
+    }
+    let i = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: h, uID: UID, ..Default::default() };
+    unsafe { Shell_NotifyIconGetRect(&i) }.ok()?;
+    let key = reg_keys(HKEY_CURRENT_USER, LIST).into_iter().map(|k| format!("{LIST}\\{k}")).find(|k| {
+        let path = reg_text(HKEY_CURRENT_USER, k, "ExecutablePath").unwrap_or_default().to_lowercase();
+        reg_u32(HKEY_CURRENT_USER, k, "UID") == Some(UID) && path.ends_with("container.exe")
+    })?;
+    let image = image::decode(&reg_bytes(HKEY_CURRENT_USER, &key, "IconSnapshot")?, 64).ok()?;
+    let tip = reg_text(HKEY_CURRENT_USER, &key, "InitialTooltip").filter(|t| !t.is_empty()).unwrap_or("NVIDIA".into());
+    let flags = NIF_MESSAGE.0 | NIF_ICON.0 | NIF_TIP.0;
+    Some((Request { what: ADD, hwnd: id(h), uid: UID, flags, callback: CALLBACK, tip, ..Default::default() }, image))
+}
+
 struct Host {
     icons: Vec<Icon>,
     post: Post<Event>,
@@ -233,13 +256,18 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 if FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|f| f != h) {
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
-                let dead = HOST.with_borrow_mut(|host| {
+                // Asks the taskbar, which is this very window, so the list must not be borrowed meanwhile.
+                let known = HOST.with_borrow(|host| host.as_ref().map(|h| h.icons.clone()).unwrap_or_default());
+                let missed = nvidia(&known);
+                let changed = HOST.with_borrow_mut(|host| {
                     let host = host.as_mut()?;
                     let n = host.icons.len();
                     host.icons.retain(|i| IsWindow(Some(hwnd(i.hwnd))).as_bool());
-                    (n != host.icons.len()).then(|| (host.post.clone(), host.icons.clone()))
+                    let gone = n != host.icons.len();
+                    let new = missed.is_some_and(|(r, image)| apply(&mut host.icons, &r, |_| Some(image.clone())) == Some(true));
+                    (gone || new).then(|| (host.post.clone(), host.icons.clone()))
                 });
-                if let Some((p, i)) = dead {
+                if let Some((p, i)) = changed {
                     p(Event::Icons(i));
                 }
                 LRESULT(0)
