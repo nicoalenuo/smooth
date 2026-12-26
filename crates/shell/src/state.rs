@@ -317,7 +317,7 @@ pub struct Shot {
     pub away: bool,
 }
 
-/// What the pill is showing while closed; the first that applies.
+/// What the pill is showing while closed. Of what it says for a moment that is always the newest.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
     Volume,
@@ -685,6 +685,20 @@ impl State {
     pub fn told_by(&self, key: u32) -> Option<&Toast> {
         self.toasts.iter().find(|t| t.key == key)
     }
+    /// Show how loud it is, instead of what the pill has said before. `of`: an app and how loud that is, or everything.
+    pub fn say_volume(&mut self, of: Option<(String, f32)>, until: Instant) {
+        self.hint = None;
+        (self.volume_of, self.volume_until) = (of, Some(until));
+    }
+    pub fn say(&mut self, h: Hint) {
+        self.volume_until = None;
+        self.hint = Some(h);
+    }
+    /// Offer a screenshot. Something newer comes before it, but it is there again for the rest of its time.
+    pub fn say_shot(&mut self, s: Shot) {
+        (self.volume_until, self.hint) = (None, None);
+        self.shot = Some(s);
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
         if self.volume_until.is_some_and(|t| t > now) {
@@ -805,6 +819,25 @@ mod tests {
         st.volume_until = None;
         st.hint = Some(Hint { glyph: ' ', text: "x".into(), more: String::new(), act: Act::None, until: soon });
         assert!(st.news(true));
+    }
+    #[test]
+    fn the_pill_says_the_newest() {
+        let mut st = State::new(Config::default(), os::util::SystemLook::default());
+        let soon = Instant::now() + HOUR;
+        let hint = || Hint { glyph: ' ', text: "x".into(), more: String::new(), act: Act::None, until: soon };
+        let shot = Shot { id: 1, until: soon, away: false };
+        st.say_volume(None, soon);
+        assert_eq!(st.pill(), Pill::Volume);
+        st.say(hint());
+        assert_eq!(st.pill(), Pill::Hint);
+        st.say_volume(None, soon);
+        assert_eq!(st.pill(), Pill::Volume);
+        st.say_shot(shot);
+        assert_eq!(st.pill(), Pill::Shot);
+        st.say(hint());
+        assert_eq!(st.pill(), Pill::Hint);
+        st.hint = None;
+        assert_eq!(st.pill(), Pill::Shot, "back again, unlike what only said something");
     }
     #[test]
     fn a_notification_without_a_place_waits_for_one() {

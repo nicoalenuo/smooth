@@ -138,7 +138,7 @@ impl App {
             return;
         }
         crate::uia::announce(self, &format!("{text} {more}"));
-        self.st.hint = Some(Hint { glyph, text: text.into(), more: more.into(), act, until: Instant::now() + self.glance() });
+        self.st.say(Hint { glyph, text: text.into(), more: more.into(), act, until: Instant::now() + self.glance() });
         self.dirty |= topic::PILL;
     }
 

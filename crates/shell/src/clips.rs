@@ -158,7 +158,7 @@ impl App {
         }
         let away = !self.motion.flight().is_zero();
         let until = now + Duration::from_secs(self.st.look.seconds as u64) + self.motion.flight();
-        self.st.shot = Some(Shot { id, until, away });
+        self.st.say_shot(Shot { id, until, away });
         self.flight = away.then(|| Flight { picture: b, at: self.pointer(), width: 230.0, fresh: true });
         self.dirty |= topic::PILL | topic::NOTES;
     }
