@@ -258,7 +258,7 @@ In `%LOCALAPPDATA%\Smooth` (or the folder in `SMOOTH_HOME`):
 | | |
 |---|---|
 | `config.toml` | settings; a wrong value falls back alone, an unreadable file is kept as `config.broken.toml` |
-| `events.json`, `stash.json`, `screen.json` | your data |
+| `stash.json`, `screen.json` | your data |
 | `stash` | the screenshots |
 | `taskbar.txt` | there only while the taskbar is hidden |
 | `timer.json` | there only during an update: the timer that was running |

@@ -107,7 +107,6 @@ const LOOK: u64 = 6 * 60 * 60_000;
 #[derive(Default)]
 pub struct Unsaved {
     pub config: bool,
-    pub own: bool,
     pub stash: bool,
     pub screen: bool,
 }
@@ -238,7 +237,6 @@ impl App {
         gfx.shared.set_family(&cfg.look.font);
         let mut st = State::new(cfg, look);
         st.user = util::user_name();
-        st.own = store::load(&file("events.json"));
         st.stash = store::load(&file("stash.json"));
         st.screen = store::load(&file("screen.json"));
         st.battery = power::battery();
@@ -308,7 +306,6 @@ impl App {
             pins_were: vec![],
             quit: false,
         };
-        a.tidy();
         a.look();
         a.windows();
         a.build()?;
@@ -1999,9 +1996,6 @@ impl App {
         let mut ok = true;
         if u.config {
             ok &= st.cfg.save(&file("config.toml")).is_ok();
-        }
-        if u.own {
-            ok &= store::save(&file("events.json"), &st.own).is_ok();
         }
         if u.stash {
             ok &= store::save(&file("stash.json"), &st.stash).is_ok();

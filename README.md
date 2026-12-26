@@ -33,7 +33,7 @@ to tell. The clock opens the home panel:
 
 - timer and focus mode;
 - stash: your last screenshots, and the files and texts you dropped on the pill, ready to be dragged out again into any program;
-- notifications and calendar. “Dentist at 3 pm tomorrow” is enough to add an event.
+- notifications, and a calendar with the events of the addresses you add.
 
 Drag the cards and the tabs to arrange them. The tiles of the quick settings and the apps pinned in Start move the same way.
 
@@ -110,7 +110,7 @@ smooth.exe --install    copies it to your programs, with a shortcut
 The file is not signed, so Windows may warn about it the first time. To build it yourself, get [Rust](https://rustup.rs) and the
 Visual Studio C++ build tools, and run `cargo build --release`; the program is then in `target\release`.
 
-`--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it. Settings, events and the rest live in
+`--quit` ends it, and `--uninstall` (or *Installed apps* in Windows) removes it. Settings and the rest live in
 `%LOCALAPPDATA%\Smooth`; `config.toml` can be edited by hand.
 
 Needs Windows 11 on x64. So far it has run on one build of Windows, 26300.

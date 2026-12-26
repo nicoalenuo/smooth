@@ -15,7 +15,6 @@ use smooth_core::ics::Event;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, StashKind};
-use smooth_core::store::OwnEvent;
 use smooth_core::tasks::Task;
 use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
@@ -596,7 +595,6 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.stash.items[1].pinned = true;
     let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false };
     st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
-    st.own = vec![OwnEvent { title: "Call the bank".into(), start: day.at(17 * 60 + 30) }];
     st.weather = Some(Weather {
         temp: 17.0,
         feels: 15.4,

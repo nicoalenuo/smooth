@@ -8,7 +8,6 @@ use crate::views::topic;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
-use smooth_core::store::OwnEvent;
 use smooth_core::{quickadd, Rect};
 use smooth_platform::{apps, audio, clipboard, media, net, notify, power, taskbar, tray, util, wallpaper, wins};
 use std::time::{Duration, Instant};
@@ -226,12 +225,6 @@ impl App {
             Act::Month => {
                 self.st.month ^= true;
                 self.dirty |= topic::VIEW;
-            }
-            Act::EventDelete(i) => {
-                if i < self.st.own.len() {
-                    self.st.own.remove(i);
-                }
-                self.events_changed();
             }
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
@@ -486,12 +479,6 @@ impl App {
         }
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
     }
-    fn events_changed(&mut self) {
-        self.unsaved.own = true;
-        self.after(Tick::Save, 500);
-        self.dirty |= topic::AGENDA;
-    }
-
     /// Enter in a field, or the button next to it.
     pub fn submit(&mut self, f: Field) {
         let text = self.st.draft(f).trim().to_string();
@@ -501,15 +488,6 @@ impl App {
         };
         match f {
             Field::Search | Field::Filter => {}
-            Field::Agenda => {
-                let today = self.st.today();
-                let Some(e) = quickadd::parse(&text, today) else { return };
-                // On another day's page a day has to be named only to mean a different one.
-                let day = if e.day == today { self.st.day } else { e.day };
-                self.st.own.push(OwnEvent { title: e.title, start: day.at(e.minutes.unwrap_or(0)) });
-                self.events_changed();
-                clear(self);
-            }
             Field::Timer => {
                 if let Some(s) = quickadd::duration(&text) {
                     clear(self);
@@ -594,11 +572,5 @@ impl App {
         } else {
             self.cursor_tip(hex, x, y);
         }
-    }
-
-    /// What was long ago is not kept.
-    pub fn tidy(&mut self) {
-        let old = self.st.now - 90 * 86400;
-        self.st.own.retain(|e| e.start > old);
     }
 }

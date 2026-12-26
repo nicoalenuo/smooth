@@ -1,4 +1,4 @@
-//! Things the user keeps: own events, screen time. Plain JSON files, written atomically.
+//! Things that are kept: a timer, screen time. Plain JSON files, written atomically.
 use crate::date::Date;
 use serde::{de::DeserializeOwned, Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -77,12 +77,6 @@ impl KeptTimer {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct OwnEvent {
-    pub title: String,
-    pub start: i64,
-}
-
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct ScreenTime {
     /// Day → app → seconds.
@@ -120,10 +114,10 @@ mod tests {
     fn broken_file_is_kept() {
         let p = std::env::temp_dir().join(format!("smooth-test-{}.json", std::process::id()));
         std::fs::write(&p, "{oops").unwrap();
-        let v: Vec<OwnEvent> = load(&p);
+        let v: Vec<KeptTimer> = load(&p);
         assert!(v.is_empty() && p.with_extension("bad").exists());
-        save(&p, &vec![OwnEvent { title: "x".into(), start: 5 }]).unwrap();
-        assert_eq!(load::<Vec<OwnEvent>>(&p).len(), 1);
+        save(&p, &vec![KeptTimer { total: 5, ..Default::default() }]).unwrap();
+        assert_eq!(load::<Vec<KeptTimer>>(&p).len(), 1);
         let _ = std::fs::remove_file(&p);
         let _ = std::fs::remove_file(p.with_extension("bad"));
     }

@@ -9,7 +9,7 @@ use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::release::{Release, Version};
 use smooth_core::stash::Stash;
-use smooth_core::store::{OwnEvent, ScreenTime};
+use smooth_core::store::ScreenTime;
 use smooth_core::tasks::Task;
 use smooth_core::usage::Plan;
 use smooth_platform as os;
@@ -116,7 +116,6 @@ impl Tile {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Field {
     Search,
-    Agenda,
     Timer,
     WifiPassword,
     Town,
@@ -196,7 +195,6 @@ pub enum Act {
     CopyCode,
     Day(Date),
     Month,
-    EventDelete(usize),
     Field(Field),
     Submit(Field),
     Slide(Slide),
@@ -399,7 +397,6 @@ pub struct State {
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
     pub events: Vec<Event>,
-    pub own: Vec<OwnEvent>,
     pub stash: Stash,
     pub screen: ScreenTime,
     pub accounts: Vec<Plan>,
@@ -483,7 +480,6 @@ impl State {
             weather: None,
             towns: vec![],
             events: vec![],
-            own: vec![],
             stash: Default::default(),
             screen: Default::default(),
             accounts: vec![],
@@ -634,16 +630,15 @@ impl State {
     fn next_event(&self) -> Option<usize> {
         self.events.iter().position(|e| !e.all_day && e.start >= self.now - 300 && e.start <= self.now + 3600)
     }
-    /// Events of one day, own ones included, in order: start, end, title, place, index of an own event.
-    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, String, String, Option<usize>)> {
+    /// Events of one day, in order: start, end, title, place.
+    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, String, String)> {
         let (a, b) = (day.at(0), day.add(1).at(0));
         let mut v: Vec<_> = self
             .events
             .iter()
             .filter(|e| e.start < b && e.end.max(e.start + 1) > a)
-            .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone(), None))
+            .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone()))
             .collect();
-        v.extend(self.own.iter().enumerate().filter(|(_, e)| e.start >= a && e.start < b).map(|(i, e)| (e.start, e.start, e.title.clone(), String::new(), Some(i))));
         v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
         v
     }

@@ -35,11 +35,17 @@ fn weeks(st: &State) -> usize {
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
 fn agenda_height(st: &State) -> f32 {
-    let n = st.agenda(st.day).len();
-    if n == 0 {
-        40.0
+    match st.agenda(st.day).len() {
+        0 => 0.0,
+        n => 8.0 + n.min(4) as f32 * 40.0,
+    }
+}
+/// What is above the list: tabs to choose from, or only its name.
+fn list_head(st: &State) -> f32 {
+    if tabs(st).len() > 1 {
+        46.0
     } else {
-        n.min(4) as f32 * 40.0
+        28.0
     }
 }
 
@@ -48,8 +54,8 @@ fn cards(st: &State) -> Vec<(Card, f32)> {
     let h = &st.cfg.home;
     let tall = |c: Card| match c {
         Card::Timer => h.timer.then_some(52.0),
-        Card::Lists => tab(st).map(|_| 36.0 + 10.0 + LIST),
-        Card::Calendar => h.calendar.then(|| 34.0 + 22.0 + weeks(st) as f32 * 40.0 + 8.0 + agenda_height(st) + 8.0 + 40.0),
+        Card::Lists => tab(st).map(|_| list_head(st) + LIST),
+        Card::Calendar => h.calendar.then(|| 34.0 + 22.0 + weeks(st) as f32 * 40.0 + agenda_height(st)),
     };
     h.cards.iter().filter_map(|c| Some((*c, tall(*c)?))).collect()
 }
@@ -98,26 +104,33 @@ pub fn draw(ui: &mut Ui) {
 fn lists(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let Some(on) = tab(st) else { return };
-    let items: Vec<_> = tabs(st)
-        .into_iter()
-        .map(|t| {
-            let (name, n) = match t {
-                Tab::Stash => (tr("Stash"), 0),
-                Tab::Notes => (tr("Notifications"), st.unread()),
-            };
-            (if n > 0 { format!("{name}  {n}") } else { name.to_string() }, t == on, Act::Tab(t))
-        })
-        .collect();
-    let from = ui.out.spots.len();
-    ui.segments(a.cut_top(36.0), &items);
-    for (s, t) in ui.out.spots[from..].iter_mut().zip(tabs(st)) {
-        let t = Tile::Tab(t);
-        if st.moving.as_ref() == Some(&t) {
-            ui.out.ring = Some((s.r, 9.5));
+    let name = |t: Tab| {
+        let (name, n) = match t {
+            Tab::Stash => (tr("Stash"), 0),
+            Tab::Notes => (tr("Notifications"), st.unread()),
+        };
+        if n > 0 {
+            format!("{name}  {n}")
+        } else {
+            name.to_string()
         }
-        s.tile = Some(t);
+    };
+    let head = a.cut_top(list_head(st));
+    let all = tabs(st);
+    if all.len() > 1 {
+        let items: Vec<_> = all.iter().map(|t| (name(*t), *t == on, Act::Tab(*t))).collect();
+        let from = ui.out.spots.len();
+        ui.segments(rect(head.x, head.y, head.w, 36.0), &items);
+        for (s, t) in ui.out.spots[from..].iter_mut().zip(all) {
+            let t = Tile::Tab(t);
+            if st.moving.as_ref() == Some(&t) {
+                ui.out.ring = Some((s.r, 9.5));
+            }
+            s.tile = Some(t);
+        }
+    } else {
+        ui.text(&name(on), head.inset(4.0, 0.0), 12.5, 600, ui.c.dim);
     }
-    a.cut_top(10.0);
     let list = a;
     let rows = rows(st, on);
     if rows == 0 {
@@ -284,21 +297,15 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     }
     a.cut_top(8.0);
     let list = st.agenda(st.day);
-    if list.is_empty() {
-        ui.text(tr("Nothing planned"), a.cut_top(40.0).inset(4.0, 0.0), 13.0, 400, c.dim);
-    }
-    for (i, (start, end, title, place, own)) in list.iter().take(4).enumerate() {
+    for (i, (start, end, title, place)) in list.iter().take(4).enumerate() {
         let mut r = a.cut_top(40.0).inset(0.0, 2.0);
         ui.p.fill(r, 11.0, c.card);
-        let all_day = end - start >= 86400 || minutes(*start) == 0 && (own.is_some() || end > start && minutes(*end) == 0);
+        let all_day = end - start >= 86400 || minutes(*start) == 0 && end > start && minutes(*end) == 0;
         let past = if all_day { st.day < today } else { *end.max(start) < st.now };
         ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });
         r.cut_left(18.0);
         let when = if all_day { tr("All day").to_string() } else { clock(minutes(*start), st.h24()) };
         ui.text(&when, r.cut_left(62.0), 12.5, 600, c.dim);
-        if let Some(k) = own {
-            ui.icon_button(r.cut_right(32.0).center(26.0, 26.0), g::CLOSE, tr("Delete"), Act::EventDelete(*k));
-        }
         if i == 3 && list.len() > 4 {
             ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0).inset(6.0, 0.0), 12.0, 600, c.dim);
         }
@@ -308,7 +315,4 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
             ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), 12.0, 400, c.faint);
         }
     }
-    a.cut_top(8.0);
-    let hint = if st.day == today { tr("Add to today: lunch 13:00") } else { tr("Add to this day: lunch 13:00") };
-    ui.field(a.cut_top(40.0), Field::Agenda, hint, Some(g::ADD), 13.0);
 }
