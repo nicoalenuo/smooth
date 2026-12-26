@@ -413,6 +413,8 @@ impl App {
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
         self.hush();
+        // Shown twice they would be a nuisance. Those we cannot read Windows has to show.
+        os::banner::hide(self.st.cfg.alerts.in_pill && !self.st.notes_denied && !self.run.trial && !self.run.hands_off);
         let now = Instant::now();
         if self.screens.iter().any(|s| s.behind.is_some_and(|t| now >= t)) {
             self.dirty |= topic::CLOCK;
@@ -1740,7 +1742,10 @@ impl App {
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
                 for n in fresh.into_iter().rev() {
-                    self.toast(n);
+                    // Its buttons are only there.
+                    if !(n.waits && os::banner::let_out()) {
+                        self.toast(n);
+                    }
                 }
             }
         }
@@ -1788,7 +1793,7 @@ impl App {
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
+        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None, waits: false };
         self.st.toast = Some(Toast { note: n, until: Instant::now() + Duration::from_secs(self.st.look.seconds as u64) });
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
@@ -1899,7 +1904,7 @@ impl App {
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, waits: false });
                 }
             }
         }
@@ -2050,6 +2055,7 @@ impl App {
         if self.hush == Some(true) && !self.run.hands_off {
             os::quiet::set(false);
         }
+        os::banner::hide(false);
         audio::stop_listening();
         keys::stop();
         tray::stop();

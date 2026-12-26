@@ -64,12 +64,20 @@ pub fn face(xml: &str) -> Option<Face> {
 /// Where a click on it leads, if that is an address anybody can open. Everything else in `launch` is
 /// for the program that sent it.
 pub fn link(xml: &str) -> Option<String> {
-    let rest = &xml[xml.find("<toast")? + 6..];
-    let tag = &rest[..end_of_tag(rest)?];
-    if !tag.starts_with(char::is_whitespace) || !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") {
+    let tag = head(xml)?;
+    if !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") {
         return None;
     }
     attr(tag, "launch").filter(|l| is_link(l))
+}
+/// Does it stay until somebody answers it, with the buttons it has? Calls, alarms and reminders do.
+pub fn waits(xml: &str) -> bool {
+    head(xml).and_then(|tag| attr(tag, "scenario")).is_some_and(|s| ["incomingCall", "alarm", "reminder"].iter().any(|k| s.eq_ignore_ascii_case(k)))
+}
+/// What the notification as a whole says about itself.
+fn head(xml: &str) -> Option<&str> {
+    let rest = &xml[xml.find("<toast")? + 6..];
+    Some(&rest[..end_of_tag(rest)?]).filter(|t| t.starts_with(char::is_whitespace))
 }
 /// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path.
 fn is_link(s: &str) -> bool {
@@ -191,6 +199,21 @@ mod tests {
             r#"<toast activationType="protocol" launch="1a:b"/>"#,
         ] {
             assert_eq!(link(x), None, "{x}");
+        }
+    }
+    #[test]
+    fn knows_what_waits_for_an_answer() {
+        for (x, is) in [
+            (r#"<toast scenario="incomingCall"><visual/></toast>"#, true),
+            ("<?xml version='1.0'?><toast launch='a>b' scenario = 'Alarm'/>", true),
+            (r#"<toast scenario="reminder">"#, true),
+            (r#"<toast scenario="urgent"/>"#, false),
+            (r#"<toast><visual scenario="alarm"/></toast>"#, false),
+            ("<toast>", false),
+            ("<toast scenario=", false),
+            ("", false),
+        ] {
+            assert_eq!(waits(x), is, "{x}");
         }
     }
     #[test]

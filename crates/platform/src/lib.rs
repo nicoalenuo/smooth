@@ -5,6 +5,7 @@
 pub mod apps;
 pub mod audio;
 pub mod band;
+pub mod banner;
 pub mod clipboard;
 pub mod files;
 pub mod image;

@@ -327,9 +327,11 @@ fn rows(l: &mut List, p: Page) {
         Page::Alerts => {
             l.section(tr("Notifications"));
             l.switch(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), st.quiet, Act::Quiet(!st.quiet));
-            l.toggle(tr("Show in the pill"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
+            l.toggle(tr("Show in the pill"), tr("Instead of the banners of Windows"), cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
-            l.section(tr("From other programs"));
+            if st.notes_denied || !cfg.alerts.muted.is_empty() {
+                l.section(tr("From other programs"));
+            }
             for id in &cfg.alerts.muted {
                 let k = id.clone();
                 l.button(&st.app_name(id), "", tr("Unmute"), Act::Set(Rc::new(move |c| c.alerts.muted.retain(|x| *x != k))));
@@ -337,7 +339,6 @@ fn rows(l: &mut List, p: Page) {
             if st.notes_denied {
                 l.button(tr("Windows is not sharing notifications"), "", tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
             }
-            l.button(tr("Windows shows its own banners too"), "", tr("Open settings"), Act::Url("ms-settings:notifications".into()));
         }
         Page::Keys => {
             l.section(tr("Taken over from Windows"));

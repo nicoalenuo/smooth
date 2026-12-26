@@ -708,7 +708,7 @@ mod tests {
         let mut st = State::new(Config::default(), os::util::SystemLook::default());
         let soon = Instant::now() + std::time::Duration::from_secs(60);
         assert!(!st.news(false) && !st.news(true));
-        let note = |id, aumid: &str| os::notify::Note { id, app: "x".into(), aumid: aumid.into(), title: "x".into(), body: String::new(), at: 0, face: None, link: None };
+        let note = |id, aumid: &str| os::notify::Note { id, app: "x".into(), aumid: aumid.into(), title: "x".into(), body: String::new(), at: 0, face: None, link: None, waits: false };
         for n in [note(7, "chat"), note(7, ""), note(0, "tray")] {
             st.toast = Some(Toast { note: n, until: soon });
             assert!(st.news(false) && !st.news(true));
@@ -748,7 +748,7 @@ mod tests {
     #[test]
     fn a_program_with_much_to_say_takes_one_row() {
         let mut st = State::new(Config::default(), os::util::SystemLook::default());
-        let note = |id, app: &str, aumid: &str| os::notify::Note { id, app: app.into(), aumid: aumid.into(), title: "x".into(), body: String::new(), at: 0, face: None, link: None };
+        let note = |id, app: &str, aumid: &str| os::notify::Note { id, app: app.into(), aumid: aumid.into(), title: "x".into(), body: String::new(), at: 0, face: None, link: None, waits: false };
         st.notes = vec![note(5, "Chat", "chat"), note(4, "Mail", ""), note(3, "Chat", "chat"), note(2, "Chat", "chat"), note(1, "Other", "")];
         let rows = |st: &State| st.note_rows().iter().map(|r| (r.0.id, r.1)).collect::<Vec<_>>();
         assert_eq!(rows(&st), [(5, 2), (4, 0), (1, 0)]);
