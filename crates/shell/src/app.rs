@@ -416,6 +416,10 @@ impl App {
     }
 
     fn refresh(&mut self, dirty: u32) {
+        self.shown.over = match self.hover {
+            Some((h, Slot::Bar(i), _)) => Some((h, i)),
+            _ => None,
+        };
         let mut failed = false;
         for s in &mut self.screens {
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();

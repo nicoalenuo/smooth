@@ -16,6 +16,10 @@ pub const STRIP: f32 = bar::H + MARGIN * 2.0 - 4.0;
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
+    around(st, sh, ctx, grown, None)
+}
+/// The same, where the pill does not move `still` when it comes: the island under the pointer.
+pub fn around(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>, still: Option<Island>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
     let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
@@ -42,11 +46,20 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
     let mut placed = row(&items, ctx.w, GAP);
-    // What the pill says for a moment does not move the music, only what is on the other side of it.
+    // What the pill says for a moment does not move the island somebody points at, or else the music. Those on the other
+    // side of it make room.
     if let Some(at) = items.iter().position(|i| i.kind == Island::Pill).filter(|_| grown.is_none() && !st.cfg.home.stash) {
         let pill = items.remove(at);
-        let left = items.iter().position(|i| i.kind == Island::Music).is_some_and(|m| m >= at);
-        placed = join(&row(&items, ctx.w, GAP), at, pill, left, ctx.w, GAP, MARGIN).unwrap_or(placed);
+        let find = |k: Island| items.iter().position(|i| i.kind == k);
+        let held = still.and_then(find).or_else(|| find(Island::Music));
+        let rest = row(&items, ctx.w, GAP);
+        placed = join(&rest, at, pill, held.is_some_and(|h| h >= at), ctx.w, GAP, MARGIN).unwrap_or_else(|| {
+            // No room on that side. Then all of them move, as little as possible.
+            let (Some(h), Some(end)) = (held, placed.last().map(|p| p.x + p.w)) else { return placed };
+            let now = placed[if h >= at { h + 1 } else { h }].x;
+            let by = (rest[h].x - now).min(ctx.w - MARGIN - end).max(MARGIN - placed[0].x);
+            placed.into_iter().map(|p| Placed { x: p.x + by, ..p }).collect()
+        });
     }
     if let Some((i, s)) = grown {
         // A panel stays over its island, and one from the side opens away from the pill.
@@ -190,6 +203,32 @@ mod tests {
             assert_eq!(music, alone);
             assert_eq!(pill.x > music.unwrap().x, music_first);
             smooth_core::layout::move_to(&mut st.cfg.bar.order, &Island::Music, &Island::Pill);
+        }
+    }
+
+    #[test]
+    fn the_pill_does_not_move_what_is_under_the_pointer() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(2560.0, 1440.0);
+        st.cfg.home.stash = false;
+        st.cfg.bar.order = vec![Island::System, Island::Apps, Island::Status, Island::Pill, Island::Music];
+        let at = std::time::Instant::now();
+        st.track = Some(smooth_platform::media::Track { app: "x".into(), title: "Song".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_seek: false });
+        let rest = islands(&st, &sh, &mut ctx, None);
+        st.volume_until = Some(at + std::time::Duration::from_secs(60));
+        let least: f32 = rest.iter().map(|r| r.1.w + GAP).sum::<f32>() + bar::size(&st, &sh, ctx, Island::Pill).0 + 2.0 * MARGIN;
+        for (w, exact) in [(2560.0, true), (least + 40.0, false)] {
+            ctx.w = w;
+            st.volume_until = None;
+            let rest = islands(&st, &sh, &mut ctx, None);
+            st.volume_until = Some(at + std::time::Duration::from_secs(60));
+            for (i, r) in &rest {
+                let v = around(&st, &sh, &mut ctx, None, Some(*i));
+                assert_eq!(v.len(), rest.len() + 1);
+                assert!(v[0].1.x >= MARGIN && v[v.len() - 1].1.right() <= w - MARGIN, "{v:?}");
+                let x = v.iter().find(|p| p.0 == *i).unwrap().1.x;
+                assert!(if exact { x == r.x } else { (x - r.x).abs() < 200.0 }, "{i:?} went from {} to {x}", r.x);
+            }
         }
     }
 

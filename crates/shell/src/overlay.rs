@@ -116,6 +116,8 @@ pub struct Shown {
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32)>,
     pub cargo: Option<Cargo>,
+    /// The island under the pointer, and in which window.
+    pub over: Option<(isize, Island)>,
 }
 
 /// The layers of a screen, from the top.
@@ -168,6 +170,10 @@ pub struct Overlay {
     alone: bool,
     /// What was out of sight goes to its new place unseen.
     unseen: bool,
+    /// The pill says something, and this is what was under the pointer when it came: it stays where it is until the pill
+    /// has gone.
+    said: bool,
+    still: Option<Island>,
     /// Islands on their way out stay as they were. From when on they can catch up, and with what.
     pub behind: Option<Instant>,
     missed: u32,
@@ -232,6 +238,8 @@ impl Overlay {
             side: Side::Here,
             alone: false,
             unseen: false,
+            said: false,
+            still: None,
             behind: None,
             missed: 0,
             owed: 0,
@@ -300,7 +308,7 @@ impl Overlay {
 
     /// Where the islands go.
     fn places(&mut self, st: &State, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-        let mut places = layout::islands(st, &self.gfx.shared, &mut self.ctx, grown);
+        let mut places = layout::around(st, &self.gfx.shared, &mut self.ctx, grown, self.still);
         if self.alone {
             if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
                 p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
@@ -339,6 +347,10 @@ impl Overlay {
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.tip));
         let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
+        let said = !st.pill_rests();
+        if said != std::mem::replace(&mut self.said, said) {
+            self.still = shown.over.filter(|o| said && o.0 == self.input).map(|o| o.1);
+        }
         let mut places = self.places(st, grown);
         // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
         if matches!(panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Tray))) {
