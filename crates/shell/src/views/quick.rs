@@ -18,8 +18,6 @@ const BUTTON: f32 = 48.0;
 const TILE: f32 = BUTTON + 22.0;
 /// The volume, and the brightness.
 const SLIDER: f32 = 38.0;
-/// Their corners, and those of the tiles: they are larger than other buttons.
-const SOFT: f32 = 12.0;
 /// The name of a page and what follows it.
 const HEAD: f32 = space::HEAD + GAP;
 const TRAY: f32 = 42.0;
@@ -231,16 +229,16 @@ fn tile(ui: &mut Ui, r: Rect, t: Switch) {
     let lit = f.on == Some(true);
     let ink = if lit { c.on_accent } else { c.text };
     let mut b = rect(r.x, r.y, r.w, BUTTON);
-    ui.p.fill(b, SOFT, if lit { c.accent } else { c.track });
+    ui.p.fill(b, space::ROUND, if lit { c.accent } else { c.track });
     let says = if f.now.is_empty() { f.title.to_string() } else { format!("{}: {}", f.title, f.now) };
-    let s = ui.spot(b, &says, SOFT, f.act);
+    let s = ui.spot(b, &says, space::ROUND, f.act);
     s.role = f.on.map_or(Role::Button, Role::Toggle);
     s.tip = Some(says);
     if let Some(m) = f.more {
         let arrow = b.cut_right(40.0);
         ui.p.fill(rect(arrow.x, arrow.y + 12.0, 1.0, arrow.h - 24.0), 0.0, ink.alpha(0.2));
         ui.p.icon(g::RIGHT, arrow, 11.0, ink);
-        ui.spot(arrow, &format!("{}: {}", f.title, tr("more")), SOFT, m);
+        ui.spot(arrow, &format!("{}: {}", f.title, tr("more")), space::ROUND, m);
     }
     ui.p.icon(f.glyph, b, 18.0, ink);
     ui.center(f.label, rect(r.x, r.y + BUTTON + 4.0, r.w, 16.0), font::SMALL, 400, c.text);
@@ -252,21 +250,21 @@ fn main(ui: &mut Ui, mut a: Rect) {
         for (t, r) in row.iter().zip(a.cut_top(TILE).inset(ROW, 0.0).columns(COLS, GAP)) {
             let from = ui.out.spots.len();
             tile(ui, r, *t);
-            ui.tile(from, r, SOFT, Tile::Switch(*t));
+            ui.tile(from, r, space::ROUND, Tile::Switch(*t));
         }
         a.cut_top(GAP);
     }
     if let Some(s) = brightness(st, ui.ctx) {
-        ui.thick_slider(a.cut_top(SLIDER).inset(ROW, 0.0), SOFT, s.level, g::SUN, tr("Brightness"), Slide::Brightness(s.monitor));
+        ui.thick_slider(a.cut_top(SLIDER).inset(ROW, 0.0), s.level, g::SUN, tr("Brightness"), Slide::Brightness(s.monitor));
         a.cut_top(GAP);
     }
     let mut volume = a.cut_top(SLIDER).inset(ROW, 0.0);
     let button = volume.cut_right(SLIDER);
     volume.cut_right(6.0);
-    ui.thick_slider(volume, SOFT, if st.sound.muted { 0.0 } else { st.sound.volume }, volume_glyph(st), tr("Volume"), Slide::Volume);
+    ui.thick_slider(volume, if st.sound.muted { 0.0 } else { st.sound.volume }, volume_glyph(st), tr("Volume"), Slide::Volume);
     // The sign in it mutes.
     let label = if st.sound.muted { tr("Unmute") } else { tr("Mute") };
-    let mute = ui.spot(rect(volume.x, volume.y, volume.h, volume.h), label, SOFT, Act::Mute);
+    let mute = ui.spot(rect(volume.x, volume.y, volume.h, volume.h), label, space::ROUND, Act::Mute);
     mute.role = Role::Toggle(st.sound.muted);
     mute.tip = Some(label.into());
     let label = tr("Sound");

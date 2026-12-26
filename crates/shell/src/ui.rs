@@ -386,10 +386,10 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.slides(r, v, label, slide);
     }
     /// A large one with a sign in it.
-    pub fn thick_slider(&mut self, r: Rect, radius: f32, value: f32, glyph: char, label: &str, slide: Slide) {
+    pub fn thick_slider(&mut self, r: Rect, value: f32, glyph: char, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);
-        self.p.fill(r, radius, self.c.track);
-        self.p.fill(rect(r.x, r.y, r.h + (r.w - r.h) * v, r.h), radius, self.c.accent);
+        self.p.fill(r, space::ROUND, self.c.track);
+        self.p.fill(rect(r.x, r.y, r.h + (r.w - r.h) * v, r.h), space::ROUND, self.c.accent);
         self.p.icon(glyph, rect(r.x, r.y, r.h, r.h), 17.0, self.c.on_accent);
         self.slides(r, v, label, slide);
     }
