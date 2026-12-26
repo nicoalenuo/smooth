@@ -2,11 +2,13 @@
 use crate::state::*;
 use crate::ui::g;
 use crate::views::start::ROWS;
+use smooth_core::catalog::Go;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
 
-/// Pages of Windows settings people look for, with words they might type.
+/// Pages of Windows settings people look for, in the language of this program. Windows has a much longer list, but only in
+/// its own.
 const PAGES: &[(&str, &str, char)] = &[
     ("Display", "ms-settings:display", g::SCREEN),
     ("Sound", "ms-settings:sound", g::SPEAKER),
@@ -94,6 +96,41 @@ pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     hit(&f.name, &dir, IconRef::File(f.path.clone()), (kind, Scope::Files), Act::Url(f.path.clone()), 60)
 }
 
+/// What Windows lists as its settings.
+fn settings(st: &State, q: &str) -> Vec<Hit> {
+    let words: Vec<String> = search::words(q).split_whitespace().map(|w| format!(" {w}")).collect();
+    if words.is_empty() {
+        return vec![];
+    }
+    let mut v: Vec<Hit> = st
+        .settings
+        .iter()
+        .filter(|s| words.iter().all(|w| s.words.contains(w.as_str())))
+        .map(|s| {
+            let act = Act::Setting(s.go.clone());
+            // Found by its name, or only by the words that go with it.
+            let named = search::score(q, &s.name).filter(|s| *s >= 300).map_or(250, |s| s - 45);
+            let score = named + switch(st, &act).is_some() as i32 * 250;
+            hit(&s.name, tr("Windows settings"), IconRef::Glyph(s.glyph.unwrap_or(g::SETTINGS)), (tr("Settings"), Scope::Settings), act, score)
+        })
+        .collect();
+    v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
+    // Among everything else they must leave room for the files.
+    v.truncate(if st.scope == Scope::Settings { ROWS } else { 3 });
+    v
+}
+/// The switch next to a setting that can be changed right here.
+pub fn switch(st: &State, act: &Act) -> Option<(bool, Act)> {
+    let Act::Setting(Go::Page(page)) = act else { return None };
+    if page.contains("target=SystemSettings_Device_BluetoothRadioToggle&") {
+        st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on)))
+    } else if page == "page=SettingsPageNetworkWiFi" {
+        st.net.wifi.map(|on| (on, Act::Wifi(!on)))
+    } else {
+        None
+    }
+}
+
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
 pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let q = query.trim();
@@ -140,11 +177,13 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), (tr("Command"), Scope::Settings), act, s - 30));
         }
     }
-    for (name, url, glyph) in PAGES {
+    let found = settings(st, q);
+    for (name, url, glyph) in PAGES.iter().filter(|_| found.is_empty()) {
         if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
             v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), (tr("Settings"), Scope::Settings), Act::Url(url.to_string()), s - 45));
         }
     }
+    v.extend(found);
     for w in &st.wins {
         if q.chars().count() >= 3 {
             if let Some(s) = search::score(q, &w.title).filter(|s| *s > 100) {
@@ -199,6 +238,25 @@ mod tests {
         assert_eq!(first("timer 10"), "Timer 10m");
         assert_eq!(first("shut"), "Shut down");
         assert!(results(&st, "  ").is_empty());
+    }
+    #[test]
+    fn settings_of_windows_are_found_and_switched() {
+        let mut st = state();
+        let one = |name: &str, more: &str, go: &str| smooth_platform::settings::Setting { name: name.into(), words: search::words(&format!("{name} {more}")), glyph: None, go: Go::Page(go.into()) };
+        st.settings = vec![
+            one("Bluetooth y otros dispositivos", "", "page=SettingsPageDevices"),
+            one("Activar Bluetooth", "encender", "page=SettingsPageDevices&target=SystemSettings_Device_BluetoothRadioToggle&ActivationType=Search"),
+            one("Pantalla", "monitor;bluetooth", "page=SettingsPageDisplay"),
+            one("Mouse", "bluetooth", "page=SettingsPageMouse"),
+        ];
+        st.net.bluetooth = Some(true);
+        let v = results(&st, "bluetoo");
+        assert_eq!((v.len(), v[0].title.as_str()), (3, "Activar Bluetooth"));
+        assert!(matches!(switch(&st, &v[0].act), Some((true, Act::Bluetooth(false)))));
+        assert!(switch(&st, &v[1].act).is_none());
+        assert_eq!(results(&st, "encender blue").len(), 1);
+        st.scope = Scope::Settings;
+        assert_eq!(results(&st, "bluetoo").len(), 4);
     }
     #[test]
     fn pinning_can_be_taken_back() {

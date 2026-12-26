@@ -123,6 +123,7 @@ Windows hides the network list = Windows ukrywa listę sieci
 Allow location access for desktop apps = Zezwól aplikacjom klasycznym na dostęp do lokalizacji
 Looking for networks… = Szukam sieci…
 Devices = Urządzenia
+Device batteries = Baterie urządzeń
 Bluetooth is off = Bluetooth jest wyłączony
 No paired devices = Brak sparowanych urządzeń
 Charging = Ładowanie

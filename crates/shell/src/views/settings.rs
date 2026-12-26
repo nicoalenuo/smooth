@@ -212,6 +212,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Ai => tr("AI limits"),
         Island::ScreenTime => tr("Screen time"),
         Island::Wallpaper => tr("Wallpaper"),
+        Island::Batteries => tr("Device batteries"),
     }
 }
 

@@ -75,6 +75,7 @@ pub fn topics(w: &What) -> u32 {
     match w {
         What::Island(I::Pill) => PILL | MEDIA | TIMER | NOTES | ICONS | AGENDA | CLOCK | SOUND | LISTS,
         What::Island(I::Status) => CLOCK | NOTES | NET | SOUND | POWER | WEATHER | PRIVACY,
+        What::Island(I::Batteries) => NET,
         What::Island(I::Tray) => TRAY | ICONS,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::System | I::Network) => STATS,
@@ -85,7 +86,7 @@ pub fn topics(w: &What) -> u32 {
         What::Widget(_) => VIEW,
         What::Home => TIMER | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | UPDATE,
         What::Music => PLAYERS | MEDIA | ICONS | APPS | VIEW,
-        What::Start => SEARCH | ICONS | APPS | EDIT | VIEW,
+        What::Start => SEARCH | NET | ICONS | APPS | EDIT | VIEW,
         What::Code => PILL | VIEW,
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,

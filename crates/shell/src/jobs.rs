@@ -49,6 +49,7 @@ pub enum Msg {
     Name(String, String),
     Recent(Vec<(String, String)>),
     Files(String, Vec<os::files::Hit>),
+    Settings(Vec<os::settings::Setting>),
     Weather(Option<Weather>),
     Towns(Vec<Town>),
     Events(Vec<Event>),
@@ -267,6 +268,15 @@ pub fn recent(link: &Link) {
 pub fn wallpapers(link: &Link) {
     let link = link.clone();
     thread("wallpapers", move || link.send(Msg::Wallpapers(os::wallpaper::choices(60))));
+}
+
+/// The settings of Windows, once: they do not change while it runs.
+pub fn settings(link: &Link) {
+    static ASKED: AtomicBool = AtomicBool::new(false);
+    if !ASKED.swap(true, SeqCst) {
+        let link = link.clone();
+        thread("settings", move || link.send(Msg::Settings(os::settings::all())));
+    }
 }
 
 static QUERY: AtomicU64 = AtomicU64::new(0);

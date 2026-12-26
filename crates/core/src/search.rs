@@ -78,6 +78,19 @@ fn word_score(q: &[char], low: &[char], start: &dyn Fn(usize) -> bool) -> Option
         .max()
 }
 
+/// The words of a text, folded, each after a space. So " blu" is found where a word begins with it.
+pub fn words(s: &str) -> String {
+    let mut out = String::from(" ");
+    for c in s.chars() {
+        if c.is_alphanumeric() {
+            out.push(fold(c));
+        } else if !out.ends_with(' ') {
+            out.push(' ');
+        }
+    }
+    out
+}
+
 pub fn encode(s: &str) -> String {
     s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-_.~".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
@@ -100,6 +113,11 @@ mod tests {
         assert_eq!(best("qqq", &apps), None);
         assert_eq!(best("", &apps), None);
         assert!(score("steam", "Steam") > score("steam", "Steam Support Center"));
+    }
+    #[test]
+    fn words_can_be_found_by_their_beginning() {
+        assert_eq!(words("Configuración de Wi-Fi;red"), " configuracion de wi fi red");
+        assert_eq!(words(" - "), " ");
     }
     #[test]
     fn addresses_are_plain_text() {

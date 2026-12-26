@@ -219,6 +219,7 @@ pub enum Act {
     Wallpaper(String),
     ScreenDay(i64),
     Url(String),
+    Setting(smooth_core::catalog::Go),
     Reveal(String),
     Copy(String),
     Town(Town),
@@ -359,6 +360,8 @@ pub struct State {
     pub user: String,
 
     pub apps: Vec<os::apps::App>,
+    /// What the Settings app of Windows has; empty until Start opens for the first time.
+    pub settings: Vec<os::settings::Setting>,
     pub wins: Vec<os::wins::Win>,
     /// Window → app id.
     pub owner: HashMap<isize, String>,
@@ -460,6 +463,7 @@ impl State {
             now,
             user: String::new(),
             apps: vec![],
+            settings: vec![],
             wins: vec![],
             owner: Default::default(),
             names: Default::default(),

@@ -75,7 +75,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, it says them when pointed at.
-        s.tip = (i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
+        s.tip = (i == Island::Batteries || i == Island::Ai && st.cfg.ai.detail == Detail::Rings).then(|| s.detail.clone());
     }
     island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
@@ -98,6 +98,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::ScreenTime => span(st.screen.total(Date::of(st.now))),
+        Island::Batteries => charged(st).map(|(d, b)| format!("{} {b}%", d.name)).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
 }
@@ -129,6 +130,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Ai => w("AI limits"),
         Island::ScreenTime => w("Screen time"),
         Island::Wallpaper => w("Wallpaper"),
+        Island::Batteries => Some((tr("Device batteries").to_string(), Act::Toggle(What::Quick(Quick::Bluetooth)))),
         Island::Status | Island::Apps | Island::Tray => None,
     }
 }
@@ -209,6 +211,22 @@ pub fn net_glyph(st: &State) -> char {
         g::ETHERNET
     }
 }
+/// The devices in use that tell how full their battery is.
+fn charged(st: &State) -> impl Iterator<Item = (&smooth_platform::net::Bluetooth, u8)> {
+    st.net.devices.iter().filter(|d| d.connected).filter_map(|d| Some((d, d.battery?)))
+}
+pub fn device_glyph(d: &smooth_platform::net::Bluetooth) -> char {
+    use smooth_platform::net::Kind;
+    match d.kind {
+        Kind::Headphones => g::HEADPHONES,
+        Kind::Speaker => g::SPEAKER,
+        Kind::Gamepad => g::GAMEPAD,
+        Kind::Mouse => g::MOUSE,
+        Kind::Keyboard => g::KEYBOARD,
+        Kind::Phone => g::PHONE,
+        Kind::Other => g::BLUETOOTH,
+    }
+}
 pub fn volume_glyph(st: &State) -> char {
     let s = &st.sound;
     match (s.volume * 100.0) as u32 {
@@ -266,6 +284,27 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Pill => return pill(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
+        Island::Batteries => {
+            // As far from the ends as from the top, so that one alone sits in the middle of a circle.
+            for (n, (d, b)) in charged(st).enumerate() {
+                f.gap(if n == 0 { 6.0 } else { 7.0 });
+                f.add(28.0, |ui, r| {
+                    let col = if b <= 15 {
+                        c.bad
+                    } else if b <= 30 {
+                        c.warn
+                    } else {
+                        c.good
+                    };
+                    ui.p.ring(r.cx(), r.cy(), 13.0, 2.4, b as f32 / 100.0, col, c.track);
+                    ui.p.icon(device_glyph(d), r, 13.0, c.text);
+                });
+            }
+            if f.x > 0.0 {
+                f.gap(6.0);
+            }
+            return;
+        }
         Island::Status => {
             f.gap(6.0);
             let chunk = |f: &mut Flow, label: &str, detail: String, act: Act, draw: &mut dyn FnMut(&mut Flow)| {
@@ -341,8 +380,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     gauge(f, v, g::DISK);
                     f.gap(7.0);
                     f.text(&bytes(d.free), 13.0, 600, c.text);
-                    f.gap(5.0);
-                    f.text(tr("free"), 12.5, 400, c.dim);
                 }
                 DiskShows::Activity => {
                     gauge(f, d.busy, g::DISK);

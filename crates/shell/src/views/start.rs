@@ -183,6 +183,10 @@ fn results(ui: &mut Ui, mut a: Rect) {
         let size = if best { 38.0 } else { 26.0 };
         ui.picture(&h.icon, r.cut_left(size).center(size, size));
         r.cut_left(12.0);
+        if let Some((on, act)) = crate::search::switch(st, &h.act) {
+            ui.toggle(r.cut_right(42.0).center(42.0, 30.0), 0.0, 12.0, on, &h.title, act);
+            r.cut_right(8.0);
+        }
         if let Some(act) = menu {
             ui.icon_button(r.cut_right(30.0).center(30.0, 30.0), g::MORE, tr("More options"), act);
             r.cut_right(8.0);

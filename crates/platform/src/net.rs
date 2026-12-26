@@ -21,9 +21,36 @@ pub struct Wifi {
     /// What Windows calls it; not always the name of the network.
     pub profile: String,
 }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub enum Kind {
+    Headphones,
+    Speaker,
+    Gamepad,
+    Mouse,
+    Keyboard,
+    Phone,
+    #[default]
+    Other,
+}
+impl Kind {
+    /// From what Windows calls it, such as `Input.Gaming.Gamepad`.
+    fn of(category: &str) -> Kind {
+        let all = [
+            ("Headphone", Kind::Headphones),
+            ("Headset", Kind::Headphones),
+            ("Gam", Kind::Gamepad),
+            ("Mouse", Kind::Mouse),
+            ("Keyboard", Kind::Keyboard),
+            ("Phone", Kind::Phone),
+            ("Audio", Kind::Speaker),
+        ];
+        all.into_iter().find(|k| category.contains(k.0)).map_or(Kind::Other, |k| k.1)
+    }
+}
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Bluetooth {
     pub name: String,
+    pub kind: Kind,
     pub connected: bool,
     pub battery: Option<u8>,
 }
@@ -51,6 +78,8 @@ pub enum Cmd {
     Refresh,
     /// Look around for networks and devices.
     Scan,
+    /// Only the devices that are paired.
+    Devices,
     WifiPower(bool),
     BluetoothPower(bool),
     Connect(String, Option<String>),
@@ -217,15 +246,21 @@ fn profile(ssid: &str, password: &str) -> String {
 
 fn paired() -> Vec<Bluetooth> {
     const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
+    const CATEGORY: &HSTRING = h!("System.Devices.Aep.Category");
     const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
     let ask = |selector: Result<HSTRING>| -> Result<Vec<Bluetooth>> {
-        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone()].into();
+        let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone(), CATEGORY.clone()].into();
         let all = DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&selector?, &props)?.join()?;
         Ok(all
             .into_iter()
             .filter_map(|d| {
                 let on = d.Properties().ok()?.Lookup(CONNECTED).ok().and_then(|v| v.cast::<windows::Foundation::IReference<bool>>().ok()?.Value().ok()).unwrap_or(false);
-                Some(Bluetooth { name: d.Name().ok()?.to_string(), connected: on, battery: None })
+                let mut names = Array::<HSTRING>::new();
+                if let Some(v) = d.Properties().ok()?.Lookup(CATEGORY).ok().and_then(|v| v.cast::<windows::Foundation::IPropertyValue>().ok()) {
+                    let _ = v.GetStringArray(&mut names);
+                }
+                let kind = names.iter().map(|n| Kind::of(&n.to_string())).find(|k| *k != Kind::Other).unwrap_or_default();
+                Some(Bluetooth { name: d.Name().ok()?.to_string(), kind, connected: on, battery: None })
             })
             .collect())
     };
@@ -285,6 +320,7 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
         let mut cmd = Cmd::Refresh;
         loop {
             let scan = matches!(cmd, Cmd::Scan);
+            let devices = scan || matches!(cmd, Cmd::Devices);
             match cmd {
                 Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
                 Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),
@@ -341,6 +377,8 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         }
                     }
                 }
+            }
+            if devices {
                 net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
             }
             if last.as_ref() != Some(&net) {
@@ -365,6 +403,13 @@ fn later(tx: &Sender<Cmd>, ms: u64, c: Cmd) {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn devices_are_told_apart() {
+        use super::Kind;
+        let all = ["Communication.Headset.Bluetooth", "Audio.Headphone", "Input.Gaming.Gamepad", "Input.Mouse", "Communication.Phone", "Audio.Speaker", "Computer"];
+        let kinds = [Kind::Headphones, Kind::Headphones, Kind::Gamepad, Kind::Mouse, Kind::Phone, Kind::Speaker, Kind::Other];
+        assert_eq!(all.map(Kind::of), kinds);
+    }
     #[test]
     fn names_cannot_break_the_profile() {
         let p = super::profile("a<b>&\"c", "p&<w");

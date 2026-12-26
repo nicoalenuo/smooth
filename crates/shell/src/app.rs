@@ -206,6 +206,8 @@ pub struct App {
     pub sketch: Option<u64>,
     /// What is being dragged into another program.
     pub taking: Option<crate::clips::Taking>,
+    /// When the batteries of the devices were last read.
+    batteries_at: Option<Instant>,
     apps_at: Option<Instant>,
     /// How long to wait before each further look at them, the next one last.
     apps_again: Vec<u64>,
@@ -294,6 +296,7 @@ impl App {
             shots: Default::default(),
             sketch: None,
             taking: None,
+            batteries_at: None,
             apps_at: None,
             apps_again: vec![],
             memory: store::load(&crate::update::memory_file()),
@@ -461,6 +464,12 @@ impl App {
             );
         } else if !stats {
             self.cancel(Tick::Stats);
+        }
+        // Windows does not say when a battery changes. This comes by every minute at the least.
+        let batteries = bar && self.st.cfg.bar.order.contains(&Island::Batteries);
+        if batteries && self.batteries_at.is_none_or(|t| t.elapsed().as_secs() >= 55) {
+            self.batteries_at = Some(Instant::now());
+            let _ = self.to.net.send(net::Cmd::Devices);
         }
         // The second hand: a running timer, or a song that is being looked at.
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
@@ -847,12 +856,19 @@ impl App {
             Msg::Sound(s) => {
                 // While a slider is being dragged it knows better.
                 let mine = matches!(&self.grab, crate::input::Grab::Slide(Slide::Volume | Slide::App(_), ..));
+                if st.sound.devices != s.devices {
+                    // Headphones came or went.
+                    self.batteries_at = None;
+                }
                 if !mine && st.sound != s {
                     st.sound = s;
                     self.dirty |= topic::SOUND;
                 }
             }
             Msg::Net(n) => {
+                if st.net.bluetooth != n.bluetooth {
+                    self.batteries_at = None;
+                }
                 if st.net != n {
                     st.net = n;
                     self.dirty |= topic::NET;
@@ -971,6 +987,11 @@ impl App {
                     crate::search::arrange(&mut st.results, st.scope);
                     self.dirty |= topic::SEARCH;
                 }
+            }
+            Msg::Settings(v) => {
+                st.settings = v;
+                self.refresh_search();
+                self.dirty |= topic::SEARCH;
             }
             Msg::Weather(w) => match w {
                 Some(w) => {
@@ -1522,6 +1543,7 @@ impl App {
                 (self.st.results, self.st.selected, self.st.scope) = (vec![], 0, Scope::All);
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
+                jobs::settings(&self.link);
                 if self.st.cfg.search.recent {
                     jobs::recent(&self.link);
                 }

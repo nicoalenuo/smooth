@@ -341,6 +341,13 @@ impl App {
                     util::open(&u);
                 });
             }
+            Act::Setting(go) => {
+                self.expect();
+                self.close(false);
+                util::thread("open", move || {
+                    smooth_platform::settings::open(&go);
+                });
+            }
             Act::Reveal(p) => {
                 self.expect();
                 self.close(false);
