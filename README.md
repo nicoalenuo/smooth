@@ -29,7 +29,7 @@ three speeds.
 **The pill** in the middle shows what matters now: the music with a live sound wave, a running timer, the next event, a
 notification, a volume change, a microphone or camera in use, a login code to copy. While music plays there is a button to pause it,
 and a click opens the player alone: every app that has something to play, each with its own buttons. So it does when there is nothing
-to tell. The clock opens the home panel:
+to tell. The clock has a dot next to it while there are notifications, and opens the home panel:
 
 - timer and focus mode;
 - stash: your last screenshots, and the files and texts you dropped on the pill, ready to be dragged out again into any program;

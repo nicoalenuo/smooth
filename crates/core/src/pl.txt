@@ -340,7 +340,6 @@ Pinned = Przypięte
 Right-click an app to pin it here = Kliknij aplikację prawym przyciskiem, żeby ją tu przypiąć
 Recent = Ostatnie
 All apps = Wszystkie aplikacje
-As administrator = Jako administrator
 Nothing found = Nic nie znaleziono
 No windows = Brak okien
 Nothing matches = Nic nie pasuje

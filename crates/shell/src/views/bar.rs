@@ -316,6 +316,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), 13.0, 400, c.dim);
                 f.gap(7.0);
                 f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), 13.5, 600, c.text);
+                // Only for what the panel behind it shows.
+                if st.cfg.home.notifications && st.unread() > 0 {
+                    f.gap(6.0);
+                    f.add(6.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.0, c.accent));
+                }
             });
             f.gap(6.0);
             return;
