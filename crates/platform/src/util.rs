@@ -252,6 +252,9 @@ pub fn reveal(path: &str) {
     let path = target.as_deref().unwrap_or(path);
     if Path::new(path).exists() {
         run("explorer.exe", &format!("/select,\"{path}\""), false);
+    } else if let Some(left) = crate::apps::shortcut_to(path) {
+        // The program was deleted, and this is what can still be cleared away.
+        run("explorer.exe", &format!("/select,\"{}\"", left.display()), false);
     } else if let Some(near) = Path::new(path).ancestors().skip(1).find(|p| p.is_dir()) {
         // Explorer would show some other folder that has nothing to do with it.
         open(&near.to_string_lossy());

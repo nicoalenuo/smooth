@@ -75,9 +75,14 @@ fn with_games(mut v: Vec<App>, games: Vec<App>) -> Vec<App> {
     }
     v
 }
-/// Was this program deleted, and only its shortcut left behind? A disk that is not connected may come back.
-fn gone(target: &str) -> bool {
-    target.get(1..3) == Some(":\\") && Path::new(&target[..3]).exists() && matches!(Path::new(target).try_exists(), Ok(false))
+/// The shortcut in the Start menu that leads to this program.
+pub(crate) fn shortcut_to(target: &str) -> Option<PathBuf> {
+    [&FOLDERID_StartMenu, &FOLDERID_CommonStartMenu].into_iter().filter_map(known_dir).find_map(|d| shortcut_in(&d, target))
+}
+fn shortcut_in(dir: &Path, target: &str) -> Option<PathBuf> {
+    let all: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|f| f.path()).collect();
+    let leads = |p: &&PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) && link_target(&p.to_string_lossy()).is_some_and(|t| t.eq_ignore_ascii_case(target));
+    all.iter().find(leads).cloned().or_else(|| all.iter().filter(|p| p.is_dir()).find_map(|d| shortcut_in(d, target)))
 }
 
 /// Everything in the Start menu's app list.
@@ -99,9 +104,6 @@ pub fn installed() -> Vec<App> {
                 let i = i.cast::<IShellItem2>().ok();
                 let get = |k| i.as_ref().map(|i| prop(i, k)).unwrap_or_default();
                 let mut a = App { id: take(id), name: take(name), target: get(&PKEY_Link_TargetParsingPath), ..Default::default() };
-                if gone(&a.target) {
-                    continue;
-                }
                 if a.id.contains('!') {
                     a.place = get(&PACKAGE_PLACE);
                     a.remove = removable(get(&PACKAGE_NAME));
@@ -557,10 +559,15 @@ mod tests {
         assert_eq!(v.iter().map(|a| (a.name.as_str(), a.place.as_str())).collect::<Vec<_>>(), [("Gate II: Enhanced", r"D:\1"), ("Ring", ""), ("Other", r"D:\3")]);
     }
     #[test]
-    fn a_shortcut_to_nothing_is_no_app() {
-        let me = std::env::current_exe().unwrap().to_string_lossy().into_owned();
-        assert!(!gone(&me) && gone(&format!("{me}.not")));
-        assert!(!gone("steam://rungameid/1") && !gone("") && !gone(r"\\server\a.exe"));
+    fn the_shortcut_of_a_deleted_program_is_found() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let dir = std::env::temp_dir().join(format!("smooth-left-behind-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("Games")).unwrap();
+        let (exe, link) = (r"C:\Nowhere at all\Game.exe", dir.join("Games").join("My game.lnk"));
+        write_link(&link, exe, "", "").unwrap();
+        let (found, other) = (shortcut_in(&dir, &exe.to_uppercase()), shortcut_in(&dir, r"C:\Other.exe"));
+        std::fs::remove_dir_all(&dir).unwrap();
+        assert_eq!((found, other), (Some(link), None));
     }
     #[test]
     #[ignore = "shows what is on this very PC"]
@@ -568,6 +575,10 @@ mod tests {
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
         for a in all() {
             println!("{} | {} | {}", a.name, a.target, a.place);
+            if a.target.contains(":\\") && !Path::new(&a.target).exists() {
+                let t = std::time::Instant::now();
+                println!("    deleted, left behind: {:?} ({} ms)", shortcut_to(&a.target), t.elapsed().as_millis());
+            }
         }
     }
     #[test]
