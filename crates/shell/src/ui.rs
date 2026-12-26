@@ -383,6 +383,17 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.fill(line, space::BAR / 2.0, self.c.track);
         self.p.fill(rect(r.x, line.y, x - r.x, line.h), space::BAR / 2.0, self.c.accent);
         self.p.circle(x, r.cy(), space::KNOB, self.c.accent);
+        self.slides(r, v, label, slide);
+    }
+    /// A large one with a sign in it.
+    pub fn thick_slider(&mut self, r: Rect, radius: f32, value: f32, glyph: char, label: &str, slide: Slide) {
+        let v = value.clamp(0.0, 1.0);
+        self.p.fill(r, radius, self.c.track);
+        self.p.fill(rect(r.x, r.y, r.h + (r.w - r.h) * v, r.h), radius, self.c.accent);
+        self.p.icon(glyph, rect(r.x, r.y, r.h, r.h), 17.0, self.c.on_accent);
+        self.slides(r, v, label, slide);
+    }
+    fn slides(&mut self, r: Rect, v: f32, label: &str, slide: Slide) {
         let s = self.spot(r, label, 0.0, Act::Slide(slide));
         s.role = Role::Slider;
         s.glow = None;

@@ -577,8 +577,9 @@ impl App {
     }
 
     fn slide(&mut self, s: &Slide, r: Rect, x: f32) {
-        use crate::ui::space::KNOB;
-        let v = (x - r.x - KNOB) / (r.w - 2.0 * KNOB);
+        // How far from its ends the value stops: the large ones have a sign there.
+        let end = if matches!(s, Slide::Volume | Slide::Brightness(_)) { r.h / 2.0 } else { crate::ui::space::KNOB };
+        let v = (x - r.x - end) / (r.w - 2.0 * end);
         self.slide_to(s, v.clamp(0.0, 1.0));
     }
     pub fn slide_to(&mut self, s: &Slide, v: f32) {

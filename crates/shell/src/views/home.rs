@@ -67,24 +67,24 @@ fn cards(st: &State) -> Vec<(Card, f32)> {
     h.cards.iter().filter_map(|c| Some((*c, tall(*c)?))).collect()
 }
 
+/// The day and the time, at the top.
+const NOW: f32 = 40.0;
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let cards = cards(st);
-    let y = cards.iter().map(|c| c.1).sum::<f32>() + RULE * cards.len().saturating_sub(1) as f32;
-    (W, (2.0 * PAD + if cards.is_empty() { space::HEAD } else { y }).min(ctx.h - 24.0))
+    (W, (2.0 * PAD + NOW + cards(st).iter().map(|c| RULE + c.1).sum::<f32>()).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
-    let st = ui.st;
+    let (st, c) = (ui.st, ui.c);
     let mut a = ui.panel();
-    let cards = cards(st);
-    if cards.is_empty() {
-        // Everything is switched off.
-        ui.center(&capital(&long_date(st.today())), a, font::BODY, 400, ui.c.text);
-    }
-    for (n, (card, tall)) in cards.into_iter().enumerate() {
-        if n > 0 {
-            ui.rule(&mut a);
-        }
+    let mut now = a.cut_top(NOW).inset(ROW, 0.0);
+    let time = st.clock(minutes(st.now));
+    let w = ui.p.measure(&time, font::BIG, 600).ceil() + 4.0;
+    ui.right(&time, now.cut_right(w), font::BIG, 600, c.text);
+    now.cut_right(10.0);
+    ui.text(&capital(&long_date(st.today())), now, font::TITLE, 600, c.text);
+    for (card, tall) in cards(st) {
+        ui.rule(&mut a);
         let r = a.cut_top(tall);
         let from = ui.out.spots.len();
         // The ground of the part, to take it by.

@@ -13,11 +13,13 @@ use std::rc::Rc;
 
 const W: f32 = space::WIDE;
 /// The tiles, like those of Windows: a button with its name below it.
-const COLS: usize = 4;
-const BUTTON: f32 = 44.0;
+const COLS: usize = 3;
+const BUTTON: f32 = 48.0;
 const TILE: f32 = BUTTON + 22.0;
 /// The volume, and the brightness.
-const SLIDER: f32 = 36.0;
+const SLIDER: f32 = 38.0;
+/// Their corners, and those of the tiles: they are larger than other buttons.
+const SOFT: f32 = 12.0;
 /// The name of a page and what follows it.
 const HEAD: f32 = space::HEAD + GAP;
 const TRAY: f32 = 42.0;
@@ -94,7 +96,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let tray = if n > 0.0 { GAP + space::LABEL + n * TRAY } else { 0.0 };
             let foot = if foot(st).is_some() { GAP + LINE } else { 0.0 };
             let tiles = st.cfg.quick.tiles.len().div_ceil(COLS) as f32 * (TILE + GAP);
-            PAD * 2.0 + tiles + sliders * SLIDER + mixer_height(st, ctx) + tray + foot
+            PAD * 2.0 + tiles + sliders * (SLIDER + GAP) - GAP + mixer_height(st, ctx) + tray + foot
         }
         Quick::Wifi | Quick::Bluetooth => {
             let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
@@ -227,19 +229,18 @@ fn face(st: &State, t: Switch) -> Face<'_> {
 fn tile(ui: &mut Ui, r: Rect, t: Switch) {
     let (c, f) = (ui.c, face(ui.st, t));
     let lit = f.on == Some(true);
-    // Colour means that it is on.
-    let ink = if lit { c.accent } else { c.text };
+    let ink = if lit { c.on_accent } else { c.text };
     let mut b = rect(r.x, r.y, r.w, BUTTON);
-    ui.p.fill(b, space::ROUND, if lit { c.accent.alpha(0.28) } else { c.card });
+    ui.p.fill(b, SOFT, if lit { c.accent } else { c.track });
     let says = if f.now.is_empty() { f.title.to_string() } else { format!("{}: {}", f.title, f.now) };
-    let s = ui.spot(b, &says, space::ROUND, f.act);
+    let s = ui.spot(b, &says, SOFT, f.act);
     s.role = f.on.map_or(Role::Button, Role::Toggle);
     s.tip = Some(says);
     if let Some(m) = f.more {
-        let arrow = b.cut_right(34.0);
+        let arrow = b.cut_right(40.0);
         ui.p.fill(rect(arrow.x, arrow.y + 12.0, 1.0, arrow.h - 24.0), 0.0, ink.alpha(0.2));
         ui.p.icon(g::RIGHT, arrow, 11.0, ink);
-        ui.spot(arrow, &format!("{}: {}", f.title, tr("more")), space::ROUND, m);
+        ui.spot(arrow, &format!("{}: {}", f.title, tr("more")), SOFT, m);
     }
     ui.p.icon(f.glyph, b, 18.0, ink);
     ui.center(f.label, rect(r.x, r.y + BUTTON + 4.0, r.w, 16.0), font::SMALL, 400, c.text);
@@ -248,31 +249,28 @@ fn tile(ui: &mut Ui, r: Rect, t: Switch) {
 fn main(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     for row in st.cfg.quick.tiles.chunks(COLS) {
-        for (t, r) in row.iter().zip(a.cut_top(TILE).inset(ROW, 0.0).columns(COLS, 8.0)) {
+        for (t, r) in row.iter().zip(a.cut_top(TILE).inset(ROW, 0.0).columns(COLS, GAP)) {
             let from = ui.out.spots.len();
             tile(ui, r, *t);
-            ui.tile(from, r, space::ROUND, Tile::Switch(*t));
+            ui.tile(from, r, SOFT, Tile::Switch(*t));
         }
         a.cut_top(GAP);
     }
-    // The sign of a slider, the slider, and what is behind it.
-    let split = |mut r: Rect| {
-        let (sign, more) = (r.cut_left(SLIDER), r.cut_right(SLIDER));
-        (sign, r.inset(6.0, 0.0), more)
-    };
     if let Some(s) = brightness(st, ui.ctx) {
-        let (sign, r, _) = split(a.cut_top(SLIDER));
-        ui.p.icon(g::SUN, sign, 16.0, c.dim);
-        ui.slider(r, s.level, tr("Brightness"), Slide::Brightness(s.monitor));
+        ui.thick_slider(a.cut_top(SLIDER).inset(ROW, 0.0), SOFT, s.level, g::SUN, tr("Brightness"), Slide::Brightness(s.monitor));
+        a.cut_top(GAP);
     }
-    let (sign, r, more) = split(a.cut_top(SLIDER));
-    ui.slider(r, if st.sound.muted { 0.0 } else { st.sound.volume }, tr("Volume"), Slide::Volume);
+    let mut volume = a.cut_top(SLIDER).inset(ROW, 0.0);
+    let button = volume.cut_right(SLIDER);
+    volume.cut_right(6.0);
+    ui.thick_slider(volume, SOFT, if st.sound.muted { 0.0 } else { st.sound.volume }, volume_glyph(st), tr("Volume"), Slide::Volume);
+    // The sign in it mutes.
     let label = if st.sound.muted { tr("Unmute") } else { tr("Mute") };
-    let mute = ui.icon_button(sign, volume_glyph(st), label, Act::Mute);
+    let mute = ui.spot(rect(volume.x, volume.y, volume.h, volume.h), label, SOFT, Act::Mute);
     mute.role = Role::Toggle(st.sound.muted);
     mute.tip = Some(label.into());
     let label = tr("Sound");
-    let toggle = ui.icon_button(more, if st.mixer { g::UP } else { g::DOWN }, label, Act::Mixer);
+    let toggle = ui.icon_button(button, if st.mixer { g::UP } else { g::DOWN }, label, Act::Mixer);
     toggle.role = Role::Toggle(st.mixer);
     toggle.tip = Some(label.into());
 
