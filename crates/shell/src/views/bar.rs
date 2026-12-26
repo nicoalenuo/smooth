@@ -17,6 +17,8 @@ pub const H: f32 = 40.0;
 pub const SLOT: f32 = 42.0;
 /// How wide the bar below an app is that shows how far something is.
 const FAR: f32 = 28.0;
+/// How tall the number of notifications is.
+const BUBBLE: f32 = 18.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -401,9 +403,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(7.0);
                 f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), font::BODY, 600, c.text);
                 // Only for what the panel behind it shows.
-                if st.cfg.home.notifications && st.unread() > 0 {
-                    f.gap(6.0);
-                    f.add(6.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.0, c.accent));
+                let n = st.unread();
+                if st.cfg.home.notifications && n > 0 {
+                    let n = if n > 99 { "99+".into() } else { n.to_string() };
+                    f.gap(7.0);
+                    // Round with one digit, longer with more.
+                    let w = (f.sh.measure(&n, font::TINY, 600, None).0 + 10.0).max(BUBBLE).ceil();
+                    f.add(w, |ui, r| {
+                        let r = r.center(w, BUBBLE);
+                        ui.p.fill(r, BUBBLE / 2.0, c.accent);
+                        ui.center(&n, r, font::TINY, 600, c.on_accent);
+                    });
                 }
             });
             f.gap(6.0);
