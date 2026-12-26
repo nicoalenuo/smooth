@@ -115,6 +115,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Idle => (tr("Home").to_string(), Act::Toggle(What::Home)),
             Pill::Volume => (tr("Sound").to_string(), Act::Toggle(What::Quick(Quick::Sound))),
+            Pill::Hint => st.hint.as_ref().map(|h| (format!("{} {}", h.text, h.more), h.act.clone()))?,
             Pill::Next(_) => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Music => Some((st.track.as_ref().map(|t| if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) })?, Act::Toggle(What::Music))),
@@ -683,6 +684,23 @@ fn pill(f: &mut Flow, st: &State) {
             f.gap(20.0);
         }
         Pill::Volume => volume(f, st),
+        Pill::Hint => {
+            let Some(h) = &st.hint else { return };
+            f.gap(16.0);
+            match st.cover.as_ref().filter(|_| matches!(h.act, Act::Toggle(What::Music))) {
+                Some(cover) => f.add(26.0, |ui, r| ui.p.image(&cover.1, r.center(26.0, 26.0), 7.0, 1.0)),
+                None => f.icon(h.glyph, 16.0, c.text),
+            }
+            f.gap(10.0);
+            let w = f.sh.measure(&h.text, font::BODY, 600, None).0.min(240.0).ceil() + 1.0;
+            f.add(w, |ui, r| ui.text(&h.text, r, font::BODY, 600, c.text));
+            if !h.more.is_empty() {
+                f.gap(8.0);
+                let w = f.sh.measure(&h.more, font::SMALL, 400, None).0.min(140.0).ceil() + 1.0;
+                f.add(w, |ui, r| ui.text(&h.more, r, font::SMALL, 400, c.dim));
+            }
+            f.gap(18.0);
+        }
         Pill::Next(i) => {
             let e = &st.events[i];
             let min = (e.start - st.now + 59) / 60;

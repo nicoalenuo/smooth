@@ -30,6 +30,8 @@ pub enum Msg {
     Screens(Vec<os::power::Screen>),
     InUse(os::privacy::InUse),
     Notes(os::notify::Event),
+    /// A drive that was connected, and its name.
+    Drive(char, String),
     Tray(os::tray::Event),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),

@@ -273,6 +273,17 @@ pub struct Toast {
     pub until: Instant,
 }
 
+/// Something that has just changed on this computer.
+#[derive(Clone)]
+pub struct Hint {
+    pub glyph: char,
+    pub text: String,
+    /// Said more quietly; often nothing.
+    pub more: String,
+    pub act: Act,
+    pub until: Instant,
+}
+
 /// A screenshot the pill has on offer.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Shot {
@@ -286,6 +297,7 @@ pub struct Shot {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
     Volume,
+    Hint,
     Toast,
     Shot,
     Next(usize),
@@ -352,6 +364,7 @@ pub struct State {
     pub toast: Option<Toast>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    pub hint: Option<Hint>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -445,6 +458,7 @@ impl State {
             toast: None,
             shot: None,
             volume_until: None,
+            hint: None,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -566,6 +580,8 @@ impl State {
         let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
         if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
+        } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
+            Pill::Hint
         } else if shot.is_some() && shot > toast {
             // Of these two whichever came last.
             Pill::Shot

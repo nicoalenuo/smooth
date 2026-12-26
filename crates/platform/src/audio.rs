@@ -4,6 +4,7 @@ use crate::util::{process_path, take};
 use crate::Post;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
+use std::sync::Mutex;
 use std::time::Duration;
 use windows::core::*;
 use windows::Win32::Devices::Properties::DEVPKEY_Device_FriendlyName;
@@ -34,8 +35,10 @@ pub struct Sound {
     /// Id of the output in use; empty when there is none.
     pub device: String,
     pub devices: Vec<Device>,
-    /// The same for the inputs; only while someone is looking at them.
+    /// The input in use.
     pub input: String,
+    pub input_muted: bool,
+    /// Only while someone is looking at them.
     pub inputs: Vec<Device>,
     pub sessions: Vec<Session>,
 }
@@ -94,6 +97,19 @@ impl IMMNotificationClient_Impl for Listener_Impl {
         Ok(())
     }
     fn OnPropertyValueChanged(&self, _: &PCWSTR, _: &PROPERTYKEY) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// Hears about the input in use. Programs keep changing how loud it is during a call; only the mute counts.
+#[implement(IAudioEndpointVolumeCallback)]
+struct Ear(Sender<Cmd>, Mutex<Option<bool>>);
+impl IAudioEndpointVolumeCallback_Impl for Ear_Impl {
+    fn OnNotify(&self, d: *mut AUDIO_VOLUME_NOTIFICATION_DATA) -> Result<()> {
+        let muted = unsafe { d.as_ref() }.map(|d| d.bMuted.as_bool());
+        if self.1.lock().is_ok_and(|mut last| std::mem::replace(&mut *last, muted) != muted) {
+            let _ = self.0.send(Cmd::Refresh);
+        }
         Ok(())
     }
 }
@@ -208,6 +224,8 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
         let on_device: IMMNotificationClient = Listener(own.clone()).into();
         let _ = e.RegisterEndpointNotificationCallback(&on_device);
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
+        let on_mute: IAudioEndpointVolumeCallback = Ear(own.clone(), Mutex::new(None)).into();
+        let mut mic: Option<(IAudioEndpointVolume, String)> = None;
         let mut last = Sound::default();
         let mut watch = false;
         let mut next = Cmd::Refresh;
@@ -225,6 +243,17 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                         let _ = v.RegisterControlChangeNotify(&on_volume);
                         open = Some((d, v, id.clone()));
                     }
+                }
+            }
+            let current = e.GetDefaultAudioEndpoint(eCapture, eMultimedia).ok();
+            let input = current.as_ref().and_then(|d| d.GetId().ok()).map(take).unwrap_or_default();
+            if mic.as_ref().map_or("", |m| m.1.as_str()) != input {
+                if let Some(m) = mic.take() {
+                    let _ = m.0.UnregisterControlChangeNotify(&on_mute);
+                }
+                if let Some(v) = current.and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()) {
+                    let _ = v.RegisterControlChangeNotify(&on_mute);
+                    mic = Some((v, input.clone()));
                 }
             }
             if let Some((d, v, used)) = &open {
@@ -269,9 +298,9 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now = Sound { device: id, devices: devices(&e, eRender).unwrap_or_default(), ..Default::default() };
+            let mut now = Sound { device: id, devices: devices(&e, eRender).unwrap_or_default(), input, ..Default::default() };
+            now.input_muted = mic.as_ref().is_some_and(|m| m.0.GetMute().is_ok_and(|m| m.as_bool()));
             if watch {
-                now.input = e.GetDefaultAudioEndpoint(eCapture, eMultimedia).and_then(|d| d.GetId()).map(take).unwrap_or_default();
                 now.inputs = devices(&e, eCapture).unwrap_or_default();
             }
             if let Some((d, v, used)) = &open {

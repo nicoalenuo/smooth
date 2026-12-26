@@ -1,6 +1,8 @@
 //! Connection, Wi-Fi networks, Bluetooth.
 use crate::Post;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use std::sync::mpsc::{channel, Sender};
+use std::sync::Arc;
 use std::time::Duration;
 use windows::core::*;
 use windows::Devices::Bluetooth::*;
@@ -260,11 +262,54 @@ fn profile(ssid: &str, password: &str) -> String {
     format!("<?xml version=\"1.0\"?><WLANProfile xmlns=\"http://www.microsoft.com/networking/WLAN/profile/v1\"><name>{s}</name><SSIDConfig><SSID><name>{s}</name></SSID></SSIDConfig><connectionType>ESS</connectionType><connectionMode>{mode}</connectionMode><MSM><security>{security}</security></MSM></WLANProfile>")
 }
 
+/// How full the battery of a Bluetooth device is.
+const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
+const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
+/// What of a Bluetooth device tells its battery, if anything does.
+const DRIVERS: &HSTRING = h!("System.Devices.DeviceInstanceId:~<\"BTH\"");
+
+/// Let Windows say when a paired device comes, goes, or tells how full its battery is. This does not search for devices.
+/// `due`: somebody has already been told to look. The watchers work as long as they are kept.
+fn watch(tx: &Sender<Cmd>, due: &Arc<AtomicBool>) -> Vec<DeviceWatcher> {
+    let start = |w: Result<DeviceWatcher>| -> Result<DeviceWatcher> {
+        let w = w?;
+        // At first it goes through all there are, one by one.
+        let settled = Arc::new(AtomicBool::new(false));
+        let look = {
+            let (tx, due, settled) = (tx.clone(), due.clone(), settled.clone());
+            move || {
+                if settled.load(Relaxed) && !due.swap(true, Relaxed) {
+                    let _ = tx.send(Cmd::Devices);
+                }
+                Ok(())
+            }
+        };
+        let (a, b, c) = (look.clone(), look.clone(), look.clone());
+        w.Added(&windows::Foundation::TypedEventHandler::new(move |_, _| a()))?;
+        w.Updated(&windows::Foundation::TypedEventHandler::new(move |_, _| b()))?;
+        w.Removed(&windows::Foundation::TypedEventHandler::new(move |_, _| c()))?;
+        w.EnumerationCompleted(&windows::Foundation::TypedEventHandler::new(move |_, _| {
+            settled.store(true, Relaxed);
+            look()
+        }))?;
+        w.Start()?;
+        Ok(w)
+    };
+    let props = |p: &HSTRING| -> windows_collections::IIterable<HSTRING> { vec![p.clone()].into() };
+    let paired = |s: Result<HSTRING>| DeviceInformation::CreateWatcherAqsFilterAndAdditionalProperties(&s?, &props(CONNECTED));
+    [
+        start(paired(BluetoothDevice::GetDeviceSelectorFromPairingState(true))),
+        start(paired(BluetoothLEDevice::GetDeviceSelectorFromPairingState(true))),
+        start(DeviceInformation::CreateWatcherWithKindAqsFilterAndAdditionalProperties(DRIVERS, &props(BATTERY), DeviceInformationKind::Device)),
+    ]
+    .into_iter()
+    .flatten()
+    .collect()
+}
+
 fn paired() -> Vec<Bluetooth> {
-    const CONNECTED: &HSTRING = h!("System.Devices.Aep.IsConnected");
     const CONTAINER: &HSTRING = h!("System.Devices.Aep.ContainerId");
     const CATEGORY: &HSTRING = h!("System.Devices.Aep.Category");
-    const BATTERY: &HSTRING = h!("{104EA319-6EE2-4701-BD47-8DDBF425BBE5} 2");
     let ask = |selector: Result<HSTRING>| -> Result<Vec<Bluetooth>> {
         let props: windows_collections::IIterable<HSTRING> = vec![CONNECTED.clone(), CATEGORY.clone(), CONTAINER.clone()].into();
         let all = DeviceInformation::FindAllAsyncAqsFilterAndAdditionalProperties(&selector?, &props)?.join()?;
@@ -293,7 +338,7 @@ fn paired() -> Vec<Bluetooth> {
     if out.iter().any(|d| d.connected) {
         let levels = || -> Result<Vec<(String, u8)>> {
             let props: windows_collections::IIterable<HSTRING> = vec![BATTERY.clone()].into();
-            let all = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(h!("System.Devices.DeviceInstanceId:~<\"BTH\""), &props, DeviceInformationKind::Device)?.join()?;
+            let all = DeviceInformation::FindAllAsyncWithKindAqsFilterAndAdditionalProperties(DRIVERS, &props, DeviceInformationKind::Device)?.join()?;
             Ok(all
                 .into_iter()
                 .filter_map(|d| {
@@ -333,12 +378,18 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                 std::mem::forget(r);
             }
         }
+        let due = Arc::new(AtomicBool::new(false));
+        let _watchers = watch(&own, &due);
         let mut net = Net::default();
         let mut last = None;
         let mut cmd = Cmd::Refresh;
         loop {
             let scan = matches!(cmd, Cmd::Scan);
             let devices = scan || matches!(cmd, Cmd::Devices);
+            if devices {
+                // What changes from here on needs another look.
+                due.store(false, Relaxed);
+            }
             match cmd {
                 Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
                 Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),

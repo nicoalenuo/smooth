@@ -44,6 +44,8 @@ pub enum Ev {
     /// The screen went on or off, or the session was locked or unlocked.
     Visible(bool),
     Power,
+    /// A drive was connected. Every window hears of it.
+    Drive(isize, char),
     Explorer,
     /// The session ends; keep what must be kept.
     Ending,
@@ -191,6 +193,17 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 _ => push(Ev::Power),
             },
+            WM_DEVICECHANGE => {
+                // DBT_DEVICEARRIVAL of a DEV_BROADCAST_VOLUME: size, type, nothing, letters, flags.
+                if w.0 == 0x8000 && l.0 != 0 {
+                    let d = l.0 as *const u32;
+                    if *d.add(1) == 2 && *d >= 18 && *(d.add(4) as *const u16) & 2 == 0 {
+                        let letters = *d.add(3);
+                        (0..26u8).filter(|i| letters >> i & 1 != 0).for_each(|i| push(Ev::Drive(me, (b'A' + i) as char)));
+                    }
+                }
+                return LRESULT(1);
+            }
             WM_WTSSESSION_CHANGE => match w.0 as u32 {
                 WTS_SESSION_LOCK => push(Ev::Visible(false)),
                 WTS_SESSION_UNLOCK => push(Ev::Visible(true)),

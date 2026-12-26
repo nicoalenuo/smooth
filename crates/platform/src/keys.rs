@@ -21,6 +21,8 @@ pub enum Key {
     VolumeUp,
     VolumeDown,
     Mute,
+    /// Caps Lock was let go. Windows has seen it too, and knows how it is now.
+    Caps,
 }
 
 pub static WIN: AtomicBool = AtomicBool::new(false);
@@ -211,6 +213,9 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                     let v = VIRTUAL_KEY(k.vkCode as u16);
                     if v == VK_SNAPSHOT || down && v == VK_S && held(VK_SHIFT) && (held(VK_LWIN) || held(VK_RWIN)) {
                         SNIP.store(GetTickCount64(), Relaxed);
+                    }
+                    if let (VK_CAPITAL, false, Some(p)) = (v, down, post.as_ref()) {
+                        p(Key::Caps);
                     }
                     m.agree(k.vkCode as u16, Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) });
                     let v = m.step(k.vkCode as u16, down, &on);

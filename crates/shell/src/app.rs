@@ -42,6 +42,8 @@ pub enum Tick {
     Stats,
     /// Something the pill shows has run out.
     Pill,
+    /// Is the internet still gone?
+    Offline,
     Windows,
     /// Is anything covering a screen?
     Look,
@@ -187,6 +189,8 @@ pub struct App {
     listening: bool,
     /// The last notification shown, and when.
     said: (String, Instant),
+    /// What the pill has said about the computer; see `hints`.
+    pub told: crate::hints::Told,
     /// How many times in a row the screens could not be set up.
     failed: u32,
     pub tray_click: Option<(usize, Instant)>,
@@ -280,6 +284,7 @@ impl App {
             visible: true,
             listening: false,
             said: (String::new(), Instant::now()),
+            told: Default::default(),
             failed: 0,
             tray_click: None,
             starting: vec![],
@@ -293,6 +298,7 @@ impl App {
             pins_were: vec![],
             quit: false,
         };
+        a.caps_now();
         a.look();
         a.windows();
         a.build()?;
@@ -480,7 +486,7 @@ impl App {
         }
         // When does what the pill shows run out?
         let now = Instant::now();
-        let ends = [self.st.volume_until, self.st.toast.as_ref().map(|t| t.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.hint.as_ref().map(|h| h.until), self.st.toast.as_ref().map(|t| t.until), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -524,9 +530,13 @@ impl App {
                 if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
                     self.st.toast = None;
                 }
+                if self.st.hint.as_ref().is_some_and(|h| h.until <= now) {
+                    self.st.hint = None;
+                }
                 self.shot_expires();
                 self.dirty |= topic::PILL | topic::NOTES;
             }
+            Tick::Offline => self.still_offline(),
             Tick::Drag => self.drag_tile(),
             Tick::Land => self.land(),
             Tick::Level => self.level(),
@@ -680,6 +690,8 @@ impl App {
                 self.dirty |= topic::CLOCK;
             }
             Ev::Power => self.power(),
+            Ev::Drive(h, letter) if h == self.host => self.drive_came(letter),
+            Ev::Drive(..) => {}
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 if !self.run.trial {
@@ -806,6 +818,13 @@ impl App {
     }
 
     pub fn message(&mut self, m: Msg) {
+        // These compare with what is known so far.
+        match &m {
+            Msg::Track(t) => self.song_changes(t.as_ref()),
+            Msg::Sound(s) => self.sound_changes(s),
+            Msg::Net(n) => self.net_changes(n),
+            _ => {}
+        }
         let st = &mut self.st;
         match m {
             Msg::Key(k) => self.key(k),
@@ -839,7 +858,8 @@ impl App {
                     None => st.cover = None,
                 }
                 st.track = t;
-                self.dirty |= topic::MEDIA;
+                // The cover of a song that is being told may come after it.
+                self.dirty |= topic::MEDIA | if st.hint.is_some() { topic::PILL } else { 0 };
             }
             Msg::Levels(v) => {
                 st.levels = v;
@@ -879,6 +899,7 @@ impl App {
                 self.dirty |= topic::PRIVACY;
             }
             Msg::Notes(e) => self.notes(e),
+            Msg::Drive(letter, label) => self.drive_named(letter, &label),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
             Msg::Windows(wins::Change::Held) => self.held = true,
@@ -1398,7 +1419,8 @@ impl App {
     fn news(&self, full: bool) -> bool {
         let (st, now) = (&self.st, Instant::now());
         let shot = st.shot.is_some_and(|s| s.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (shot || st.toast.as_ref().is_some_and(|t| t.until > now))
+        let hint = st.hint.as_ref().is_some_and(|h| h.until > now);
+        st.volume_until.is_some_and(|t| t > now) || !full && (hint || shot || st.toast.as_ref().is_some_and(|t| t.until > now))
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {

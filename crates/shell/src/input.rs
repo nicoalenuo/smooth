@@ -1070,6 +1070,7 @@ impl App {
                     }
                 }
             }
+            Key::Caps => self.caps_pressed(),
             Key::VolumeUp => self.volume(2),
             Key::VolumeDown => self.volume(-2),
             Key::Mute => {

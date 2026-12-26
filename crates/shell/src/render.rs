@@ -9,6 +9,7 @@ use smooth_core::config::{Config, Island};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
+use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, StashKind};
@@ -194,6 +195,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 match mode {
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon }),
                     "volume" => st.volume_until = Some(soon),
+                    "device" | "mic" | "drive" | "song" => {
+                        let (glyph, text, more, act) = match mode {
+                            "device" => (g::HEADPHONES, "WH-1000XM5", "80%", Act::None),
+                            "mic" => (g::MIC_OFF, tr("Microphone muted"), "", Act::None),
+                            "drive" => (g::USB, "Backup (E:)", tr("Connected"), Act::None),
+                            _ => (g::MUSIC, "Morning radio", "The Harbour Lights", Act::Toggle(What::Music)),
+                        };
+                        st.hint = Some(Hint { glyph, text: text.into(), more: more.into(), act, until: soon });
+                    }
                     "timer" => st.timer = Some(Timer { total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }),
                     _ => {}
                 }
@@ -511,6 +521,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         device: "a".into(),
         devices: vec![dev("a", "Headphones"), dev("b", "Desk speakers")],
         input: "c".into(),
+        input_muted: false,
         inputs: vec![dev("c", "Headset microphone"), dev("d", "Webcam")],
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
     };

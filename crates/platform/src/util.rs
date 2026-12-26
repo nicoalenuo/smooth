@@ -268,6 +268,17 @@ pub fn earn_foreground() {
     }
 }
 
+/// Whether Caps Lock is on.
+pub fn caps_lock() -> bool {
+    unsafe { GetKeyState(VK_CAPITAL.0 as i32) & 1 != 0 }
+}
+/// The name somebody gave a drive; often there is none.
+pub fn volume_label(letter: char) -> String {
+    let mut b = [0u16; 64];
+    let _ = unsafe { windows::Win32::Storage::FileSystem::GetVolumeInformationW(&HSTRING::from(format!("{letter}:\\")), Some(&mut b), None, None, None, None) };
+    text(&b)
+}
+
 pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     let r = std::thread::Builder::new().name(name.into()).stack_size(512 * 1024).spawn(move || unsafe {
         let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
