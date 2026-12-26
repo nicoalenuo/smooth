@@ -1562,8 +1562,9 @@ impl App {
             self.after(Tick::Dropped, 250);
         }
     }
+    /// Is the pointer where it keeps the bar on show? Notifications reach further into the screen than the bar.
     fn near(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
+        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale || s.among(self.pointer()))
     }
 
     /// Is the bar or a panel on show?

@@ -901,6 +901,11 @@ impl Overlay {
         let (left, right) = layout::calling(self.m.w);
         (left..right).contains(&x)
     }
+    /// Is this place on the desktop at the pill or a notification, or between them?
+    pub fn among(&self, (x, y): (i32, i32)) -> bool {
+        let (x, y) = self.point(x - self.m.x, y - self.m.y);
+        layout::among(self.island(Island::Pill).into_iter().chain(self.notes.iter().map(|n| n.1.rect)), x, y)
+    }
     /// The pointer touches the edge where the bar is hidden: answer at once.
     pub fn touched(&mut self, st: &State, motion: Motion, x: f32) {
         let time = motion.bloom();

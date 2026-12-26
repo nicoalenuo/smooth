@@ -149,6 +149,12 @@ pub fn stack(st: &State, sh: &Shared, ctx: Ctx, places: &mut [(Island, Rect)], o
     }
     out
 }
+/// Is this point at the pill or the notifications that go with it, or in a gap between them?
+pub fn among(mut parts: impl Iterator<Item = Rect>, x: f32, y: f32) -> bool {
+    let Some(first) = parts.next() else { return false };
+    let (l, t, r, b) = parts.fold((first.x, first.y, first.right(), first.bottom()), |a, p| (a.0.min(p.x), a.1.min(p.y), a.2.max(p.right()), a.3.max(p.bottom())));
+    rect(l, t, r - l, b - t).inset(-GAP, -GAP).contains(x, y)
+}
 /// The place of a panel beyond the notifications that would be under it.
 pub fn beyond(st: &State, ctx: Ctx, r: Rect, notes: &[Rect]) -> Rect {
     notes.iter().fold(r, |r, n| {
@@ -241,6 +247,10 @@ mod tests {
             // On a very low screen there is no room for all of them.
             let low = Ctx { h: 260.0, ..ctx };
             assert!(stack(&st, &sh, low, &mut islands(&st, &sh, &mut low.clone(), None), false).len() < 2);
+            // From one to the next the pointer stays among them.
+            let (low, high) = all.iter().fold((f32::MAX, 0f32), |a, r| (a.0.min(r.y), a.1.max(r.bottom())));
+            assert!((low as i32..high as i32).all(|y| among(all.iter().copied(), all[0].cx(), y as f32)));
+            assert!(!among(all.iter().copied(), all[0].cx(), low - 20.0) && !among(all.iter().copied(), all[0].cx(), high + 20.0) && !among(all.iter().copied(), 10.0, all[0].cy()));
             // What the pill says for a moment comes after them, and nothing moves.
             st.line_up();
             st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
