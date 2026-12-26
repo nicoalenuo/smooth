@@ -1163,7 +1163,7 @@ impl App {
         if self.hover.is_some_and(|h| swapped.contains(&(h.0, h.1))) {
             self.hover = None;
         }
-        if std::mem::take(&mut self.focus_tray) && self.panel() == Some(&What::Quick(Quick::Main)) && self.shown.menu.is_none() {
+        if std::mem::take(&mut self.focus_tray) && self.panel() == Some(&What::Home) && self.shown.menu.is_none() {
             if let Some((n, slot)) = self.front() {
                 let p = self.screens[n].surface(slot).and_then(|s| first_tray(s.page.order().into_iter().filter_map(|p| Some((p, &s.page.spot(p)?.act)))));
                 if let Some(p) = p {
@@ -1222,8 +1222,8 @@ impl App {
             Key::Search => toggle(self, What::Start),
             Key::Quick => toggle(self, What::Quick(Quick::Main)),
             Key::Tray => {
-                self.open(What::Quick(Quick::Main), Some(self.here()), None);
-                // The icons only have places once Quick settings has been painted.
+                self.open(What::Home, Some(self.here()), None);
+                // The icons only have places once the panel has been painted.
                 self.focus_tray = true;
             }
             Key::App(n, new) => {

@@ -17,8 +17,8 @@ const RECENT: f32 = 44.0;
 const FOOT: f32 = 56.0;
 pub const ROWS: usize = 7;
 const CHIPS: f32 = 30.0;
-/// Room for the most there can be: the chips, the best answer, and the others in three groups.
-const FOUND: f32 = CHIPS + GAP + 4.0 * space::LABEL + 3.0 * GAP + ROWS as f32 * space::LINES;
+/// Where it says that there is nothing.
+const NOTHING: f32 = 110.0;
 
 /// What is pinned in Start: the same as in Windows, or the user's choice, or else the taskbar's pins.
 pub fn pinned(st: &State) -> Vec<String> {
@@ -49,8 +49,8 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
     let list = tall(st, pinned(st).len().div_ceil(COLS).clamp(1, 3), 5.5);
     let whole = PAD + FIELD + GAP + list + FOOT;
-    // Typing turns one into the other in place, so neither the results nor their number change the size.
-    let whole = if searching(st) { whole.max(PAD + FIELD + GAP + FOUND + PAD) } else { whole };
+    // What is found takes the place it needs.
+    let whole = if searching(st) { PAD + FIELD + GAP + CHIPS + GAP + found(st) + PAD } else { whole };
     (W.min(ctx.w - 24.0), whole.min(ctx.h - 24.0))
 }
 
@@ -161,6 +161,29 @@ pub fn body(ui: &mut Ui) {
     }
 }
 
+/// The results there is room for. With each: does a group begin there, what its second line says, and how tall it is.
+fn lines(st: &State) -> impl Iterator<Item = (&Hit, bool, String, f32)> {
+    let shown = &st.results[..st.results.len().min(ROWS)];
+    shown.iter().enumerate().map(move |(i, h)| {
+        let best = i == 0;
+        let begins = i < 2 || shown[i - 1].scope != h.scope;
+        // The first one has no heading that says what it is.
+        let sub = match h.sub.as_str() {
+            "" if best => h.kind.to_string(),
+            s if best => format!("{} · {s}", h.kind),
+            s => s.to_string(),
+        };
+        let tall = if sub.is_empty() { space::LINE } else { space::LINES };
+        (h, begins, sub, tall)
+    })
+}
+fn found(st: &State) -> f32 {
+    if st.results.is_empty() {
+        return NOTHING;
+    }
+    lines(st).map(|(_, begins, _, tall)| tall + if begins { GAP + space::LABEL } else { 0.0 }).sum::<f32>() - GAP
+}
+
 fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let mut chips = a.cut_top(CHIPS).inset(space::ROW, 0.0);
@@ -182,10 +205,9 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.empty(a, g::SEARCH, tr("Nothing found"), "");
         return;
     }
-    let mut group = None;
-    for (i, h) in st.results.iter().take(ROWS).enumerate() {
+    for (i, (h, begins, sub, tall)) in lines(st).enumerate() {
         let best = i == 0;
-        if best || group != Some(h.scope) {
+        if begins {
             let name = match h.scope {
                 _ if best => tr("Best match"),
                 Scope::All => tr("Result"),
@@ -198,14 +220,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
             }
             ui.label(&mut a, name);
         }
-        group = (!best).then_some(h.scope);
-        // The first one has no heading that says what it is.
-        let sub = match h.sub.as_str() {
-            "" if best => h.kind.to_string(),
-            s if best => format!("{} · {s}", h.kind),
-            s => s.to_string(),
-        };
-        let q = a.cut_top(if sub.is_empty() { space::LINE } else { space::LINES }).inset(0.0, space::APART);
+        let q = a.cut_top(tall).inset(0.0, space::APART);
         if i == st.selected {
             ui.out.ring = Some((q, space::ROW_ROUND));
         }

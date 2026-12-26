@@ -249,7 +249,7 @@ The bar leaves while a window reaches it. The pill still comes out for notificat
 The pill still comes out for notifications and the volume. = La píldora igual aparece con las notificaciones y el volumen.
 Islands = Islas
 Show all tray icons on the bar = Mostrar todos los iconos de la bandeja en la barra
-They leave quick settings; only what does not fit stays there = Salen de los ajustes rápidos; solo queda ahí lo que no entra
+They leave the panel of the clock; only what does not fit stays there = Salen del panel de la hora; solo queda ahí lo que no entra
 Drag islands here or along the bar to arrange them. = Las islas se ordenan arrastrándolas aquí o en la barra.
 Drag the cards and tabs of the panel to arrange them. = Las tarjetas y pestañas del panel se ordenan arrastrándolas.
 Magnify icons = Agrandar iconos

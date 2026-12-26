@@ -339,7 +339,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(36.0, |ui, r| {
             let q = r.center(36.0 - space::APART, 32.0);
             ui.center(&format!("+{}", rest.len()), q, font::SMALL, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
+            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Home));
         });
     }
     if f.x > from {

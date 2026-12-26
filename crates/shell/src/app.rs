@@ -1640,7 +1640,12 @@ impl App {
                 return s.island(island).or_else(|| s.island(Island::Pill)).or_else(|| s.island(Island::Status));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
-            let target = if matches!(what, What::Quick(_)) { &What::Quick(Quick::Main) } else { &what };
+            let target = match what {
+                // That page belongs to the panel of the clock.
+                What::Quick(Quick::Tray) => &What::Home,
+                What::Quick(_) => &What::Quick(Quick::Main),
+                _ => &what,
+            };
             // The pill may have nothing to say, and then it is not there.
             let bar = [island, Island::Pill, Island::Status].into_iter().find_map(|i| s.surface(Slot::Bar(i)))?;
             let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
@@ -1883,7 +1888,7 @@ impl App {
     }
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.
     fn tray_in_panel(&self) -> bool {
-        self.panel() == Some(&What::Quick(Quick::Main))
+        self.panel() == Some(&What::Home)
     }
     /// A tray app can only take focus for its menu if the foreground app grants it. Until the menu is gone the bar stays
     /// below it.

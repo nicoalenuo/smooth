@@ -34,7 +34,7 @@ fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
 }
 
-/// Those shown here: all of them, or only what the bar has no room for.
+/// Those shown in the panel of the clock: all of them, or only what the bar has no room for.
 fn in_menu(st: &State, ctx: Ctx) -> Vec<usize> {
     if st.cfg.bar.all_tray {
         tray_icons(st, ctx).1
@@ -90,11 +90,9 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
-            let n = in_menu(st, ctx).len().div_ceil(TRAY_COLS) as f32;
-            let tray = if n > 0.0 { GAP + space::LABEL + n * TRAY } else { 0.0 };
             let foot = if foot(st).is_some() { GAP + LINE } else { 0.0 };
             let tiles = st.cfg.quick.tiles.len().div_ceil(COLS) as f32 * (TILE + GAP);
-            PAD * 2.0 + tiles + sliders * SLIDER + mixer_height(st, ctx) + tray + foot
+            PAD * 2.0 + tiles + sliders * SLIDER + mixer_height(st, ctx) + foot
         }
         Quick::Wifi | Quick::Bluetooth => {
             let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
@@ -117,7 +115,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Main => main(ui, a),
         Quick::Tray => {
             let mut a = a;
-            head(ui, &mut a, tr("Show on the bar"), None);
+            ui.head(&mut a, tr("Show on the bar"), Some(Act::Open(What::Home)));
             let n = tray(ui.st).len();
             if n == 0 {
                 ui.center(tr("No tray icons"), a, font::BODY, 400, ui.c.dim);
@@ -285,31 +283,37 @@ fn main(ui: &mut Ui, mut a: Rect) {
         let all = a.cut_top(mixer_height(st, ui.ctx) - GAP);
         ui.out.body = Some((all, sound_height(st)));
     }
-    let icons = in_menu(st, ui.ctx);
-    if !icons.is_empty() {
-        a.cut_top(GAP);
-        let mut heading = a.cut_top(space::LABEL);
-        if !st.cfg.bar.all_tray {
-            let label = tr("Pin icons");
-            let width = ui.p.measure(label, font::BODY, 600) + 40.0;
-            ui.button(heading.cut_right(width + ROW).inset(0.0, 2.0).offset(-ROW, -3.0), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
-        }
-        ui.label(&mut heading, tr("In the background"));
-        for row in icons.chunks(TRAY_COLS) {
-            for (i, r) in row.iter().zip(a.cut_top(TRAY).columns(TRAY_COLS, 0.0)) {
-                tray_icon(ui, *i, r.center(38.0, 38.0));
-                if let Some(s) = ui.out.spots.last_mut() {
-                    s.glow = Some(ROW_ROUND);
-                }
-            }
-        }
-    }
     if let Some((glyph, text)) = foot(st) {
         a.cut_top(GAP);
         let mut line = a.cut_top(LINE).inset(ROW, 0.0);
         ui.p.icon(glyph, line.cut_left(space::SIGN), 16.0, c.text);
         line.cut_left(space::AFTER);
         ui.text(&text, line, font::SMALL, 400, c.dim);
+    }
+}
+
+/// The tray icons that are not on the bar, and how tall they are with their heading; nothing if there are none.
+pub(super) fn tray_height(st: &State, ctx: Ctx) -> Option<f32> {
+    let n = in_menu(st, ctx).len().div_ceil(TRAY_COLS) as f32;
+    (n > 0.0).then_some(space::LABEL + GAP + n * TRAY)
+}
+pub(super) fn background(ui: &mut Ui, mut a: Rect) {
+    let st = ui.st;
+    let mut heading = a.cut_top(space::LABEL);
+    if !st.cfg.bar.all_tray {
+        let label = tr("Pin icons");
+        let width = ui.p.measure(label, font::BODY, 400).ceil() + 40.0;
+        ui.button(heading.cut_right(width + ROW).offset(-ROW, 0.0), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
+    }
+    ui.label(&mut heading, tr("In the background"));
+    a.cut_top(GAP);
+    for row in in_menu(st, ui.ctx).chunks(TRAY_COLS) {
+        for (i, r) in row.iter().zip(a.cut_top(TRAY).columns(TRAY_COLS, 0.0)) {
+            tray_icon(ui, *i, r.center(38.0, 38.0));
+            if let Some(s) = ui.out.spots.last_mut() {
+                s.glow = Some(ROW_ROUND);
+            }
+        }
     }
 }
 
@@ -569,7 +573,7 @@ mod tests {
         let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, flat: false };
-        let empty = size(&st, ctx, Quick::Main);
+        assert!(tray_height(&st, ctx).is_none());
         for i in 0..30 {
             let mut icon = smooth_platform::tray::Icon::default();
             icon.pin_key = format!("app:chat:{i}");
@@ -584,7 +588,7 @@ mod tests {
         assert!(!rest.is_empty() && in_menu(&st, ctx) == rest);
         st.tray.truncate(3);
         assert_eq!(tray_icons(&st, ctx), (vec![0, 1, 2], vec![]));
-        assert_eq!(size(&st, ctx, Quick::Main), empty);
+        assert!(tray_height(&st, ctx).is_none());
     }
     #[test]
     fn the_sound_takes_what_it_needs_up_to_a_limit() {

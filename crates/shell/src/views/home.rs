@@ -71,7 +71,7 @@ fn cards(st: &State) -> Vec<(Card, f32)> {
 const NOW: f32 = 40.0;
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    (W, (2.0 * PAD + NOW + cards(st).iter().map(|c| RULE + c.1).sum::<f32>()).min(ctx.h - 24.0))
+    (W, (2.0 * PAD + NOW + cards(st).iter().map(|c| c.1).chain(super::quick::tray_height(st, ctx)).map(|h| RULE + h).sum::<f32>()).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -95,6 +95,10 @@ pub fn draw(ui: &mut Ui) {
             Card::Calendar => calendar(ui, r),
         }
         ui.tile(from, r, space::ROUND, Tile::Card(card));
+    }
+    if let Some(tall) = super::quick::tray_height(st, ui.ctx) {
+        ui.rule(&mut a);
+        super::quick::background(ui, a.cut_top(tall));
     }
 }
 

@@ -156,7 +156,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.sound.input_muted = true;
             What::Quick(Quick::Main)
         }
-        "tray-quick" | "tray-pins" | "tray-bar" => {
+        "tray-home" | "tray-pins" | "tray-bar" => {
             for (id, label) in [
                 ("Microsoft.Windows.Explorer", "Explorer"),
                 (r"C:\Windows\System32\notepad.exe", "Notepad"),
@@ -183,7 +183,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     st.tasks.retain(|t| matches!(t.id.as_str(), "Microsoft.Windows.Explorer" | "MSEdge" | "Notes"));
                     return Some(vec![]);
                 }
-                "tray-quick" => What::Quick(Quick::Main),
+                "tray-home" => What::Home,
                 _ => What::Quick(Quick::Tray),
             }
         }

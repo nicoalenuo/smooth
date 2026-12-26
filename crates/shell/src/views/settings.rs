@@ -284,7 +284,7 @@ fn rows(l: &mut List, p: Page) {
             for i in order.iter().chain(Island::ALL.iter().filter(|i| !order.contains(i))) {
                 l.island(*i, order.contains(i));
             }
-            l.toggle(tr("Show all tray icons on the bar"), tr("They leave quick settings; only what does not fit stays there"), cfg.bar.all_tray, |c| c.bar.all_tray ^= true);
+            l.toggle(tr("Show all tray icons on the bar"), tr("They leave the panel of the clock; only what does not fit stays there"), cfg.bar.all_tray, |c| c.bar.all_tray ^= true);
             if !cfg.bar.all_tray {
                 l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
             }
