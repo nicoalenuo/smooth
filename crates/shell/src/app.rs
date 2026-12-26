@@ -189,6 +189,8 @@ pub struct App {
     reached: Vec<isize>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    /// What Claude Code said last about its limits.
+    claude: Option<usage::Plan>,
     /// Someone is dragging a window of another program.
     pub held: bool,
     /// It was let go of at the edge, so the pointer is there for that and not to call the bar. Until it has been elsewhere.
@@ -289,6 +291,7 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
+            claude: None,
             held: false,
             dropped: false,
             game: false,
@@ -632,16 +635,7 @@ impl App {
                     self.after(Tick::Calendars, 30 * 60_000);
                 }
             }
-            Tick::Limits => {
-                jobs::limits(&self.link, &self.st.cfg.ai);
-                // Otherwise they are read when somebody looks.
-                let cfg = &self.st.cfg;
-                if cfg.bar.order.contains(&Island::Ai) {
-                    self.after(Tick::Limits, 60_000);
-                } else if cfg.ai.warn {
-                    self.after(Tick::Limits, 600_000);
-                }
-            }
+            Tick::Limits => jobs::limits(&self.link, &self.st.cfg.ai, self.claude.clone()),
             Tick::Update => {
                 if self.st.cfg.general.updates && !self.st.update.busy() {
                     crate::update::look(&self.link);
@@ -736,6 +730,16 @@ impl App {
                 self.after(Tick::Cover, 1500);
             }
             Ev::Ending => self.save(),
+            Ev::Limits(t) => {
+                // It says so again and again while it works.
+                if let Some(new) = usage::claude(&t, util::now()) {
+                    let same = self.claude.as_ref().is_some_and(|c| c.windows == new.windows);
+                    self.claude = Some(new);
+                    if !same {
+                        self.after(Tick::Limits, 0);
+                    }
+                }
+            }
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
@@ -1052,6 +1056,7 @@ impl App {
                     self.dirty |= topic::LIMITS;
                 }
                 self.limits();
+                self.limits_again();
             }
             Msg::Release(a) => self.newest(a),
             Msg::Fetched(v) => {
@@ -1872,6 +1877,23 @@ impl App {
                     self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
                 }
             }
+        }
+    }
+    /// When to read the limits the next time. Claude Code comes by itself, the others have to be looked up.
+    fn limits_again(&mut self) {
+        let (ai, shown) = (&self.st.cfg.ai, self.st.cfg.bar.order.contains(&Island::Ai));
+        let others = ai.codex || !ai.sources.is_empty() || ai.t3 && self.st.found.t3.is_some();
+        let warn = ai.warn;
+        if shown {
+            self.after(Tick::Limits, 60_000);
+        } else if warn && others {
+            self.after(Tick::Limits, 600_000);
+        }
+        // Nobody tells when one is back.
+        let now = util::now();
+        let back = self.st.accounts.iter().flat_map(|p| &p.windows).map(|w| w.resets_at - now).filter(|s| *s > 0).min();
+        if let Some(s) = back.filter(|_| warn) {
+            self.after(Tick::Limits, (s as u64 + 1) * 1000);
         }
     }
     /// Say when a limit is nearly used up, and when it is back.

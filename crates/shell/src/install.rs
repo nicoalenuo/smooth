@@ -246,13 +246,15 @@ fn git_bash() -> Option<PathBuf> {
     told.into_iter().chain(found.map(|d| d.join("bash.exe"))).find(|p| p.is_file())
 }
 
-/// The status line itself: remember the limits, then print what the user's own line prints.
+/// The status line itself: pass the limits on, then print what the user's own line prints.
 pub fn claude_line() {
     let mut json = String::new();
     let _ = std::io::stdin().read_to_string(&mut json);
     let plan = smooth_core::usage::claude(&json, util::now());
     if plan.is_some() {
-        let _ = write_atomic(&crate::jobs::claude_file(), json.as_bytes());
+        // Nothing else of it is anyone's business, and nothing is written to the disk.
+        let all: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
+        crate::win::tell_limits(&serde_json::json!({ "rate_limits": all["rate_limits"] }).to_string());
     }
     if let Ok(line) = std::fs::read_to_string(earlier_line()) {
         let bash = (std::env::var_os("MSYSTEM").is_some() || std::env::var_os("SHELL").is_some()).then(git_bash).flatten();

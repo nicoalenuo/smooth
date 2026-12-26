@@ -6,6 +6,7 @@ use std::collections::VecDeque;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
+use windows::Win32::System::DataExchange::COPYDATASTRUCT;
 use windows::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows::Win32::System::Power::*;
 use windows::Win32::System::RemoteDesktop::*;
@@ -48,6 +49,8 @@ pub enum Ev {
     Ending,
     /// Another instance was started with this request.
     Call(Call),
+    /// What Claude Code told its status line about the limits.
+    Limits(String),
     /// Files or text dragged over a window; `None` when it leaves.
     Drag(isize, Option<(i32, i32)>),
     Drop(isize, Vec<String>, Option<String>),
@@ -204,6 +207,14 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 return DefWindowProcW(h, m, w, l);
             }
+            WM_COPYDATA => {
+                let c = &*(l.0 as *const COPYDATASTRUCT);
+                if c.dwData != LIMITS || c.lpData.is_null() || c.cbData > 65_536 {
+                    return LRESULT(0);
+                }
+                push(Ev::Limits(String::from_utf8_lossy(std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize)).into_owned()));
+                return LRESULT(1);
+            }
             // ABN_FULLSCREENAPP and friends: look at the windows again.
             STRIP => push(Ev::Shell(4, 0)),
             _ if m == shell && shell != 0 => push(Ev::Shell(w.0 as u32, l.0)),
@@ -236,6 +247,26 @@ pub fn register() -> Result<()> {
 fn home() -> HSTRING {
     smooth_platform::util::data_dir().as_os_str().into()
 }
+/// Marks the limits among the data that programs send each other.
+const LIMITS: usize = 0x534D_4C54;
+/// Hand the limits to the instance that is running, if there is one.
+pub fn tell_limits(json: &str) -> bool {
+    unsafe { FindWindowW(HOST, &home()) }.is_ok_and(|h| tell(h, json))
+}
+fn tell(h: HWND, json: &str) -> bool {
+    let c = COPYDATASTRUCT { dwData: LIMITS, cbData: json.len() as u32, lpData: json.as_ptr() as _ };
+    let mut taken = 0;
+    unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as _), SMTO_ABORTIFHUNG, 1000, Some(&mut taken)) };
+    taken == 1
+}
+#[test]
+fn limits_arrive_without_a_file() {
+    register().unwrap();
+    let h = host().unwrap();
+    assert!(tell(hwnd(h), r#"{"rate_limits":{}}"#));
+    assert!(std::iter::from_fn(next).any(|e| e == Ev::Limits(r#"{"rate_limits":{}}"#.into())));
+    destroy(h);
+}
 /// The window that hears about the system. Never shown.
 pub fn host() -> Result<isize> {
     unsafe {
@@ -245,7 +276,9 @@ pub fn host() -> Result<isize> {
         let _ = RegisterPowerSettingNotification(h.into(), &windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE, DEVICE_NOTIFY_WINDOW_HANDLE);
         let _ = WTSRegisterSessionNotification(h, NOTIFY_FOR_THIS_SESSION);
         // Another instance may run without our rights, or with more.
-        let _ = ChangeWindowMessageFilterEx(h, call_message(), MSGFLT_ALLOW, None);
+        for m in [call_message(), WM_COPYDATA] {
+            let _ = ChangeWindowMessageFilterEx(h, m, MSGFLT_ALLOW, None);
+        }
         smooth_platform::clipboard::watch(id(h));
         Ok(id(h))
     }
