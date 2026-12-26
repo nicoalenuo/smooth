@@ -25,12 +25,10 @@ const TRAY_COLS: usize = 8;
 const LINE: f32 = 24.0;
 /// Where a page says why there is no list.
 const NOTHING: f32 = 130.0;
-/// The parts of the sound below the volume scroll when they are taller than this.
-const SOUND: f32 = 440.0;
 /// The password of a network, below it.
 const ASK: f32 = 46.0;
 
-fn tray(st: &State) -> Vec<usize> {
+pub(super) fn tray(st: &State) -> Vec<usize> {
     st.tray.iter().enumerate().filter(|(_, i)| i.available()).map(|(i, _)| i).collect()
 }
 
@@ -43,7 +41,7 @@ fn in_menu(st: &State, ctx: Ctx) -> Vec<usize> {
     }
 }
 
-fn tray_label(st: &State, i: usize) -> String {
+pub(super) fn tray_label(st: &State, i: usize) -> String {
     let tip = &st.tray[i].tip;
     if tip.is_empty() && st.tray[i].of_security() {
         tr("Windows Security").to_string()
@@ -92,18 +90,18 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let foot = if foot(st).is_some() { GAP + LINE } else { 0.0 };
             let tiles = st.cfg.quick.tiles.len().div_ceil(COLS) as f32 * (TILE + GAP);
-            PAD * 2.0 + tiles + sliders * SLIDER + mixer_height(st, ctx) + foot
+            PAD * 2.0 + tiles + sliders * SLIDER + foot
         }
         Quick::Wifi | Quick::Bluetooth => {
             let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
             (PAD * 2.0 + HEAD + if list > 0.0 { list } else { NOTHING } + GAP + space::BUTTON).min(480.0)
         }
-        Quick::Tray => (PAD * 2.0 + HEAD + tray(st).len().max(1) as f32 * space::LINE).min(500.0),
         Quick::Sound => (PAD * 2.0 + HEAD + sound_height(st)).min(620.0),
         Quick::Power => {
             let battery = if st.battery.is_some() { 64.0 + GAP } else { 0.0 };
             let mode = if st.mode.is_some() { space::LABEL + space::BUTTON + GAP } else { 0.0 };
-            PAD * 2.0 + HEAD + battery + mode + space::LABEL + st.plans.len() as f32 * space::LINE + GAP + space::BUTTON
+            let plans = if plans(st).is_empty() { 0.0 } else { space::LABEL + st.plans.len() as f32 * space::LINE + GAP };
+            PAD * 2.0 + HEAD + battery + mode + plans + space::BUTTON
         }
     };
     (W, h.min(ctx.h - 24.0))
@@ -113,16 +111,6 @@ pub fn draw(ui: &mut Ui, q: Quick) {
     let a = ui.panel();
     match q {
         Quick::Main => main(ui, a),
-        Quick::Tray => {
-            let mut a = a;
-            ui.head(&mut a, tr("Show on the bar"), Some(Act::Open(What::Settings(Page::Bar))));
-            let n = tray(ui.st).len();
-            if n == 0 {
-                ui.center(tr("No tray icons"), a, font::BODY, 400, ui.c.dim);
-            } else {
-                ui.out.body = Some((a, n as f32 * space::LINE));
-            }
-        }
         Quick::Wifi => wifi(ui, a),
         Quick::Bluetooth => bluetooth(ui, a),
         Quick::Sound => {
@@ -274,15 +262,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     mute.role = Role::Toggle(st.sound.muted);
     mute.tip = Some(label.into());
     let label = tr("Sound");
-    let toggle = ui.icon_button(button, if st.mixer { g::UP } else { g::DOWN }, label, Act::Mixer);
-    toggle.role = Role::Toggle(st.mixer);
-    toggle.tip = Some(label.into());
-
-    if st.mixer {
-        a.cut_top(GAP);
-        let all = a.cut_top(mixer_height(st, ui.ctx) - GAP);
-        ui.out.body = Some((all, sound_height(st)));
-    }
+    ui.icon_button(button, g::RIGHT, label, Act::Open(What::Quick(Quick::Sound))).tip = Some(label.into());
     if let Some((glyph, text)) = foot(st) {
         a.cut_top(GAP);
         let mut line = a.cut_top(LINE).inset(ROW, 0.0);
@@ -307,16 +287,6 @@ pub(super) fn background(ui: &mut Ui, mut a: Rect) {
                 s.glow = Some(ROW_ROUND);
             }
         }
-    }
-}
-
-/// Outputs, inputs and the programs that play something, below the volume.
-fn mixer_height(st: &State, ctx: Ctx) -> f32 {
-    if st.mixer {
-        // The other parts need their place on a low screen too.
-        sound_height(st).min((ctx.h - 560.0).clamp(160.0, SOUND)) + GAP
-    } else {
-        0.0
     }
 }
 
@@ -354,6 +324,15 @@ fn bluetooth(ui: &mut Ui, mut a: Rect) {
     }
 }
 
+/// The plans, unless choosing the mode is enough: with the usual plan it is.
+fn plans(st: &State) -> &[smooth_platform::power::Plan] {
+    let usual = st.plans.iter().any(|p| p.active && p.id == smooth_platform::power::BALANCED);
+    if usual && st.mode.is_some() {
+        &[]
+    } else {
+        &st.plans
+    }
+}
 fn power(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     head(ui, &mut a, tr("Power"), None);
@@ -380,11 +359,13 @@ fn power(ui: &mut Ui, mut a: Rect) {
         ui.segments(a.cut_top(space::BUTTON).inset(ROW, 0.0), &items);
         a.cut_top(GAP);
     }
-    ui.label(&mut a, tr("Plan"));
-    for p in &st.plans {
-        choice(ui, a.cut_top(space::LINE), &p.name, p.active, Act::Plan(p.id));
+    if !plans(st).is_empty() {
+        ui.label(&mut a, tr("Plan"));
+        for p in plans(st) {
+            choice(ui, a.cut_top(space::LINE), &p.name, p.active, Act::Plan(p.id));
+        }
+        a.cut_top(GAP);
     }
-    a.cut_top(GAP);
     ui.button(a.cut_top(space::BUTTON).inset(ROW, 0.0), None, tr("Power settings"), Kind::Normal, Act::Url("ms-settings:powersleep".into()));
 }
 
@@ -425,20 +406,6 @@ pub fn body(ui: &mut Ui, q: Quick) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
     match q {
-        Quick::Tray => {
-            for i in tray(st) {
-                let r = a.cut_top(space::LINE).inset(0.0, space::APART);
-                let key = st.tray[i].pin_key.clone();
-                let label = tray_label(st, i);
-                let on = st.cfg.bar.tray_pins.contains(&key);
-                ui.toggle(r, space::ROW, space::ROW_ROUND, on, &label, toggle_pin(key));
-                let mut row = r.inset(space::ROW, 0.0);
-                ui.picture(&IconRef::File(format!("tray:{i}")), row.cut_left(24.0).center(16.0, 16.0));
-                row.cut_left(12.0);
-                row.cut_right(54.0);
-                ui.text(&label, row, font::BODY, 400, c.text);
-            }
-        }
         Quick::Wifi => {
             if st.net.blocked {
                 ui.label(&mut a, tr("Saved networks"));
@@ -503,7 +470,6 @@ pub fn body(ui: &mut Ui, q: Quick) {
             }
         }
         Quick::Sound => sound(ui, a),
-        Quick::Main if st.mixer => sound(ui, a),
         _ => {}
     }
 }
@@ -588,16 +554,13 @@ mod tests {
         let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
-        let closed = size(&st, ctx, Quick::Main).1;
-        st.mixer = true;
-        let one = size(&st, ctx, Quick::Main).1;
-        assert!(one > closed);
+        let one = size(&st, ctx, Quick::Sound).1;
         assert_eq!(session_height(&st), space::LINES);
         let device = |id: &str| Device { id: id.into(), name: id.into() };
         st.sound.inputs = vec![device("a"), device("b")];
-        assert_eq!(size(&st, ctx, Quick::Main).1, one + space::LABEL + 2.0 * space::LINE + GAP);
-        st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 10];
-        assert_eq!(size(&st, ctx, Quick::Main).1, closed + SOUND + GAP);
-        assert_eq!(session_height(&st), 10.0 * space::LINES);
+        assert_eq!(size(&st, ctx, Quick::Sound).1, one + space::LABEL + 2.0 * space::LINE + GAP);
+        st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 20];
+        assert_eq!(size(&st, ctx, Quick::Sound).1, 620.0);
+        assert_eq!(session_height(&st), 20.0 * space::LINES);
     }
 }

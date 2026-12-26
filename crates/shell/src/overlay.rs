@@ -368,17 +368,6 @@ impl Overlay {
             self.still = shown.over.filter(|o| said && o.0 == self.input).map(|o| o.1);
         }
         let mut places = self.places(st, grown);
-        // Adding a pin changes the width of the whole bar. Keep the switches under the pointer.
-        if matches!(panel.as_ref().map(|p| &p.what), Some(What::Quick(Quick::Tray))) {
-            let old = self.surface(Slot::Bar(Island::Status)).filter(|s| s.what == What::Quick(Quick::Tray));
-            if let (Some(old), Some((_, new))) = (old, places.iter().find(|p| p.0 == Island::Status)) {
-                let dx = old.rect.x - new.x;
-                places.retain_mut(|(i, r)| {
-                    r.x += dx;
-                    *i == Island::Status || (r.x >= layout::MARGIN && r.right() <= self.ctx.w - layout::MARGIN)
-                });
-            }
-        }
         if let Some((i, x)) = shown.held {
             if let Some(p) = places.iter_mut().find(|p| p.0 == i) {
                 p.1.x = x - p.1.w / 2.0;

@@ -70,6 +70,9 @@ pub fn set_mode(m: Mode) -> bool {
     }
 }
 
+/// The plan Windows comes with. Only there the mode decides.
+pub const BALANCED: u128 = 0x381b4222_f694_41f0_9685_ff5bb260df2e;
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Plan {
     pub id: u128,

@@ -1646,8 +1646,6 @@ impl App {
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
             let target = match what {
-                // That page belongs to the panel of the clock.
-                What::Quick(Quick::Tray) => &What::Home,
                 What::Quick(_) => &What::Quick(Quick::Main),
                 _ => &what,
             };
@@ -1689,7 +1687,6 @@ impl App {
     }
     /// Have ready what a panel is going to show.
     fn prepare(&mut self, w: &What) {
-        self.st.mixer = false;
         if *w == What::Settings(Page::Ai) {
             self.after(Tick::Limits, 0);
         }

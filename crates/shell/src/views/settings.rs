@@ -20,13 +20,9 @@ fn page(p: Page) -> (char, &'static str) {
         Page::General => (g::SETTINGS, tr("General")),
         Page::Look => (g::BRUSH, tr("Appearance")),
         Page::Bar => (g::APPS, tr("Bar")),
-        Page::Home => (g::HOME, tr("Home panel")),
-        Page::Search => (g::SEARCH, tr("Start and search")),
+        Page::Menus => (g::HOME, tr("Menus")),
         Page::Alerts => (g::BELL, tr("Notifications")),
-        Page::Keys => (g::KEYBOARD, tr("Shortcuts")),
         Page::Ai => (g::BOLT, tr("AI limits")),
-        Page::Feeds => (g::GLOBE, tr("Weather and calendars")),
-        Page::Privacy => (g::SHIELD, tr("Privacy")),
         Page::About => (g::INFO, tr("About")),
     }
 }
@@ -185,6 +181,22 @@ impl List<'_, '_, '_> {
             self.ui.tile(from, r, ROW_RADIUS, Tile::Island(i));
         }
     }
+    /// A tray icon, and whether it is on the bar.
+    fn tray(&mut self, i: usize) {
+        let r = self.place(48.0);
+        if self.dry {
+            return;
+        }
+        let ui = &mut *self.ui;
+        let (name, key) = (super::quick::tray_label(ui.st, i), ui.st.tray[i].pin_key.clone());
+        let on = ui.st.cfg.bar.tray_pins.contains(&key);
+        ui.toggle(r, ROW_PAD, ROW_RADIUS, on, &name, super::quick::toggle_pin(key));
+        let mut q = r.inset(ROW_PAD, 0.0);
+        ui.picture(&IconRef::File(format!("tray:{i}")), q.cut_left(space::SIGN).center(16.0, 16.0));
+        q.cut_left(space::AFTER);
+        q.cut_right(54.0);
+        ui.text(&name, q, font::BODY, 400, ui.c.text);
+    }
     fn note(&mut self, s: &str) {
         self.first = true;
         let w = self.a.w - 2.0 * ROW_PAD;
@@ -233,6 +245,26 @@ fn rows(l: &mut List, p: Page) {
             l.section("Windows");
             l.switch(tr("Start with Windows"), "", st.autostart, Act::Autostart(!st.autostart));
             l.toggle(tr("Replace the taskbar"), "", cfg.general.replace_taskbar, |c| c.general.replace_taskbar ^= true);
+            l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+B, Win+S"), cfg.general.win_key, |c| c.general.win_key ^= true);
+            l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
+            l.section(tr("Shortcuts"));
+            for (k, t) in [
+                ("Win", tr("Start and search")),
+                ("Win + 1…9", tr("Open or switch to an app on the bar")),
+                ("Win + Shift + 1…9", tr("New window of that app")),
+                ("Win + A", tr("Quick settings")),
+                ("Win + B", tr("Apps in the background")),
+                ("Ctrl + ↵", tr("Open a result as administrator")),
+                ("Esc", tr("Close")),
+            ] {
+                if let Some(q) = l.row(t, "", 190.0) {
+                    let w = l.ui.p.measure(k, font::SMALL, 400) + 18.0;
+                    let r = rect(q.right() - w, q.cy() - 13.0, w, 26.0);
+                    l.ui.p.fill(r, ROW_RADIUS, l.ui.c.track);
+                    l.ui.center(k, r, font::SMALL, 400, l.ui.c.dim);
+                }
+            }
+            l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
         }
         Page::Look => {
             l.section(tr("Glass"));
@@ -285,10 +317,6 @@ fn rows(l: &mut List, p: Page) {
             for i in order.iter().chain(Island::ALL.iter().filter(|i| !order.contains(i))) {
                 l.island(*i, order.contains(i));
             }
-            l.toggle(tr("Show all tray icons on the bar"), tr("They leave the panel of the clock; only what does not fit stays there"), cfg.bar.all_tray, |c| c.bar.all_tray ^= true);
-            if !cfg.bar.all_tray {
-                l.button(tr("Tray icons"), "", tr("Choose"), Act::Open(What::Quick(Quick::Tray)));
-            }
             if cfg.bar.order.contains(&Island::System) {
                 l.pick(tr("Disk on the system island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
@@ -304,9 +332,14 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
+            l.section(tr("Tray icons"));
+            l.toggle(tr("All of them on the bar"), tr("New ones too; what does not fit is in the clock menu"), cfg.bar.all_tray, |c| c.bar.all_tray ^= true);
+            if !cfg.bar.all_tray {
+                super::quick::tray(st).into_iter().for_each(|i| l.tray(i));
+            }
         }
-        Page::Home => {
-            l.section(tr("What the pill opens"));
+        Page::Menus => {
+            l.section(tr("Clock menu"));
             l.note(tr("Drag the cards and tabs of the panel to arrange them."));
             l.toggle(tr("Timer"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Keeps screenshots and what you drop on the pill"), cfg.home.stash, |c| c.home.stash ^= true);
@@ -314,20 +347,45 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
             l.section(tr("Do not disturb"));
             l.pick(tr("Length"), "", picks!(cfg.home.focus_minutes, home.focus_minutes; "15" => 15, "25" => 25, "45" => 45, "60" => 60, "90" => 90));
-        }
-        Page::Search => {
-            l.section(tr("Search"));
+            l.section(tr("Calendars"));
+            for (i, u) in cfg.feeds.calendars.iter().enumerate() {
+                l.button(
+                    &short_url(u),
+                    tr("Refreshes every half hour"),
+                    tr("Remove"),
+                    Act::Set(Rc::new(move |c| {
+                        if i < c.feeds.calendars.len() {
+                            c.feeds.calendars.remove(i);
+                        }
+                    })),
+                );
+            }
+            l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
+            l.section(tr("Start and search"));
             l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
-            l.section(tr("Start"));
             l.toggle(tr("Same pins as Windows"), tr("They are pinned and unpinned in the Start menu of Windows"), cfg.search.windows_pins, |c| c.search.windows_pins ^= true);
             l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), tr("Without them only the pinned ones; search still finds everything"), cfg.search.all_apps, |c| c.search.all_apps ^= true);
-            l.section(tr("Good to know"));
             l.note(tr("Type a sum to calculate it, or “timer 10” to start a timer."));
+            l.section(tr("Weather"));
+            match &cfg.weather.town {
+                Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
+                None => {
+                    l.field(tr("Town"), tr("Weather comes from Open-Meteo once you choose one"), Field::Town, tr("Search for a town"));
+                    match st.town_search {
+                        TownSearch::Done => {}
+                        TownSearch::Looking => l.note(tr("Searching…")),
+                        TownSearch::Nothing => l.note(tr("Nothing found")),
+                        TownSearch::Failed => l.note(tr("Open-Meteo does not answer. Try again in a moment.")),
+                    }
+                    for t in st.towns.iter().take(6) {
+                        l.button(&t.name, &t.region, tr("Choose"), Act::Town(t.clone()));
+                    }
+                }
+            }
         }
         Page::Alerts => {
-            l.section(tr("Notifications"));
-            l.switch(tr("Do not disturb"), tr("New ones wait quietly in the home panel"), st.quiet, Act::Quiet(!st.quiet));
+            l.switch(tr("Do not disturb"), tr("New ones wait quietly in the clock menu"), st.quiet, Act::Quiet(!st.quiet));
             l.toggle(tr("Show in Smooth"), tr("Instead of the banners of Windows"), cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
             if st.notes_denied || !cfg.alerts.muted.is_empty() {
@@ -340,29 +398,6 @@ fn rows(l: &mut List, p: Page) {
             if st.notes_denied {
                 l.button(tr("Windows is not sharing notifications"), "", tr("Open settings"), Act::Url("ms-settings:privacy-notifications".into()));
             }
-        }
-        Page::Keys => {
-            l.section(tr("Taken over from Windows"));
-            l.toggle(tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+B, Win+S"), cfg.general.win_key, |c| c.general.win_key ^= true);
-            l.toggle(tr("Volume keys"), tr("The pill shows the volume instead of the Windows bubble"), cfg.general.media_keys, |c| c.general.media_keys ^= true);
-            l.section(tr("All shortcuts"));
-            for (k, t) in [
-                ("Win", tr("Start and search")),
-                ("Win + 1…9", tr("Open or switch to an app on the bar")),
-                ("Win + Shift + 1…9", tr("New window of that app")),
-                ("Win + A", tr("Quick settings")),
-                ("Win + B", tr("Apps in the background")),
-                ("Ctrl + ↵", tr("Open a result as administrator")),
-                ("Esc", tr("Close")),
-            ] {
-                if let Some(q) = l.row(t, "", 190.0) {
-                    let w = l.ui.p.measure(k, font::SMALL, 400) + 18.0;
-                    let r = rect(q.right() - w, q.cy() - 13.0, w, 26.0);
-                    l.ui.p.fill(r, ROW_RADIUS, l.ui.c.track);
-                    l.ui.center(k, r, font::SMALL, 400, l.ui.c.dim);
-                }
-            }
-            l.note(tr("While a window that runs as administrator is in front, Windows keeps these keys to itself."));
         }
         Page::Ai => {
             l.section(tr("Where the numbers come from"));
@@ -420,49 +455,14 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Notifications"));
             l.toggle(tr("Tell me about my limits"), tr("When one is nearly used up, and when it is back"), cfg.ai.warn, |c| c.ai.warn ^= true);
         }
-        Page::Feeds => {
-            l.section(tr("Weather"));
-            match &cfg.weather.town {
-                Some(t) => l.button(&t.name, &t.region, tr("Remove"), Act::Set(Rc::new(|c| c.weather.town = None))),
-                None => {
-                    l.field(tr("Town"), tr("Weather comes from Open-Meteo once you choose one"), Field::Town, tr("Search for a town"));
-                    match st.town_search {
-                        TownSearch::Done => {}
-                        TownSearch::Looking => l.note(tr("Searching…")),
-                        TownSearch::Nothing => l.note(tr("Nothing found")),
-                        TownSearch::Failed => l.note(tr("Open-Meteo does not answer. Try again in a moment.")),
-                    }
-                    for t in st.towns.iter().take(6) {
-                        l.button(&t.name, &t.region, tr("Choose"), Act::Town(t.clone()));
-                    }
-                }
-            }
-            l.section(tr("Calendars"));
-            for (i, u) in cfg.feeds.calendars.iter().enumerate() {
-                l.button(
-                    &short_url(u),
-                    tr("Refreshes every half hour"),
-                    tr("Remove"),
-                    Act::Set(Rc::new(move |c| {
-                        if i < c.feeds.calendars.len() {
-                            c.feeds.calendars.remove(i);
-                        }
-                    })),
-                );
-            }
-            l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
-        }
-        Page::Privacy => {
+        Page::About => {
+            l.row(&format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION")), "", 0.0);
+            l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.section(tr("What stays here"));
             l.note(tr("There is no account and no tracking. Notes and screenshots live in one folder on this PC and are never sent anywhere."));
             l.section(tr("What goes online"));
             l.note(tr("Only what you switch on: weather (Open-Meteo) and calendars at the addresses you add."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
-        }
-        Page::About => {
-            l.section(smooth_core::APP);
-            l.row(&format!("{} {}", tr("Version"), env!("CARGO_PKG_VERSION")), "", 0.0);
-            l.note(tr("Free software under the GPL 3.0 licence. An independent project, not connected with Microsoft."));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
     }

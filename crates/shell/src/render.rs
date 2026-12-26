@@ -155,7 +155,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.sound.input_muted = true;
             What::Quick(Quick::Main)
         }
-        "tray-home" | "tray-pins" | "tray-bar" => {
+        "tray-home" | "tray-bar" | "tray-list" => {
             for (id, label) in [
                 ("Microsoft.Windows.Explorer", "Explorer"),
                 (r"C:\Windows\System32\notepad.exe", "Notepad"),
@@ -183,17 +183,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     return Some(vec![]);
                 }
                 "tray-home" => What::Home,
-                _ => What::Quick(Quick::Tray),
+                _ => What::Settings(Page::Bar),
             }
         }
         "wifi" => What::Quick(Quick::Wifi),
         "bluetooth" => What::Quick(Quick::Bluetooth),
-        "mixer" | "mixer-empty" => {
-            st.mixer = true;
-            if name == "mixer-empty" {
-                st.sound.sessions.clear();
-            }
-            What::Quick(Quick::Main)
+        "sound-empty" => {
+            st.sound.sessions.clear();
+            What::Quick(Quick::Sound)
         }
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
@@ -594,7 +591,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st.battery = Some(os::power::Battery { percent: 78, charging: false, plugged: false, saver: false, minutes: Some(312) });
     st.screens = vec![os::power::Screen { monitor: 1, level: 0.7 }];
     st.mode = Some(os::power::Mode::Balanced);
-    st.plans = vec![os::power::Plan { id: 1, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];
+    st.plans = vec![os::power::Plan { id: os::power::BALANCED, name: "Balanced".into(), active: true }, os::power::Plan { id: 2, name: "High performance".into(), active: false }];
     const GB: u64 = 1 << 30;
     let disk = |letter, label: &str, free, total, busy| os::stats::Disk { letter, label: label.into(), free: free * GB, total: total * GB, busy };
     st.stats = os::stats::Stats { cpu: 0.41, mem_used: 27 * GB, mem_total: 32 * GB, disks: vec![disk('C', "", 296, 953, 0.23), disk('D', "Games", 120, 1862, 0.04)], down: 1.4e6, up: 9.2e4 };

@@ -50,7 +50,6 @@ pub enum What {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Quick {
     Main,
-    Tray,
     Wifi,
     Bluetooth,
     Sound,
@@ -76,17 +75,13 @@ pub enum Page {
     General,
     Look,
     Bar,
-    Home,
-    Search,
+    Menus,
     Alerts,
-    Keys,
     Ai,
-    Feeds,
-    Privacy,
     About,
 }
 impl Page {
-    pub const ALL: [Page; 11] = [Page::General, Page::Look, Page::Bar, Page::Home, Page::Search, Page::Alerts, Page::Keys, Page::Ai, Page::Feeds, Page::Privacy, Page::About];
+    pub const ALL: [Page; 7] = [Page::General, Page::Look, Page::Bar, Page::Menus, Page::Alerts, Page::Ai, Page::About];
 }
 
 /// Something the user can drag to another place among its like.
@@ -210,7 +205,6 @@ pub enum Act {
     Disconnect,
     Output(String),
     Input(String),
-    Mixer,
     Mute,
     MuteMicrophone(bool),
     Quiet(bool),
@@ -381,7 +375,6 @@ pub struct State {
     pub covers: HashMap<u64, Cover>,
     pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
-    pub mixer: bool,
     /// Whether Wi-Fi and Bluetooth were on before airplane mode.
     pub grounded: (Option<bool>, Option<bool>),
     pub net: os::net::Net,
@@ -489,7 +482,6 @@ impl State {
             covers: Default::default(),
             levels: Default::default(),
             sound: Default::default(),
-            mixer: false,
             grounded: (None, None),
             net: Default::default(),
             battery: None,
