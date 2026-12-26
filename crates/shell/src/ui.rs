@@ -20,6 +20,24 @@ pub mod font {
     /// The one number a panel is about.
     pub const BIG: f32 = 28.0;
 }
+/// The distances and corners all panels share.
+pub mod space {
+    /// From the edge of a panel to what is in it.
+    pub const PAD: f32 = 18.0;
+    /// Between cards, and between the parts of a panel.
+    pub const GAP: f32 = 10.0;
+    /// From the edge of a card to what is in it.
+    pub const CARD: f32 = 14.0;
+    /// From the edge of a row without a card to what is in it. The heading above starts there too.
+    pub const ROW: f32 = 10.0;
+    /// How tall the heading of a group is.
+    pub const LABEL: f32 = 28.0;
+    /// How tall the buttons at the end of a panel are.
+    pub const BUTTON: f32 = 36.0;
+    /// The corners of a card, and of a row.
+    pub const ROUND: f32 = 16.0;
+    pub const ROW_ROUND: f32 = 12.0;
+}
 
 pub mod g {
     //! Glyphs of Segoe Fluent Icons.
@@ -236,7 +254,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         h
     }
     pub fn card(&self, r: Rect) {
-        self.p.fill(r, 16.0, self.c.card);
+        self.p.fill(r, space::ROUND, self.c.card);
     }
     /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
@@ -299,7 +317,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     fn draw_toggle(&self, r: Rect, pad: f32, on: bool) {
         let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
-        self.p.fill(t, font::SMALL, if on { self.c.accent } else { self.c.track });
+        self.p.fill(t, 12.0, if on { self.c.accent } else { self.c.track });
         let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
         self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
     }

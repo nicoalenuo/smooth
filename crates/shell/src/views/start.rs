@@ -4,17 +4,23 @@ use crate::ui::*;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
-const PAD: f32 = 18.0;
+use space::{GAP, PAD};
+
+const FIELD: f32 = 48.0;
 const COLS: usize = 6;
-const TILE: f32 = 92.0;
+const TILE: f32 = 84.0;
+/// An app in the list of all of them.
+const LINE: f32 = 40.0;
+const RECENT: f32 = 44.0;
+/// The part below the line: who is signed in, and the buttons. They are in the middle of it.
+const FOOT: f32 = 56.0;
 pub const ROWS: usize = 7;
 const ROW: f32 = 42.0;
 /// The first result is larger than the others.
-const BEST: f32 = 62.0;
-const HEAD: f32 = 26.0;
+const BEST: f32 = 58.0;
 const CHIPS: f32 = 30.0;
 /// Room for the most there can be: the chips, the best answer, and the others in three groups.
-const FOUND: f32 = CHIPS + 8.0 + HEAD + BEST + 3.0 * HEAD + (ROWS - 1) as f32 * ROW;
+const FOUND: f32 = CHIPS + GAP + space::LABEL + BEST + 3.0 * space::LABEL + (ROWS - 1) as f32 * ROW;
 
 /// What is pinned in Start: the user's choice, or else the taskbar's pins.
 pub fn pinned(st: &State) -> Vec<String> {
@@ -35,34 +41,35 @@ fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 
+/// How tall the list is with this many rows of pins and of all apps.
+fn tall(st: &State, pins: usize, apps: f32) -> f32 {
+    let group = |h: f32| if h > 0.0 { GAP + space::LABEL + h } else { 0.0 };
+    space::LABEL + pins as f32 * TILE + group(recent(st).div_ceil(2) as f32 * RECENT) + group(if listed(st).is_empty() { 0.0 } else { apps * LINE })
+}
+
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
-    let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
-    let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
-    let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
-    let whole = PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD;
+    let list = tall(st, pinned(st).len().div_ceil(COLS).clamp(1, 3), 5.5);
+    let whole = PAD + FIELD + GAP + list + FOOT;
     // Typing turns one into the other in place, so neither the results nor their number change the size.
-    let whole = if searching(st) { whole.max(PAD + 48.0 + 12.0 + FOUND + PAD) } else { whole };
+    let whole = if searching(st) { whole.max(PAD + FIELD + GAP + FOUND + PAD) } else { whole };
     (640.0f32.min(ctx.w - 24.0), whole.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area().inset(PAD, PAD);
-    let top = a.cut_top(48.0);
+    let top = a.cut_top(FIELD);
     ui.field(top, Field::Search, tr("Search apps, files and settings"), Some(g::SEARCH), font::TITLE);
-    a.cut_top(12.0);
+    a.cut_top(GAP);
     if searching(st) {
         return results(ui, a);
     }
-    let mut foot = a.cut_bottom(40.0);
-    a.cut_bottom(10.0);
-    let list = 30.0
-        + pinned(st).len().div_ceil(COLS).max(1) as f32 * TILE
-        + if recent(st) > 0 { 34.0 + recent(st).div_ceil(2) as f32 * 48.0 } else { 0.0 }
-        + if listed(st).is_empty() { 0.0 } else { 34.0 + listed(st).len().div_ceil(COLS) as f32 * TILE };
-    ui.out.body = Some((a, list));
+    // Down to the edge of the panel, so that there is as much above the buttons as below them.
+    a.h += PAD;
+    let mut foot = a.cut_bottom(FOOT);
+    ui.p.fill(rect(foot.x, foot.y, foot.w, 1.0), 0.0, c.line);
+    ui.out.body = Some((a, tall(st, pinned(st).len().div_ceil(COLS).max(1), listed(st).len() as f32)));
 
     let me = foot.cut_left(260.0);
     let pic = rect(me.x, me.cy() - 15.0, 30.0, 30.0);
@@ -71,7 +78,7 @@ pub fn draw(ui: &mut Ui) {
     let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
     ui.center(&initial, pic, font::BODY, 600, c.on_accent);
     ui.text(name, rect(pic.right() + 10.0, me.y, me.w - 40.0, me.h), font::BODY, 600, c.text);
-    ui.spot(me.inset(-4.0, 1.0), tr("Account settings"), 16.0, Act::Url("ms-settings:yourinfo".into()));
+    ui.spot(rect(me.x - 4.0, me.cy() - 19.0, me.w, 38.0), tr("Account settings"), 19.0, Act::Url("ms-settings:yourinfo".into()));
     for (gl, l, act) in [
         // Behind a menu, so that no single click turns the computer off.
         (g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
@@ -91,57 +98,70 @@ fn recent(st: &State) -> usize {
 }
 
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
-    let name = ui.st.app_name(id);
     let q = r.inset(4.0, 3.0);
-    ui.spot(q, &name, 16.0, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
-    let key = ui.st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str());
-    ui.picture(&IconRef::App(key.into()), rect(q.cx() - 20.0, q.y + 12.0, 40.0, 40.0));
+    let name = app(ui, q, space::ROUND, id);
+    ui.picture(&icon(ui.st, id), rect(q.cx() - 17.0, q.y + 12.0, 34.0, 34.0));
     ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), font::SMALL, 400, ui.c.text);
+}
+/// Makes an area start an app. Returns what the app is called.
+fn app(ui: &mut Ui, r: Rect, round: f32, id: &str) -> String {
+    let name = ui.st.app_name(id);
+    ui.spot(r, &name, round, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
+    name
+}
+fn icon(st: &State, id: &str) -> IconRef {
+    IconRef::App(st.cfg.bar.icons.get(id).map_or(id, |s| s.as_str()).into())
 }
 
 pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.p.area();
-    ui.text(tr("Pinned"), a.cut_top(30.0).inset(6.0, 0.0), font::BODY, 600, c.dim);
+    let label = |ui: &Ui, a: &mut Rect, s: &str| ui.text(s, a.cut_top(space::LABEL).inset(space::ROW, 0.0), font::SMALL, 600, c.dim);
+    label(ui, &mut a, tr("Pinned"));
     let pins = pinned(st);
     if pins.is_empty() {
-        ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(6.0, 0.0), font::BODY, 400, c.faint);
+        ui.text(tr("Right-click an app to pin it here"), a.cut_top(TILE).inset(space::ROW, 0.0), font::BODY, 400, c.faint);
     }
     for row in pins.chunks(COLS) {
         for (id, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
             let from = ui.out.spots.len();
             tile(ui, r, id);
-            ui.tile(from, r.inset(4.0, 3.0), 16.0, Tile::Pin(id.clone()));
+            ui.tile(from, r.inset(4.0, 3.0), space::ROUND, Tile::Pin(id.clone()));
         }
     }
     if recent(st) > 0 {
-        ui.text(tr("Recent"), a.cut_top(34.0).inset(6.0, 0.0), font::BODY, 600, c.dim);
+        a.cut_top(GAP);
+        label(ui, &mut a, tr("Recent"));
         for row in st.recent[..recent(st)].chunks(2) {
-            for ((name, path), mut r) in row.iter().zip(a.cut_top(48.0).columns(2, 6.0)) {
-                r = r.inset(2.0, 2.0);
-                ui.spot(r, name, 12.0, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
-                r.cut_left(8.0);
-                ui.picture(&IconRef::File(path.clone()), r.cut_left(28.0).center(26.0, 26.0));
-                r.cut_left(10.0);
-                ui.text(name, r, font::SMALL, 400, c.text);
+            for ((name, path), r) in row.iter().zip(a.cut_top(RECENT).columns(2, GAP)) {
+                let r = r.inset(0.0, 1.0);
+                ui.spot(r, name, space::ROW_ROUND, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
+                let mut r = r.inset(space::ROW, 0.0);
+                ui.picture(&IconRef::File(path.clone()), r.cut_left(24.0).center(24.0, 24.0));
+                r.cut_left(12.0);
+                ui.text(name, r, font::BODY, 400, c.text);
             }
         }
     }
     // The list takes a moment after the start.
     if !listed(st).is_empty() {
-        ui.text(tr("All apps"), a.cut_top(34.0).inset(6.0, 0.0), font::BODY, 600, c.dim);
+        a.cut_top(GAP);
+        label(ui, &mut a, tr("All apps"));
     }
-    for row in listed(st).chunks(COLS) {
-        for (app, r) in row.iter().zip(a.cut_top(TILE).columns(COLS, 0.0)) {
-            tile(ui, r, &app.id);
-        }
+    for x in listed(st) {
+        let r = a.cut_top(LINE).inset(0.0, 1.0);
+        let name = app(ui, r, space::ROW_ROUND, &x.id);
+        let mut r = r.inset(space::ROW, 0.0);
+        ui.picture(&icon(st, &x.id), r.cut_left(24.0).center(24.0, 24.0));
+        r.cut_left(12.0);
+        ui.text(&name, r, font::BODY, 400, c.text);
     }
 }
 
 fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let mut chips = a.cut_top(CHIPS);
-    a.cut_top(8.0);
+    a.cut_top(GAP);
     for (scope, name) in [(Scope::All, tr("All")), (Scope::Apps, tr("Apps")), (Scope::Files, tr("Files")), (Scope::Settings, tr("Settings"))] {
         if scope == Scope::Files && !st.cfg.search.files {
             continue;
@@ -168,19 +188,19 @@ fn results(ui: &mut Ui, mut a: Rect) {
                 Scope::Files => tr("Files"),
                 Scope::Settings => tr("Settings"),
             };
-            ui.text(name, a.cut_top(HEAD).inset(10.0, 0.0), font::SMALL, 600, c.dim);
+            ui.text(name, a.cut_top(space::LABEL).inset(space::ROW, 0.0), font::SMALL, 600, c.dim);
         }
         group = (!best).then_some(h.scope);
         let q = a.cut_top(if best { BEST } else { ROW }).inset(0.0, 1.0);
         if i == st.selected {
-            ui.out.ring = Some((q, 13.0));
+            ui.out.ring = Some((q, space::ROW_ROUND));
         }
         let menu = crate::search::menu(h).map(|m| Act::Open(What::Menu(m)));
-        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i));
+        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), space::ROW_ROUND, Act::Result(i));
         s.role = Role::Radio(i == st.selected);
         s.alt = menu.clone().unwrap_or(Act::None);
-        let mut r = q.inset(10.0, 0.0);
-        let size = if best { 38.0 } else { 26.0 };
+        let mut r = q.inset(space::ROW, 0.0);
+        let size = if best { 32.0 } else { 24.0 };
         ui.picture(&h.icon, r.cut_left(size).center(size, size));
         r.cut_left(12.0);
         if let Some((on, act)) = crate::search::switch(st, &h.act) {

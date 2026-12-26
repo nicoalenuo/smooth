@@ -6,16 +6,29 @@ use smooth_core::date::countdown;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::media::{Button, Cmd, Player, Track};
+use space::{GAP, PAD};
 
-const W: f32 = 420.0;
-const PAD: f32 = 12.0;
-const GAP: f32 = 10.0;
+const W: f32 = 440.0;
+const COVER: f32 = 92.0;
 /// How tall a player is.
-const PLAYER: f32 = 116.0;
+const PLAYER: f32 = COVER + 2.0 * space::CARD;
 
 /// The players with something to show. Some offer controls without ever having played.
 fn players(st: &State) -> impl Iterator<Item = (&Player, &Track)> {
     st.players.iter().filter_map(|p| Some((p, p.track.as_ref()?))).filter(|(p, t)| p.playing || !t.title.is_empty())
+}
+/// The players besides the one on the bar, those that are playing first.
+pub(super) fn others(st: &State) -> Vec<(&Player, &Track)> {
+    let mut v: Vec<_> = players(st).collect();
+    if let Some(main) = &st.track {
+        // Another tab of the same browser is another player. Titles tell them apart, but may be a moment apart too.
+        let app = |t: &Track| t.app == main.app;
+        if let Some(i) = v.iter().position(|(_, t)| app(t) && t.title == main.title).or_else(|| v.iter().position(|(_, t)| app(t))) {
+            v.remove(i);
+        }
+    }
+    v.sort_by_key(|(p, _)| !p.playing);
+    v
 }
 fn tall(st: &State) -> f32 {
     players(st).count().max(1) as f32 * (PLAYER + GAP) - GAP
@@ -47,9 +60,9 @@ fn card(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
     let app = st.player_owner(p).unwrap_or(&p.app);
     let art = st.covers.get(&p.key);
     let tint = cover_color(st, art);
-    ui.p.fill_gradient(r, 18.0, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
-    let mut a = r.inset(12.0, 12.0);
-    let cover = a.cut_left(92.0);
+    ui.p.fill_gradient(r, space::ROUND, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
+    let mut a = r.inset(space::CARD, space::CARD);
+    let cover = a.cut_left(COVER);
     match art {
         Some(k) => ui.p.image(&k.1, cover, 13.0, 1.0),
         None => {
@@ -57,7 +70,7 @@ fn card(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
             ui.picture(&IconRef::App(app.into()), cover.center(44.0, 44.0));
         }
     }
-    a.cut_left(14.0);
+    a.cut_left(space::CARD);
     let mut top = a.cut_top(40.0);
     // Whose it is.
     ui.picture(&IconRef::App(app.into()), top.cut_right(28.0).center(20.0, 20.0));
@@ -123,5 +136,9 @@ mod tests {
         }
         assert_eq!(players(&st).map(|p| p.0.key).collect::<Vec<_>>(), [1, 2, 3]);
         assert_eq!(size(&st, ctx).1, empty + 2.0 * (PLAYER + GAP));
+        // The one on the bar is not among the others, and what plays comes first.
+        assert_eq!(others(&st).iter().map(|p| p.0.key).collect::<Vec<_>>(), [1, 3, 2]);
+        st.track = st.players[0].track.clone();
+        assert_eq!(others(&st).iter().map(|p| p.0.key).collect::<Vec<_>>(), [3, 2]);
     }
 }

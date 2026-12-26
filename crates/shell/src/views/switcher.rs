@@ -4,7 +4,8 @@ use crate::ui::*;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 
-const PAD: f32 = 16.0;
+/// The tiles have a gap of their own.
+const PAD: f32 = space::PAD - 4.0;
 const HEAD: f32 = 32.0;
 
 /// Columns and tile size for `n` windows on this screen.

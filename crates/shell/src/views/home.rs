@@ -7,11 +7,10 @@ use smooth_core::config::Card;
 use smooth_core::date::{clock, countdown, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::{rect, Rect};
+use space::{GAP, PAD};
 
 const W: f32 = 456.0;
-const PAD: f32 = 18.0;
 const LIST: f32 = 186.0;
-const GAP: f32 = 10.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -45,7 +44,7 @@ fn list_head(st: &State) -> f32 {
     if tabs(st).len() > 1 {
         46.0
     } else {
-        28.0
+        space::LABEL
     }
 }
 
@@ -127,7 +126,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
             s.tile = Some(t);
         }
     } else {
-        ui.text(&name(on), head.inset(4.0, 0.0), font::SMALL, 600, ui.c.dim);
+        ui.text(&name(on), head.inset(space::ROW, 0.0), font::SMALL, 600, ui.c.dim);
     }
     let list = a;
     let rows = rows(st, on);
@@ -149,7 +148,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
 pub(super) fn timer(ui: &mut Ui, r: Rect) {
     let (st, c) = (ui.st, ui.c);
     ui.card(r);
-    let mut a = r.inset(10.0, 9.0);
+    let mut a = r.inset(10.0, 10.0);
     if let Some(t) = &st.timer {
         let left = t.left().as_secs_f32();
         let ring = a.cut_left(34.0);
@@ -213,7 +212,7 @@ pub fn body(ui: &mut Ui) {
                 let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), 12.0, Act::StashCopy(i.id));
                 s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
                 s.take = Some(i.id);
-                r.cut_left(6.0);
+                r.cut_left(space::ROW);
                 super::clips::tile(ui, i, r.cut_left(34.0).center(34.0, 34.0), 9.0);
                 r.cut_left(10.0);
                 ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Delete"), Act::StashDelete(i.id));
@@ -231,7 +230,7 @@ pub fn body(ui: &mut Ui) {
                 let mut r = a.cut_top(h);
                 let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
                 ui.spot(hit, &format!("{}: {}. {}", n.app, n.title, n.body), 12.0, Act::NoteOpen(n.id));
-                r.cut_left(8.0);
+                r.cut_left(space::ROW);
                 ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
                 r.cut_left(10.0);
                 let (x, from) = (r.cut_right(30.0).center(28.0, 28.0), sent_by(n).to_string());
@@ -312,7 +311,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let list = st.agenda(st.day);
     for (i, (start, end, title, place)) in list.iter().take(4).enumerate() {
         let mut r = a.cut_top(40.0).inset(0.0, 2.0);
-        ui.p.fill(r, 11.0, c.card);
+        ui.p.fill(r, space::ROW_ROUND, c.card);
         let all_day = end - start >= 86400 || minutes(*start) == 0 && end > start && minutes(*end) == 0;
         let past = if all_day { st.day < today } else { *end.max(start) < st.now };
         ui.p.fill(rect(r.x + 7.0, r.y + 8.0, 3.0, r.h - 16.0), 1.5, if past { c.faint } else { c.accent });

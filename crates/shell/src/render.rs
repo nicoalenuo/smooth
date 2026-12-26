@@ -141,12 +141,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Windows(id.into())
         }
         "music" => {
-            let song = st.track.clone()?;
-            let video = os::media::Track { app: "Notes".into(), title: "A walk along the harbour".into(), artist: String::new(), cover: None, playing: false, ..song.clone() };
-            st.covers.extend(st.cover.clone().map(|c| (1, c)));
-            for (key, t) in [(1, song), (2, video)] {
-                st.players.push(os::media::Player { key, app: t.app.clone(), playing: t.playing, can_play_pause: true, can_prev: true, can_next: true, track: Some(t) });
-            }
+            players(st)?;
             What::Music
         }
         "carried" => What::Carried(61),
@@ -206,8 +201,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             Some(("settings", p)) => What::Settings(page(p)?),
             Some(("widget", i)) => What::Widget(island(i)?),
             Some(("pill", mode)) => {
-                if mode != "music" {
-                    st.track = None;
+                match mode {
+                    "music" => {}
+                    "players" => players(st)?,
+                    _ => st.track = None,
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
@@ -228,6 +225,21 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             _ => return None,
         },
     }])
+}
+
+/// The song on the bar, and what waits in two other apps.
+fn players(st: &mut State) -> Option<()> {
+    let song = st.track.clone()?;
+    let video = os::media::Track { app: "Notes".into(), title: "A walk along the harbour".into(), artist: String::new(), cover: None, playing: false, ..song.clone() };
+    let radio = os::media::Track { app: "Microsoft.Windows.Explorer".into(), title: "Morning radio".into(), ..video.clone() };
+    st.covers.extend(st.cover.clone().map(|c| (1, c)));
+    if let Ok(p) = os::image::load(r"C:\Windows\Web\Screen\img101.jpg", 96) {
+        st.covers.insert(2, (Arc::new(p.clone()), Bitmap::new(p.w, p.h, p.bgra), None));
+    }
+    for (key, t) in [(1, song), (2, video), (3, radio)] {
+        st.players.push(os::media::Player { key, app: t.app.clone(), playing: t.playing, can_play_pause: true, can_prev: true, can_next: true, track: Some(t) });
+    }
+    Some(())
 }
 
 /// Somebody has just taken a screenshot; the picture is one that Windows comes with.

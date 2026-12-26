@@ -14,8 +14,8 @@ use std::rc::Rc;
 pub const W: f32 = 880.0;
 pub const H: f32 = 620.0;
 const NAV: f32 = 216.0;
-const ROW_PAD: f32 = 16.0;
-const ROW_RADIUS: f32 = 14.0;
+const ROW_PAD: f32 = space::CARD;
+const ROW_RADIUS: f32 = space::ROUND;
 
 fn page(p: Page) -> (char, &'static str) {
     match p {
@@ -36,13 +36,14 @@ fn page(p: Page) -> (char, &'static str) {
 pub fn draw(ui: &mut Ui, p: Page) {
     let c = ui.c;
     let mut a = ui.p.area();
-    let mut nav = a.cut_left(NAV).inset(12.0, 14.0);
-    let mut top = nav.cut_top(46.0);
-    top.cut_left(8.0);
+    let mut nav = a.cut_left(NAV).inset(12.0, space::PAD);
+    let mut top = nav.cut_top(42.0);
+    // In line with the signs of the pages below.
+    top.cut_left(10.0);
     mark(ui, top.cut_left(22.0).center(20.0, 20.0));
     top.cut_left(10.0);
     ui.text(smooth_core::APP, top, font::TITLE, 600, c.text);
-    nav.cut_top(6.0);
+    nav.cut_top(space::GAP);
     for x in Page::ALL {
         let r = nav.cut_top(40.0).inset(0.0, 1.5);
         let on = x == p;
@@ -52,19 +53,19 @@ pub fn draw(ui: &mut Ui, p: Page) {
         }
         ui.spot(r, name, 12.0, Act::Open(What::Settings(x))).role = Role::Radio(on);
         let mut q = r.inset(11.0, 0.0);
-        ui.p.icon(gl, q.cut_left(18.0), font::TITLE, if on { c.accent } else { c.dim });
+        ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
         q.cut_left(11.0);
         ui.text(name, q, font::BODY, if on { 600 } else { 400 }, c.text);
         if x == Page::About && ui.st.update.newer().is_some() {
             ui.p.circle(r.right() - 14.0, r.cy(), 3.5, c.accent);
         }
     }
-    ui.p.fill(rect(a.x, a.y + 16.0, 1.0, a.h - 32.0), 0.0, c.line);
-    let mut a = a.inset(26.0, 16.0);
+    ui.p.fill(rect(a.x, a.y + space::PAD, 1.0, a.h - 2.0 * space::PAD), 0.0, c.line);
+    let mut a = a.inset(space::PAD, space::PAD);
     let mut head = a.cut_top(42.0);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
     ui.text(page(p).1, head, font::HEAD, 600, c.text);
-    a.cut_top(8.0);
+    a.cut_top(space::GAP);
     // Measure the page by laying it out without painting.
     let h = {
         let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };

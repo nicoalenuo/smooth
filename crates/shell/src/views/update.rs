@@ -6,11 +6,10 @@ use smooth_compose::painter::Shared;
 use smooth_core::i18n::tr;
 use smooth_core::release::{Note, Release, Version};
 use smooth_core::{rect, Rect};
+use space::{BUTTON, PAD};
 
 const W: f32 = 440.0;
-const PAD: f32 = 22.0;
 const HEAD: f32 = 46.0;
-const FOOT: f32 = 38.0;
 /// The notes scroll when there are more than fit in here.
 const NOTES: f32 = 280.0;
 
@@ -42,14 +41,13 @@ fn trouble(st: &State, sh: &Shared) -> f32 {
 pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
     let notes = st.update.release.as_ref().map_or(0.0, |r| places(sh, r, W - 2.0 * PAD).1);
     let notes = if notes > 0.0 { notes.min(NOTES) + 16.0 } else { 0.0 };
-    (W, (PAD + HEAD + notes + trouble(st, sh) + 18.0 + FOOT + PAD - 4.0).min(ctx.h - 24.0))
+    (W, (PAD + HEAD + notes + trouble(st, sh) + PAD + BUTTON + PAD).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let u = &st.update;
     let mut a = ui.p.area().inset(PAD, PAD);
-    a.h += 4.0;
     let mut head = a.cut_top(HEAD);
     ui.icon_button(rect(head.right() - 26.0, head.y - 4.0, 30.0, 30.0), g::CLOSE, tr("Close"), Act::Close);
     head.cut_right(34.0);
@@ -66,8 +64,8 @@ pub fn draw(ui: &mut Ui) {
     };
     ui.text(&sub, rect(head.x, head.y + 26.0, head.w, 18.0), font::SMALL, 400, c.dim);
 
-    let mut foot = a.cut_bottom(FOOT);
-    a.cut_bottom(18.0);
+    let mut foot = a.cut_bottom(BUTTON);
+    a.cut_bottom(PAD);
     if let Stage::Failed(e) = &u.stage {
         let r = a.cut_bottom(trouble(st, ui.p.shared()));
         ui.para(e, rect(r.x, r.y + 16.0, r.w, r.h - 16.0), font::SMALL, c.bad);

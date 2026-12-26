@@ -19,7 +19,9 @@ const START: &str = "start:";
 const SHOT_H: f32 = 30.0;
 const SHOT_GAP: f32 = 5.0;
 pub const SHOT_ROUND: f32 = 10.0;
-pub const CODE_SIZE: (f32, f32) = (400.0, 196.0);
+/// How far the cover of another player looks out from behind.
+const PEEK: f32 = 9.0;
+pub const CODE_SIZE: (f32, f32) = (392.0, 192.0);
 
 /// Lays things out from left to right. Without a painter it only measures.
 struct Flow<'u, 'a, 'p> {
@@ -587,11 +589,26 @@ fn pill(f: &mut Flow, st: &State) {
         Pill::Media => {
             let Some(t) = &st.track else { return };
             f.gap(8.0);
-            f.add(30.0, |ui, r| {
-                let r = r.center(30.0, 30.0);
+            // The covers of the other players look out from behind, so that one can tell there are more.
+            let others = super::music::others(st);
+            let more = others.len().min(2);
+            f.add(30.0 + more as f32 * PEEK, |ui, r| {
+                let main = rect(r.x, r.cy() - 15.0, 30.0, 30.0);
+                for (n, (p, _)) in others[..more].iter().enumerate().rev() {
+                    let side = 25.0 - n as f32 * 5.0;
+                    let q = rect(main.right() + (n + 1) as f32 * PEEK - side, main.cy() - side / 2.0, side, side);
+                    // Only what is not covered, with a gap before it: icons are see-through.
+                    let from = main.right() + n as f32 * PEEK + 1.5;
+                    ui.p.clip(rect(from, q.y, q.right() - from, q.h));
+                    match st.covers.get(&p.key) {
+                        Some(k) => ui.p.image(&k.1, q, 7.0, if p.playing { 1.0 } else { 0.6 }),
+                        None => ui.p.fill(q, 7.0, if p.playing { c.dim } else { c.faint }),
+                    }
+                    ui.p.unclip();
+                }
                 match &st.cover {
-                    Some(k) => ui.p.image(&k.1, r, 9.0, 1.0),
-                    None => ui.picture(&IconRef::App(t.app.clone()), r),
+                    Some(k) => ui.p.image(&k.1, main, 9.0, 1.0),
+                    None => ui.picture(&IconRef::App(t.app.clone()), main),
                 }
             });
             f.gap(10.0);
@@ -717,7 +734,7 @@ pub fn spaced(d: &str) -> String {
 pub fn code(ui: &mut Ui) {
     let Some(k) = &ui.st.code else { return };
     let c = ui.c;
-    let mut a = ui.p.area().inset(22.0, 20.0);
+    let mut a = ui.p.area().inset(space::PAD, space::PAD);
     let mut head = a.cut_top(22.0);
     ui.icon_button(head.cut_right(24.0), g::CLOSE, tr("Close"), Act::Close);
     ui.p.icon(g::KEY, head.cut_left(18.0), 14.0, c.dim);
@@ -736,7 +753,7 @@ pub fn code(ui: &mut Ui) {
         ui.center(&ch.to_string(), r, font::BIG, 600, if k.copied { c.good } else { c.text });
         x += w + if i + 1 == half { mid } else { gap };
     }
-    let b = a.cut_bottom(38.0);
+    let b = a.cut_bottom(space::BUTTON);
     let (gl, l) = if k.copied { (g::CHECK, tr("Copied")) } else { (g::COPY, tr("Copy")) };
     ui.button(b, Some(gl), l, if k.copied { Kind::Normal } else { Kind::Primary }, Act::CopyCode);
 }
