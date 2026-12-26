@@ -484,7 +484,8 @@ impl Page {
                         l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
-                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
+                        // It grows upwards on either edge: below it is the mark of an open app, which has to stay visible.
+                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: r.h, Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
                             cx.lens.attach(&holder.cast()?, 92.0 * k, GROWTH)?;
                         }
