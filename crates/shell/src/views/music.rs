@@ -1,4 +1,5 @@
 //! What opens from the music on the bar: every player there is, and nothing else.
+use super::bar::cover_color;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::date::countdown;
@@ -88,10 +89,11 @@ fn player(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
         let now = t.now();
         let line = rect(a.x, a.y + 1.0, a.w, 18.0);
         let v = (now / t.duration) as f32;
+        let color = cover_color(st, art);
         if t.can_seek {
-            ui.slider(line, v, tr("Position"), Slide::Player(p.key));
+            ui.slider_in(color, line, v, tr("Position"), Slide::Player(p.key));
         } else {
-            ui.bar(line, v, c.accent, c.track);
+            ui.bar(line, v, color, c.track);
         }
         let w = 56.0;
         ui.text(&countdown(now as i64), keys.cut_left(w), font::SMALL, 400, c.dim);

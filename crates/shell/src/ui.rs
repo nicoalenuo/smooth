@@ -439,8 +439,12 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// Something to set by dragging, in the middle of `r`.
     pub fn slider(&mut self, r: Rect, value: f32, label: &str, slide: Slide) {
+        self.slider_in(self.c.accent, r, value, label, slide);
+    }
+    /// The same in a colour of its own.
+    pub fn slider_in(&mut self, color: Color, r: Rect, value: f32, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);
-        self.level(r, space::SLIDER, v, self.c.accent, self.c.track);
+        self.level(r, space::SLIDER, v, color, self.c.track);
         let s = self.spot(r, label, 0.0, Act::Slide(slide));
         s.role = Role::Slider;
         s.glow = None;
