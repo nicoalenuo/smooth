@@ -272,7 +272,8 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         }));
         let mut watch: Option<Watch> = None;
         let mut current = Song::default();
-        let mut last: Option<Track> = None;
+        // Nothing playing is told too at first, so that whoever listens knows that what comes later has just begun.
+        let mut last: Option<Option<Track>> = None;
         let mut cmd = Cmd::Sessions;
         let mut transports: Vec<Transport> = vec![];
         let mut players = Vec::new();
@@ -344,8 +345,8 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                 current = Song::default();
             }
             let now = watch.as_ref().and_then(|w| read(&w.session, &current).ok()).filter(|t| !t.title.is_empty());
-            if now != last {
-                last = now.clone();
+            if last.as_ref() != Some(&now) {
+                last = Some(now.clone());
                 post(now);
             }
             cmd = match rx.recv() {

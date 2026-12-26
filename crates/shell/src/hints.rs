@@ -10,7 +10,7 @@ use smooth_platform::audio::{Device, Sound};
 use smooth_platform::media::Track;
 use smooth_platform::net::{Bluetooth, Net};
 use smooth_platform::util;
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// A device that is this empty is worth a notification, one that is this full may be told again.
@@ -24,6 +24,7 @@ pub struct Told {
     /// `None` until the first look.
     online: Option<bool>,
     caps: bool,
+    songs: Songs,
 }
 
 /// The output in use, if it is another one than before.
@@ -50,9 +51,25 @@ fn emptied<'a>(new: &'a Net, told: &mut HashSet<String>) -> Vec<(&'a str, u8)> {
     }
     out
 }
-/// The next song of the same player. Going from one player to another is no news.
-fn song<'a>(old: Option<&Track>, new: Option<&'a Track>) -> Option<&'a Track> {
-    new.filter(|n| n.playing && !n.title.is_empty() && old.is_some_and(|o| o.app == n.app && o.title != n.title))
+/// What each player has played last. `None` until the first look.
+#[derive(Default)]
+struct Songs(Option<HashMap<String, String>>);
+impl Songs {
+    /// Has this song just begun? Going on after a pause is no news, nor is what was already playing at the first look.
+    fn begins(&mut self, new: Option<&Track>) -> bool {
+        let first = self.0.is_none();
+        let known = self.0.get_or_insert_default();
+        match new {
+            // All players are gone. Even the same song is a new one then.
+            None => known.clear(),
+            Some(t) if t.playing && known.get(&t.app) != Some(&t.title) => {
+                known.insert(t.app.clone(), t.title.clone());
+                return !first;
+            }
+            _ => {}
+        }
+        false
+    }
 }
 
 impl App {
@@ -106,7 +123,7 @@ impl App {
         }
     }
     pub fn song_changes(&mut self, new: Option<&Track>) {
-        if let Some(t) = song(self.st.track.as_ref(), new) {
+        if let Some(t) = new.filter(|_| self.told.songs.begins(new)) {
             self.hint(g::MUSIC, &t.title, &t.artist, Act::Toggle(What::Music));
         }
     }
@@ -165,7 +182,7 @@ mod tests {
         assert_eq!([at(40), at(15), at(14), at(16), at(15), at(90), at(10)], [0, 1, 0, 0, 0, 0, 1]);
     }
     #[test]
-    fn another_player_is_not_the_next_song() {
+    fn a_song_is_told_when_it_begins() {
         let t = |app: &str, title: &str, playing| Track {
             app: app.into(),
             title: title.into(),
@@ -177,9 +194,16 @@ mod tests {
             at: Instant::now(),
             can_seek: false,
         };
-        let new = |a: &Track, b: &Track| song(Some(a), Some(b)).is_some();
-        assert!(new(&t("x", "1", true), &t("x", "2", true)));
-        assert!(!new(&t("x", "1", true), &t("x", "1", true)) && !new(&t("x", "1", true), &t("y", "2", true)) && !new(&t("x", "1", true), &t("x", "2", false)));
-        assert!(song(None, Some(&t("x", "1", true))).is_none());
+        let told = |list: &[Option<Track>]| {
+            let mut s = Songs::default();
+            list.iter().map(|t| s.begins(t.as_ref())).collect::<Vec<_>>()
+        };
+        let (one, two) = (Some(t("x", "1", true)), Some(t("x", "2", true)));
+        assert_eq!(told(&[None, one.clone(), one.clone(), two.clone()]), [false, true, false, true]);
+        assert_eq!(told(&[one.clone(), one.clone(), two]), [false, false, true], "it was playing before we came");
+        assert_eq!(told(&[None, Some(t("x", "1", false)), one.clone()]), [false, false, true], "a player opens before it plays");
+        assert_eq!(told(&[None, one.clone(), Some(t("x", "1", false)), one.clone()]), [false, true, false, false], "a pause");
+        assert_eq!(told(&[None, one.clone(), Some(t("y", "3", true)), one.clone()]), [false, true, true, false], "back to the first player");
+        assert_eq!(told(&[None, one.clone(), None, one]), [false, true, false, true]);
     }
 }
