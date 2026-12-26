@@ -1,13 +1,13 @@
 //! What has just changed on this computer, told in the pill for a moment like the volume: no sound, no list, nothing to
 //! close. Windows reports all of it, so nothing here asks again and again.
-use crate::app::{App, Tick};
+use crate::app::App;
 use crate::state::*;
 use crate::ui::g;
 use crate::views::{bar, topic};
 use smooth_core::i18n::tr;
 use smooth_platform::audio::{Device, Sound};
 use smooth_platform::media::Track;
-use smooth_platform::net::{Bluetooth, Kind, Net};
+use smooth_platform::net::{Bluetooth, Net};
 use smooth_platform::util;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
@@ -21,10 +21,9 @@ const FILLED: u8 = 25;
 /// What must be known to tell something once and not again.
 #[derive(Default)]
 pub struct Told {
-    /// Mice and keyboards that have been in use. They fall asleep and come back all day long.
-    awake: HashSet<String>,
     empty: HashSet<String>,
-    offline: bool,
+    /// `None` until the first look.
+    online: Option<bool>,
     caps: bool,
 }
 
@@ -37,12 +36,8 @@ fn microphone(old: &Sound, new: &Sound) -> Option<bool> {
     (!new.input.is_empty() && old.input == new.input && old.input_muted != new.input_muted).then_some(new.input_muted)
 }
 /// The devices that came or went. One that was not in the list before may have been there all along.
-fn devices<'a>(old: &Net, new: &'a Net, awake: &mut HashSet<String>) -> Vec<&'a Bluetooth> {
-    let sleeps = |d: &Bluetooth| matches!(d.kind, Kind::Mouse | Kind::Keyboard);
-    let changed = |d: &Bluetooth| old.devices.iter().any(|o| o.id == d.id && o.name == d.name && o.connected != d.connected);
-    let out = new.devices.iter().filter(|d| changed(d) && (!sleeps(d) || d.connected && !awake.contains(&d.name))).collect();
-    awake.extend(new.devices.iter().filter(|d| d.connected && sleeps(d)).map(|d| d.name.clone()));
-    out
+fn devices<'a>(old: &'a Net, new: &'a Net) -> impl Iterator<Item = &'a Bluetooth> {
+    new.devices.iter().filter(|d| old.devices.iter().any(|o| o.id == d.id && o.name == d.name && o.connected != d.connected))
 }
 /// The devices whose battery has just run low.
 fn emptied<'a>(new: &'a Net, told: &mut HashSet<String>) -> Vec<(&'a str, u8)> {
@@ -89,7 +84,8 @@ impl App {
         }
     }
     pub fn net_changes(&mut self, new: &Net) {
-        for d in devices(&self.st.net, new, &mut self.told.awake) {
+        let changed: Vec<_> = devices(&self.st.net, new).cloned().collect();
+        for d in &changed {
             let more = match d.battery {
                 Some(b) if d.connected => format!("{b}%"),
                 _ => tr(if d.connected { "Connected" } else { "Disconnected" }).into(),
@@ -99,20 +95,9 @@ impl App {
         for (name, b) in emptied(new, &mut self.told.empty) {
             self.say(tr("Low battery"), &format!("{name}: {b}%"));
         }
-        if new.online {
-            self.cancel(Tick::Offline);
-            if std::mem::take(&mut self.told.offline) {
-                self.hint(g::GLOBE, tr("Internet is back"), "", Act::Toggle(What::Quick(Quick::Wifi)));
-            }
-        } else if self.st.net.online {
-            // Often it is back before anybody has noticed, for example between two networks.
-            self.after(Tick::Offline, 4000);
-        }
-    }
-    pub fn still_offline(&mut self) {
-        if !self.st.net.online {
-            self.told.offline = true;
-            self.hint(g::OFFLINE, tr("No internet"), "", Act::Toggle(What::Quick(Quick::Wifi)));
+        if self.told.online.replace(new.online).is_some_and(|was| was != new.online) {
+            let (glyph, text) = if new.online { (g::GLOBE, tr("Internet is back")) } else { (g::OFFLINE, tr("No internet")) };
+            self.hint(glyph, text, "", Act::Toggle(What::Quick(Quick::Wifi)));
         }
     }
     pub fn song_changes(&mut self, new: Option<&Track>) {
@@ -145,6 +130,7 @@ impl App {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use smooth_platform::net::Kind;
     fn net(list: &[(&str, Kind, bool, Option<u8>)]) -> Net {
         let devices = list.iter().map(|d| Bluetooth { name: d.0.into(), kind: d.1, connected: d.2, battery: d.3, ..Default::default() }).collect();
         Net { devices, ..Default::default() }
@@ -161,12 +147,11 @@ mod tests {
         assert_eq!(microphone(&on("a", "m", false), &on("a", "n", true)), None, "another microphone");
     }
     #[test]
-    fn what_falls_asleep_is_told_once() {
-        let mut awake = HashSet::new();
-        let mut step = |old: &Net, new: &Net| devices(old, new, &mut awake).len();
+    fn devices_that_come_and_go_are_told() {
+        let step = |old: &Net, new: &Net| devices(old, new).count();
         let (on, off) = (net(&[("H", Kind::Headphones, true, None), ("M", Kind::Mouse, true, None)]), net(&[("H", Kind::Headphones, false, None), ("M", Kind::Mouse, false, None)]));
         assert_eq!(step(&net(&[]), &off), 0, "the first look");
-        assert_eq!([step(&off, &on), step(&on, &off), step(&off, &on)], [2, 1, 1]);
+        assert_eq!([step(&off, &on), step(&on, &on), step(&on, &off)], [2, 0, 2]);
     }
     #[test]
     fn a_low_battery_is_told_once_until_it_is_charged() {

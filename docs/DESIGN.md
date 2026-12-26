@@ -172,7 +172,7 @@ reaches it), whether the pointer called it back, whether something of it is open
   if the rest of the bar follows.
 - What has just changed on the computer (`shell/hints.rs`) is said by the pill like the volume: another output, the microphone muted, a
   Bluetooth device or a drive, the internet, the next song, Caps Lock. Windows reports all of it; nothing is asked for in a loop. A device
-  that runs low is a notification instead. Mice and keyboards fall asleep all the time, so they are told only the first time.
+  that runs low is a notification instead.
 - A pill that has nothing to say is not in the row at all, unless the stash is on, which takes what is dropped on it.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
 - The input window keeps a thread of two pixels along the edge. Touching it lights up the place at once, and 30 ms later the bar comes out

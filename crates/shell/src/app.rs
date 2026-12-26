@@ -42,8 +42,6 @@ pub enum Tick {
     Stats,
     /// Something the pill shows has run out.
     Pill,
-    /// Is the internet still gone?
-    Offline,
     Windows,
     /// Is anything covering a screen?
     Look,
@@ -536,7 +534,6 @@ impl App {
                 self.shot_expires();
                 self.dirty |= topic::PILL | topic::NOTES;
             }
-            Tick::Offline => self.still_offline(),
             Tick::Drag => self.drag_tile(),
             Tick::Land => self.land(),
             Tick::Level => self.level(),
