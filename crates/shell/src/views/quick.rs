@@ -362,7 +362,7 @@ fn power(ui: &mut Ui, mut a: Rect) {
     if !plans(st).is_empty() {
         ui.label(&mut a, tr("Plan"));
         for p in plans(st) {
-            choice(ui, a.cut_top(space::LINE), &p.name, p.active, Act::Plan(p.id));
+            choice(ui, Ui::next_row(&mut a), &p.name, p.active, Act::Plan(p.id));
         }
         a.cut_top(GAP);
     }
@@ -371,13 +371,13 @@ fn power(ui: &mut Ui, mut a: Rect) {
 
 fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
     let c = ui.c;
-    let r = r.inset(0.0, space::APART);
-    let mut a = r.inset(space::ROW, 0.0);
     if on {
         ui.chosen(r);
-        ui.p.icon(g::CHECK, a.cut_right(20.0), 13.0, c.accent);
     }
-    ui.text(label, a, font::BODY, 400, c.text);
+    let end = ui.row(r, Sign::None, label, ("", c.dim), if on { 13.0 } else { 0.0 }).1;
+    if on {
+        ui.p.icon(g::CHECK, end, 13.0, c.accent);
+    }
     ui.spot(r, label, space::ROW_ROUND, act).role = Role::Radio(on);
 }
 /// What there is to say about a network, if anything.
@@ -416,23 +416,19 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 ui.label(&mut a, tr("Saved networks"));
             }
             for w in &st.net.networks {
-                let r = a.cut_top(space::LINE).inset(0.0, space::APART);
+                let r = Ui::next_row(&mut a);
                 let ask = w.secure && !w.known;
                 if w.connected {
                     ui.chosen(r);
                 }
                 ui.spot(r, &w.ssid, space::ROW_ROUND, if w.connected { Act::Disconnect } else { Act::Connect(w.ssid.clone(), ask) }).role = Role::Radio(w.connected);
-                let mut r = r.inset(space::ROW, 0.0);
                 // How strong a saved network is stays unknown.
                 let bars = if st.net.blocked { 4 } else { (w.signal as usize / 25).clamp(1, 4) };
-                ui.p.icon(g::WIFI[bars], r.cut_left(24.0), 16.0, if w.connected { c.accent } else { c.text });
-                r.cut_left(12.0);
+                let sign = Sign::Glyph(g::WIFI[bars], if w.connected { c.accent } else { c.text });
+                let end = ui.row(r, sign, &w.ssid, (network_sub(st, w), if w.connected { c.dim } else { c.warn }), if w.secure { 12.0 } else { 0.0 }).1;
                 if w.secure {
-                    ui.p.icon(g::LOCK, r.cut_right(12.0), 11.0, c.faint);
-                    r.cut_right(8.0);
+                    ui.p.icon(g::LOCK, end, 11.0, c.faint);
                 }
-                ui.row_text(r, &w.ssid, network_sub(st, w), if w.connected { c.dim } else { c.warn });
-
                 if st.wifi_ask.as_deref() == Some(&w.ssid) {
                     let mut f = a.cut_top(ASK).inset(space::ROW, (ASK - space::BUTTON) / 2.0);
                     ui.button(f.cut_right(90.0), None, tr("Connect"), Kind::Primary, Act::Submit(Field::WifiPassword));
@@ -443,7 +439,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
         }
         Quick::Bluetooth => {
             for d in &st.net.devices {
-                let r = a.cut_top(space::LINE).inset(0.0, space::APART);
+                let r = Ui::next_row(&mut a);
                 if d.connected {
                     ui.chosen(r);
                 }
@@ -453,12 +449,6 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 if sounds && !busy {
                     ui.spot(r, &d.name, space::ROW_ROUND, Act::Link(d.id, !d.connected)).role = Role::Radio(d.connected);
                 }
-                let mut r = r.inset(space::ROW, 0.0);
-                ui.p.icon(device_glyph(d), r.cut_left(24.0), 16.0, if d.connected { c.accent } else { c.text });
-                r.cut_left(12.0);
-                if let Some(b) = d.battery {
-                    ui.right(&format!("{b}%"), r.cut_right(44.0), font::SMALL, 400, c.dim);
-                }
                 let (sub, col) = match d.connected {
                     true if busy => (tr("Disconnecting…"), c.dim),
                     true => (tr("Connected"), c.dim),
@@ -467,7 +457,11 @@ pub fn body(ui: &mut Ui, q: Quick) {
                     false if sounds => (tr("Paired"), c.dim),
                     false => (tr("Connects when you switch it on"), c.dim),
                 };
-                ui.row_text(r, &d.name, sub, col);
+                let sign = Sign::Glyph(device_glyph(d), if d.connected { c.accent } else { c.text });
+                let end = ui.row(r, sign, &d.name, (sub, col), if d.battery.is_some() { 36.0 } else { 0.0 }).1;
+                if let Some(b) = d.battery {
+                    ui.right(&format!("{b}%"), end, font::SMALL, 400, c.dim);
+                }
             }
         }
         Quick::Sound => sound(ui, a),
@@ -490,7 +484,7 @@ fn sound(ui: &mut Ui, mut a: Rect) {
     for (name, devices, used, act) in ends(ui.st) {
         ui.label(&mut a, name);
         for d in devices {
-            choice(ui, a.cut_top(space::LINE), &d.name, d.id == used, act(d.id.clone()));
+            choice(ui, Ui::next_row(&mut a), &d.name, d.id == used, act(d.id.clone()));
         }
         a.cut_top(GAP);
     }

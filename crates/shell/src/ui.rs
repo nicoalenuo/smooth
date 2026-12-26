@@ -6,6 +6,15 @@ use smooth_core::color::{Color, Palette};
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
+/// What a row of a list begins with.
+pub enum Sign<'x> {
+    None,
+    Glyph(char, Color),
+    Picture(&'x IconRef),
+    /// Something else, this wide.
+    Room(f32),
+}
+
 /// How large text is. What plays the same part has the same size everywhere.
 pub mod font {
     /// Under the small tiles and in charts.
@@ -306,14 +315,40 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn label(&self, a: &mut Rect, s: &str) {
         self.text(s, a.cut_top(space::LABEL).inset(space::ROW, 0.0), font::SMALL, 600, self.c.dim);
     }
-    /// The name in a row of a list, and below it what there is to say, if anything.
-    pub fn row_text(&self, r: Rect, name: &str, sub: &str, color: Color) {
+    /// The place of the next row of a list. What lights up does not touch that of its neighbours.
+    pub fn next_row(a: &mut Rect) -> Rect {
+        a.cut_top(space::LINE).inset(0.0, space::APART)
+    }
+    /// A row of a list: what it begins with, its name, and below that what there is to say, if anything. Returns the places
+    /// of what it begins with and of what it ends with, which is `end` wide and for the caller to draw.
+    pub fn row(&self, r: Rect, sign: Sign, name: &str, (sub, color): (&str, Color), end: f32) -> (Rect, Rect) {
+        let mut r = r.inset(space::ROW, 0.0);
+        let wide = match sign {
+            Sign::None => 0.0,
+            Sign::Room(w) => w,
+            _ => space::SIGN,
+        };
+        let first = r.cut_left(wide);
+        if wide > 0.0 {
+            r.cut_left(space::AFTER);
+        }
+        match sign {
+            Sign::Glyph(glyph, c) => self.p.icon(glyph, first, 16.0, c),
+            Sign::Picture(IconRef::Glyph(glyph)) => self.p.icon(*glyph, first, 16.0, self.c.text),
+            Sign::Picture(i) => self.picture(i, first.center(space::SIGN, space::SIGN)),
+            Sign::None | Sign::Room(_) => {}
+        }
+        let last = r.cut_right(end);
+        if end > 0.0 {
+            r.cut_right(space::NEXT);
+        }
         if sub.is_empty() {
             self.text(name, r, font::BODY, 400, self.c.text);
         } else {
             self.text(name, rect(r.x, r.cy() - 19.0, r.w, 20.0), font::BODY, 400, self.c.text);
             self.text(sub, rect(r.x, r.cy() + 1.0, r.w, 17.0), font::SMALL, 400, color);
         }
+        (first, last)
     }
     /// The row that is chosen, or connected.
     pub fn chosen(&self, r: Rect) {

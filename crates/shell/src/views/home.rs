@@ -117,10 +117,8 @@ pub(super) fn uses(st: &State) -> Vec<(char, Color, &'static str, String)> {
 /// They stay above the notifications, which look the same but scroll.
 fn in_use(ui: &mut Ui, a: &mut Rect) {
     for (glyph, color, what, names) in uses(ui.st) {
-        let mut r = a.cut_top(USE).inset(ROW, 0.0);
-        ui.p.icon(glyph, r.cut_left(34.0).center(32.0, 32.0), 18.0, color);
-        r.cut_left(10.0);
-        ui.row_text(r, &names, what, ui.c.dim);
+        let sign = ui.row(Ui::next_row(a), Sign::Room(FACE), &names, (what, ui.c.dim), 0.0).0;
+        ui.p.icon(glyph, sign, 18.0, color);
     }
 }
 
@@ -238,7 +236,7 @@ fn keys(more: usize) -> f32 {
 /// What a notification says, and how tall its row is: one line or two, with the same room around them.
 fn message(ui: &Ui, n: &smooth_platform::notify::Note, more: usize, w: f32) -> (String, f32) {
     let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-    let w = w - 2.0 * ROW + OUT - FACE - 2.0 * GAP - keys(more);
+    let w = w - 2.0 * ROW + OUT - FACE - space::AFTER - GAP - keys(more);
     let two = ui.p.shared().measure(&body, font::SMALL, 400, Some(w)).1 > 20.0;
     (body, space::LINE + if two { 16.0 } else { 0.0 })
 }
@@ -259,22 +257,22 @@ pub fn body(ui: &mut Ui) {
     match t {
         Tab::Stash => {
             for i in &st.stash.items {
-                let mut r = a.cut_top(space::LINE);
-                let hit = r.inset(0.0, space::APART);
+                let hit = Ui::next_row(&mut a);
                 let title = super::clips::title(i);
                 let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), space::ROW_ROUND, Act::StashCopy(i.id));
                 s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
                 s.take = Some(i.id);
-                r.cut_left(space::ROW);
-                super::clips::tile(ui, i, r.cut_left(34.0).center(34.0, 34.0), space::ROW_ROUND);
-                r.cut_left(10.0);
-                ui.icon_button(r.cut_right(30.0).center(28.0, 28.0), g::CLOSE, tr("Delete"), Act::StashDelete(i.id));
+                let (sign, mut end) = ui.row(hit, Sign::Room(FACE), &title, ("", c.dim), 100.0);
+                super::clips::tile(ui, i, sign.center(FACE, FACE), space::ROW_ROUND);
+                end.w += OUT;
+                ui.icon_button(end.cut_right(28.0).center(28.0, 28.0), g::CLOSE, tr("Delete"), Act::StashDelete(i.id));
+                end.cut_right(NEXT);
+                let ago = ago(st, i.at);
+                let wide = ui.p.measure(&ago, font::SMALL, 400).ceil() + 1.0;
+                ui.right(&ago, end.cut_right(wide), font::SMALL, 400, c.faint);
                 if i.pinned {
-                    ui.p.icon(g::PIN, r.cut_right(20.0), 12.0, c.dim);
+                    ui.p.icon(g::PIN, end.cut_right(20.0), 12.0, c.dim);
                 }
-                ui.right(&ago(st, i.at), r.cut_right(58.0), font::SMALL, 400, c.faint);
-                r.cut_right(8.0);
-                ui.text(&title, r, font::BODY, 400, c.text);
             }
             ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
         }
@@ -286,7 +284,7 @@ pub fn body(ui: &mut Ui) {
                 let mut r = q.inset(ROW, 0.0);
                 r.w += OUT;
                 ui.sender(n, r.cut_left(FACE).center(32.0, 32.0));
-                r.cut_left(GAP);
+                r.cut_left(space::AFTER);
                 let mut keys = r.cut_right(keys(more));
                 let (x, from) = (keys.cut_right(28.0).center(28.0, 28.0), sent_by(n).to_string());
                 let open = st.unfolded.contains(&from);

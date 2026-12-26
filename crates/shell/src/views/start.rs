@@ -135,10 +135,7 @@ pub fn body(ui: &mut Ui) {
             for ((name, path), r) in row.iter().zip(rows.cut_top(space::LINE).columns(2, 0.0)) {
                 let r = r.inset(space::APART, space::APART);
                 ui.spot(r, name, space::ROW_ROUND, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
-                let mut r = r.inset(space::ROW - space::APART, 0.0);
-                ui.picture(&IconRef::File(path.clone()), r.cut_left(24.0).center(24.0, 24.0));
-                r.cut_left(12.0);
-                ui.text(name, r, font::BODY, 400, c.text);
+                ui.row(r.inset(-space::APART, 0.0), Sign::Picture(&IconRef::File(path.clone())), name, ("", c.dim), 0.0);
             }
         }
     }
@@ -149,12 +146,9 @@ pub fn body(ui: &mut Ui) {
     a.cut_top(GAP);
     ui.label(&mut a, tr("All apps"));
     for x in listed(st) {
-        let r = a.cut_top(space::LINE).inset(0.0, space::APART);
+        let r = Ui::next_row(&mut a);
         let name = app(ui, r, space::ROW_ROUND, &x.id);
-        let mut r = r.inset(space::ROW, 0.0);
-        ui.picture(&IconRef::App(x.id.clone()), r.cut_left(24.0).center(24.0, 24.0));
-        r.cut_left(12.0);
-        ui.text(&name, r, font::BODY, 400, c.text);
+        ui.row(r, Sign::Picture(&IconRef::App(x.id.clone())), &name, ("", c.dim), 0.0);
     }
 }
 
@@ -216,7 +210,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
             }
             ui.label(&mut a, name);
         }
-        let q = a.cut_top(space::LINE).inset(0.0, space::APART);
+        let q = Ui::next_row(&mut a);
         if i == st.selected {
             ui.out.ring = Some((q, space::ROW_ROUND));
         }
@@ -224,18 +218,20 @@ fn results(ui: &mut Ui, mut a: Rect) {
         let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), space::ROW_ROUND, Act::Result(i));
         s.role = Role::Radio(i == st.selected);
         s.alt = menu.clone().unwrap_or(Act::None);
-        let mut r = q.inset(space::ROW, 0.0);
-        ui.picture(&h.icon, r.cut_left(24.0).center(24.0, 24.0));
-        r.cut_left(12.0);
-        if let Some((on, act)) = crate::search::switch(st, &h.act) {
-            ui.lone_toggle(r.cut_right(42.0), on, &h.title, act);
-            r.cut_right(space::GAP);
+        let switch = crate::search::switch(st, &h.act);
+        // The dots end where everything else does, not the invisible button around them.
+        let wide = if switch.is_some() {
+            42.0
+        } else if menu.is_some() {
+            30.0 - space::OUT
+        } else {
+            0.0
+        };
+        let end = ui.row(q, Sign::Picture(&h.icon), &h.title, (&sub, c.dim), wide).1;
+        if let Some((on, act)) = switch {
+            ui.lone_toggle(end, on, &h.title, act);
+        } else if let Some(act) = menu {
+            ui.icon_button(rect(end.x, end.cy() - 15.0, 30.0, 30.0), g::MORE, tr("More options"), act);
         }
-        if let Some(act) = menu {
-            r.w += space::OUT;
-            ui.icon_button(r.cut_right(30.0).center(30.0, 30.0), g::MORE, tr("More options"), act);
-            r.cut_right(8.0);
-        }
-        ui.row_text(r, &h.title, &sub, c.dim);
     }
 }

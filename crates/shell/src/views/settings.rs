@@ -39,17 +39,14 @@ pub fn draw(ui: &mut Ui, p: Page) {
     ui.text(smooth_core::APP, top, font::TITLE, 600, c.text);
     nav.cut_top(space::GAP);
     for x in Page::ALL {
-        let r = nav.cut_top(space::LINE).inset(0.0, space::APART);
+        let r = Ui::next_row(&mut nav);
         let on = x == p;
         let (gl, name) = page(x);
         if on {
             ui.out.ring = Some((r, ROW_RADIUS));
         }
         ui.spot(r, name, ROW_RADIUS, Act::Open(What::Settings(x))).role = Role::Radio(on);
-        let mut q = r.inset(ROW_PAD, 0.0);
-        ui.p.icon(gl, q.cut_left(space::SIGN), 16.0, if on { c.accent } else { c.dim });
-        q.cut_left(space::AFTER);
-        ui.text(name, q, font::BODY, 400, c.text);
+        ui.row(r, Sign::Glyph(gl, if on { c.accent } else { c.dim }), name, ("", c.dim), 0.0);
     }
     ui.p.fill(rect(a.x, a.y + space::PAD, 1.0, a.h - 2.0 * space::PAD), 0.0, c.line);
     let mut a = a.inset(space::SIDE, space::PAD);
@@ -107,10 +104,7 @@ impl List<'_, '_, '_> {
         if self.dry {
             return None;
         }
-        let c = self.ui.c;
-        let q = r.inset(ROW_PAD, 0.0);
-        let w = q.w - ctl - 14.0;
-        self.ui.row_text(rect(q.x, q.y, w, q.h), title, sub, c.faint);
+        self.ui.row(r, Sign::None, title, (sub, self.ui.c.faint), ctl);
 
         Some(r)
     }
@@ -187,11 +181,9 @@ impl List<'_, '_, '_> {
         let (name, key) = (super::quick::tray_label(ui.st, i), ui.st.tray[i].pin_key.clone());
         let on = ui.st.cfg.bar.tray_pins.contains(&key);
         ui.toggle(r, ROW_PAD, ROW_RADIUS, on, &name, super::quick::toggle_pin(key));
-        let mut q = r.inset(ROW_PAD, 0.0);
-        ui.picture(&IconRef::File(format!("tray:{i}")), q.cut_left(space::SIGN).center(16.0, 16.0));
-        q.cut_left(space::AFTER);
-        q.cut_right(54.0);
-        ui.text(&name, q, font::BODY, 400, ui.c.text);
+        // They are small, and stay as they are.
+        let sign = ui.row(r, Sign::Room(space::SIGN), &name, ("", ui.c.dim), 42.0).0;
+        ui.picture(&IconRef::File(format!("tray:{i}")), sign.center(16.0, 16.0));
     }
     fn note(&mut self, s: &str) {
         self.first = true;

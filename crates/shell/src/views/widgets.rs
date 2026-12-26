@@ -164,14 +164,12 @@ fn system(ui: &mut Ui, mut a: Rect) {
     a.cut_top(GAP);
     let mut list = a.cut_top(TOP as f32 * space::LINE);
     for p in st.top.iter().take(TOP) {
-        let mut r = list.cut_top(space::LINE).inset(space::ROW, 0.0);
-        ui.picture(&IconRef::App(p.exe.clone()), r.cut_left(24.0).center(24.0, 24.0));
-        r.cut_left(12.0);
+        let mut r = ui.row(Ui::next_row(&mut list), Sign::Picture(&IconRef::App(p.exe.clone())), &st.app_name(&p.exe), ("", c.dim), 128.0).1;
+
         // What they are sorted by stands out.
         let look = |on: bool| if on { c.text } else { c.dim };
         ui.right(&bytes(p.memory), r.cut_right(70.0), font::SMALL, 400, look(st.top_memory));
-        ui.right(&share(p.cpu), r.cut_right(58.0), font::SMALL, 400, look(!st.top_memory));
-        ui.text(&st.app_name(&p.exe), r, font::BODY, 400, c.text);
+        ui.right(&share(p.cpu), r, font::SMALL, 400, look(!st.top_memory));
     }
     a.cut_top(GAP);
     ui.button(a.cut_top(space::BUTTON).inset(ROW, 0.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
