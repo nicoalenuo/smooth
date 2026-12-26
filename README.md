@@ -26,7 +26,7 @@ player offers to Windows when it can match the app to a single media session.
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
 three speeds.
 
-**The music** has its own place, with a live sound wave and a button to pause it; only the volume takes its place for a moment. A click opens
+**The music** has its own place, with a live sound wave and a button to pause it. A click opens
 every app that has something to play, each with its own buttons.
 
 **The pill** next to it shows what matters now: the next event, a notification, a volume change. With nothing to tell it leaves the

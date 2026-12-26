@@ -106,7 +106,6 @@ fn detail(st: &State, i: Island) -> String {
 /// Islands that are one big button: what they are called and what they open.
 fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
-    let sound = || (tr("Sound").to_string(), Act::Toggle(What::Quick(Quick::Sound)));
     match i {
         Island::Pill => Some(match st.pill() {
             Pill::Toast => {
@@ -115,10 +114,9 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             }
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Idle => (tr("Home").to_string(), Act::Toggle(What::Home)),
-            Pill::Volume => sound(),
+            Pill::Volume => (tr("Sound").to_string(), Act::Toggle(What::Quick(Quick::Sound))),
             Pill::Next(_) => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
-        Island::Music if st.volume_for_music() => Some(sound()),
         Island::Music => Some((st.track.as_ref().map(|t| if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) })?, Act::Toggle(What::Music))),
         Island::Timer => Some((if st.timer.as_ref()?.focus { tr("Focus") } else { tr("Timer") }.to_string(), Act::Toggle(What::Widget(i)))),
         Island::System => w("System"),
@@ -276,12 +274,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let day = Date::of(st.now);
     match i {
         Island::Pill => return pill(f, st),
-        Island::Music if st.volume_for_music() => {
-            // As wide as the music, so that nothing moves.
-            let mut m = Flow { ui: None, sh: f.sh, c, x: 0.0, h: f.h };
-            music(&mut m, st);
-            return volume(f, st, Some(m.x));
-        }
         Island::Music => return music(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Tray => return tray(f, st, ctx),
@@ -616,15 +608,15 @@ fn music(f: &mut Flow, st: &State) {
     f.gap(8.0);
 }
 
-/// How loud it is. `whole`: how wide all of it has to be.
-fn volume(f: &mut Flow, st: &State, whole: Option<f32>) {
+/// How loud it is.
+fn volume(f: &mut Flow, st: &State) {
     let c = f.c;
     let v = if st.sound.muted { 0.0 } else { st.sound.volume };
     let number = f.sh.measure("100%", font::BODY, 600, None).0.ceil() + 1.0;
     f.gap(16.0);
     f.icon(volume_glyph(st), 16.0, c.text);
     f.gap(12.0);
-    f.add(whole.map_or(130.0, |w| w - f.x - 12.0 - number - 16.0), |ui, r| {
+    f.add(130.0, |ui, r| {
         let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
         ui.p.fill(b, 3.0, c.track);
         ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
@@ -690,7 +682,7 @@ fn pill(f: &mut Flow, st: &State) {
             });
             f.gap(20.0);
         }
-        Pill::Volume => volume(f, st, None),
+        Pill::Volume => volume(f, st),
         Pill::Next(i) => {
             let e = &st.events[i];
             let min = (e.start - st.now + 59) / 60;

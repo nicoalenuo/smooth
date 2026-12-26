@@ -199,12 +199,8 @@ mod tests {
             let alone = place(&st, Island::Music);
             assert!(alone.is_some() && place(&st, Island::Pill).is_none());
             st.volume_until = Some(at + std::time::Duration::from_secs(60));
-            // The volume takes its place, and all of it.
-            assert!(place(&st, Island::Music) == alone && place(&st, Island::Pill).is_none());
-            // In the pill there is something next to it.
-            st.bar_out = false;
+            // There is something next to it, and it stays where it is.
             let (music, pill) = (place(&st, Island::Music), place(&st, Island::Pill).unwrap());
-            st.bar_out = true;
             assert_eq!(music, alone);
             assert_eq!(pill.x > music.unwrap().x, music_first);
             smooth_core::layout::move_to(&mut st.cfg.bar.order, &Island::Music, &Island::Pill);
