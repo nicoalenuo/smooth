@@ -7,7 +7,7 @@ use smooth_core::config::Card;
 use smooth_core::date::{clock, countdown, exact, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::{rect, Rect};
-use space::{PAD, ROW, RULE};
+use space::{GAP, PAD, ROW, RULE};
 
 const W: f32 = space::WIDE;
 /// The list: three notifications.
@@ -165,7 +165,11 @@ fn lists(ui: &mut Ui, mut a: Rect) {
             Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), ""),
         }
     } else {
-        ui.out.body = Some((list, rows as f32 * row_height(on) + 34.0));
+        let tall = match on {
+            Tab::Stash => rows as f32 * KEPT,
+            Tab::Notes => st.note_rows().iter().map(|(n, more)| message(ui, n, *more, list.w).1).sum(),
+        };
+        ui.out.body = Some((list, tall + 34.0));
     }
 }
 
@@ -220,11 +224,23 @@ fn rows(st: &State, t: Tab) -> usize {
         Tab::Notes => st.note_rows().len(),
     }
 }
-fn row_height(t: Tab) -> f32 {
-    match t {
-        Tab::Stash => 46.0,
-        Tab::Notes => 62.0,
-    }
+/// Something kept.
+const KEPT: f32 = 46.0;
+/// Who sent a notification, and how many more there are.
+const FACE: f32 = 34.0;
+const MORE: f32 = 38.0;
+/// The cross ends where everything else does, not the button around it, which cannot be seen.
+const OUT: f32 = 8.0;
+/// How wide the buttons of a notification are.
+fn keys(more: usize) -> f32 {
+    28.0 + if more > 0 { MORE + 6.0 } else { 0.0 }
+}
+/// What a notification says, and how tall its row is: one line or two, with the same room around them.
+fn message(ui: &Ui, n: &smooth_platform::notify::Note, more: usize, w: f32) -> (String, f32) {
+    let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
+    let w = w - 2.0 * ROW + OUT - FACE - 2.0 * GAP - keys(more);
+    let two = ui.p.shared().measure(&body, font::SMALL, 400, Some(w)).1 > 20.0;
+    (body, space::LINES + if two { 16.0 } else { 0.0 })
 }
 pub fn ago(st: &State, utc: i64) -> String {
     let s = (super::bar::utc(st) - utc).max(0);
@@ -240,12 +256,11 @@ pub fn body(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let Some(t) = tab(st) else { return };
     let mut a = ui.p.area();
-    let h = row_height(t);
     match t {
         Tab::Stash => {
             for i in &st.stash.items {
-                let mut r = a.cut_top(h);
-                let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
+                let mut r = a.cut_top(KEPT);
+                let hit = rect(r.x, r.y + 1.0, r.w, KEPT - 2.0);
                 let title = super::clips::title(i);
                 let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), space::ROW_ROUND, Act::StashCopy(i.id));
                 s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
@@ -265,33 +280,36 @@ pub fn body(ui: &mut Ui) {
         }
         Tab::Notes => {
             for (n, more) in st.note_rows() {
-                let mut r = a.cut_top(h);
-                let hit = rect(r.x, r.y + 1.0, r.w, h - 2.0);
-                ui.spot(hit, &format!("{}: {}. {}", n.app, n.title, n.body), space::ROW_ROUND, Act::NoteOpen(n.id));
-                r.cut_left(space::ROW);
-                ui.sender(n, r.cut_left(34.0).center(32.0, 32.0));
-                r.cut_left(10.0);
-                let (x, from) = (r.cut_right(30.0).center(28.0, 28.0), sent_by(n).to_string());
+                let (body, tall) = message(ui, n, more, a.w);
+                let q = a.cut_top(tall).inset(0.0, space::APART);
+                ui.spot(q, &format!("{}: {}. {}", n.app, n.title, n.body), space::ROW_ROUND, Act::NoteOpen(n.id));
+                let mut r = q.inset(ROW, 0.0);
+                r.w += OUT;
+                ui.sender(n, r.cut_left(FACE).center(32.0, 32.0));
+                r.cut_left(GAP);
+                let mut keys = r.cut_right(keys(more));
+                let (x, from) = (keys.cut_right(28.0).center(28.0, 28.0), sent_by(n).to_string());
                 let open = st.unfolded.contains(&from);
                 if more > 0 && !open {
                     ui.icon_button(x, g::CLOSE, tr("Dismiss all"), Act::NotesDismiss(from.clone()));
                 } else {
                     ui.icon_button(x, g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
                 }
-                ui.right(&ago(st, n.at), r.cut_right(58.0), font::SMALL, 400, c.faint);
-                r.cut_right(8.0);
                 if more > 0 {
                     // The others of this program wait behind it. It says the same while they are shown.
                     let label = if open { tr("Show less").to_string() } else { format!("{}: +{more}", n.app) };
-                    let b = ui.button(r.cut_right(44.0).center(44.0, 26.0), None, &format!("+{more}"), Kind::Normal, Act::NotesFold(from));
+                    let b = ui.button(keys.cut_left(MORE).center(MORE, 26.0), None, &format!("+{more}"), Kind::Normal, Act::NotesFold(from));
                     (b.label, b.role) = (label, Role::Toggle(open));
-                    r.cut_right(8.0);
                 }
-                let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-                // One line or two: both are in the middle of the row, as is everything next to them.
-                let lines = ui.p.shared().measure(&body, font::SMALL, 400, Some(r.w)).1.min(32.0);
-                let mut r = r.center(r.w, 20.0 + lines);
-                ui.text(&n.title, r.cut_top(20.0), font::BODY, 600, c.text);
+                r.cut_right(GAP);
+                // When it came belongs to what it says, so it comes right after the title.
+                let mut r = r.center(r.w, tall - space::LINES + 36.0);
+                let (mut top, ago) = (r.cut_top(20.0), ago(st, n.at));
+                let w = ui.p.measure(&ago, font::SMALL, 400).ceil() + 1.0;
+                let title = ui.p.measure(&n.title, font::BODY, 600).ceil() + 1.0;
+                ui.text(&n.title, top.cut_left(title.min(top.w - w - 8.0)), font::BODY, 600, c.text);
+                top.cut_left(8.0);
+                ui.text(&ago, top, font::SMALL, 400, c.faint);
                 ui.p.text(&body, r, smooth_compose::TextStyle { size: font::SMALL, weight: 400, align: Align::Left, color: c.dim, wrap: true });
             }
             ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);

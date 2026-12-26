@@ -16,10 +16,9 @@ const RECENT: f32 = 44.0;
 /// The part below the line: who is signed in, and the buttons. They are in the middle of it.
 const FOOT: f32 = 56.0;
 pub const ROWS: usize = 7;
-const ROW: f32 = space::LINE;
 const CHIPS: f32 = 30.0;
 /// Room for the most there can be: the chips, the best answer, and the others in three groups.
-const FOUND: f32 = CHIPS + GAP + 4.0 * space::LABEL + 3.0 * GAP + ROWS as f32 * ROW;
+const FOUND: f32 = CHIPS + GAP + 4.0 * space::LABEL + 3.0 * GAP + ROWS as f32 * space::LINES;
 
 /// What is pinned in Start: the same as in Windows, or the user's choice, or else the taskbar's pins.
 pub fn pinned(st: &State) -> Vec<String> {
@@ -199,7 +198,13 @@ fn results(ui: &mut Ui, mut a: Rect) {
             ui.label(&mut a, name);
         }
         group = (!best).then_some(h.scope);
-        let q = a.cut_top(ROW).inset(0.0, space::APART);
+        // The first one has no heading that says what it is.
+        let sub = match h.sub.as_str() {
+            "" if best => h.kind.to_string(),
+            s if best => format!("{} · {s}", h.kind),
+            s => s.to_string(),
+        };
+        let q = a.cut_top(if sub.is_empty() { space::LINE } else { space::LINES }).inset(0.0, space::APART);
         if i == st.selected {
             ui.out.ring = Some((q, space::ROW_ROUND));
         }
@@ -218,12 +223,6 @@ fn results(ui: &mut Ui, mut a: Rect) {
             ui.icon_button(r.cut_right(30.0).center(30.0, 30.0), g::MORE, tr("More options"), act);
             r.cut_right(8.0);
         }
-        // The first one has no heading that says what it is.
-        let sub = match h.sub.as_str() {
-            "" if best => h.kind.to_string(),
-            s if best => format!("{} · {s}", h.kind),
-            s => s.to_string(),
-        };
         if sub.is_empty() {
             ui.text(&h.title, r, font::BODY, 400, c.text);
         } else {
