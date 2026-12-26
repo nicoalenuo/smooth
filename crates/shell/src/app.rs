@@ -167,6 +167,8 @@ pub struct App {
     pub soft: bool,
     /// Which of the parts of a button the pointer is on.
     pub part: Option<usize>,
+    /// The surface whose scroll bar the pointer is on, and in which window.
+    pub rail: Option<(isize, Slot)>,
     /// Whose keyboard it was before a panel took it.
     before: isize,
     active: bool,
@@ -276,6 +278,7 @@ impl App {
             focus_name: String::new(),
             soft: false,
             part: None,
+            rail: None,
             before: 0,
             passing: None,
             active: false,
@@ -527,9 +530,8 @@ impl App {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
-        let now = Instant::now();
         let ends = [self.st.volume_until, self.st.hint.as_ref().map(|h| h.until), self.st.toast.as_ref().map(|t| t.until), self.st.shot.map(|s| s.until)];
-        if let Some(t) = ends.into_iter().flatten().filter(|t| *t > now).min() {
+        if let Some(t) = ends.into_iter().flatten().min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
@@ -566,17 +568,7 @@ impl App {
                 };
                 let _ = self.to.stats.send(top);
             }
-            Tick::Pill => {
-                let now = Instant::now();
-                if self.st.toast.as_ref().is_some_and(|t| t.until <= now) {
-                    self.st.toast = None;
-                }
-                if self.st.hint.as_ref().is_some_and(|h| h.until <= now) {
-                    self.st.hint = None;
-                }
-                self.shot_expires();
-                self.dirty |= topic::PILL | topic::NOTES;
-            }
+            Tick::Pill => self.pill_expires(),
             Tick::Scroll => self.scrolled(),
             Tick::Drag => self.drag_tile(),
             Tick::Land => self.land(),
@@ -946,6 +938,8 @@ impl App {
                 st.in_use = v;
                 self.dirty |= topic::PRIVACY;
             }
+            // While its slider is being dragged that knows better.
+            Msg::AppVolume(_) if matches!(&self.grab, crate::input::Grab::Slide(Slide::Shown(_), ..)) => {}
             Msg::AppVolume(of) => self.volume_shown(Some(of)),
             Msg::Notes(e) => self.notes(e),
             Msg::Drive(letter, label) => self.drive_named(letter, &label),

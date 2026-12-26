@@ -1,10 +1,11 @@
 //! What has just changed on this computer, told in the pill for a moment like the volume: no sound, no list, nothing to
 //! close. Windows reports all of it, so nothing here asks again and again.
 use crate::app::App;
-use crate::overlay::Side;
+use crate::overlay::{in_the_middle, Side, Slot};
 use crate::state::*;
 use crate::ui::g;
 use crate::views::{bar, topic};
+use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_platform::audio::{Device, Sound};
 use smooth_platform::media::Track;
@@ -73,6 +74,16 @@ impl Songs {
 }
 
 const GLANCE: Duration = Duration::from_secs(2);
+/// How soon it goes once the pointer has left it, or the menu is closed.
+const HELD: Duration = Duration::from_millis(400);
+
+/// Until when something stays that was to be gone at `until`. `None`: it is gone.
+fn extended(until: Instant, now: Instant, held: bool) -> Option<Instant> {
+    match until > now {
+        true => Some(until),
+        false => held.then_some(now + HELD),
+    }
+}
 
 impl App {
     /// How long the pill shows something that needs no answer. If it comes out only for that, it is soon gone again. With
@@ -92,6 +103,24 @@ impl App {
         for t in [self.st.volume_until.as_mut(), self.st.hint.as_mut().map(|h| &mut h.until)].into_iter().flatten().filter(|t| **t > now) {
             *t = (*t + more).min(now + whole);
         }
+    }
+    /// What the pill says stays under the pointer, and next to an open menu.
+    fn pill_held(&self) -> bool {
+        let pointed = matches!(self.hover, Some((_, Slot::Bar(Island::Pill), _)));
+        pointed || self.shown.menu.is_some() || !self.soft && self.panel().is_some_and(|w| !in_the_middle(w))
+    }
+    /// The time of something in the pill is up.
+    pub fn pill_expires(&mut self) {
+        let (now, held) = (Instant::now(), self.pill_held());
+        let st = &mut self.st;
+        let had = (st.volume_until.is_some(), st.hint.is_some(), st.toast.is_some());
+        st.volume_until = st.volume_until.and_then(|t| extended(t, now, held));
+        st.hint = st.hint.take().and_then(|h| Some(Hint { until: extended(h.until, now, held)?, ..h }));
+        st.toast = st.toast.take().and_then(|t| Some(Toast { until: extended(t.until, now, held)?, ..t }));
+        if had != (st.volume_until.is_some(), st.hint.is_some(), st.toast.is_some()) {
+            self.dirty |= topic::PILL | topic::NOTES;
+        }
+        self.shot_expires();
     }
     /// Say it, unless what it leads to is open already.
     fn hint(&mut self, glyph: char, text: &str, more: &str, act: Act) {
@@ -170,6 +199,13 @@ mod tests {
     fn net(list: &[(&str, Kind, bool, Option<u8>)]) -> Net {
         let devices = list.iter().map(|d| Bluetooth { name: d.0.into(), kind: d.1, connected: d.2, battery: d.3, ..Default::default() }).collect();
         Net { devices, ..Default::default() }
+    }
+    #[test]
+    fn what_is_looked_at_stays() {
+        let now = Instant::now();
+        let later = now + Duration::from_secs(1);
+        assert_eq!([extended(later, now, false), extended(later, now, true)], [Some(later); 2]);
+        assert_eq!([extended(now, now, false), extended(now, now, true)], [None, Some(now + HELD)]);
     }
     #[test]
     fn only_changes_are_told() {

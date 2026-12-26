@@ -685,9 +685,8 @@ fn volume(f: &mut Flow, st: &State) {
     }
     f.gap(12.0);
     f.add(130.0, |ui, r| {
-        let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);
-        ui.p.fill(b, 3.0, c.track);
-        ui.p.fill(rect(b.x, b.y, (b.w * v).max(if v > 0.0 { 6.0 } else { 0.0 }), b.h), 3.0, c.accent);
+        let slide = st.volume_of.as_ref().map_or(Slide::Volume, |of| Slide::Shown(of.0.clone()));
+        ui.slider(r, v, tr("Volume"), slide)
     });
     f.gap(12.0);
     f.add(number, |ui, r| ui.right(&percent(v), r, font::BODY, 600, c.text));

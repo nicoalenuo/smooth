@@ -45,6 +45,12 @@ pub enum Grab {
         slot: Slot,
         tile: Tile,
     },
+    /// A scroll bar, and how far from its upper end it is held.
+    Scroll {
+        win: isize,
+        slot: Slot,
+        hold: f32,
+    },
     /// A window hanging on the pointer by its picture.
     Window,
 }
@@ -194,7 +200,45 @@ impl App {
                 self.drag_island(n, i, x);
             }
             Grab::Tile { .. } => self.drag_tile(),
+            Grab::Scroll { win, slot, hold } => {
+                let (win, slot, hold) = (*win, *slot, *hold);
+                self.drag_scroll(win, slot, hold, y);
+            }
             Grab::Window => {}
+        }
+    }
+
+    /// Take hold of a scroll bar. Next to its mark the list goes there at once.
+    fn grab_scroll(&mut self, n: usize, slot: Slot, y: f32) {
+        let Some(s) = self.screens[n].surface(slot) else { return };
+        let (win, hold) = (self.screens[n].input, s.page.hold(y - s.rect.y));
+        win::capture(Some(win));
+        self.grab = Grab::Scroll { win, slot, hold };
+        self.drag_scroll(win, slot, hold, y);
+    }
+    fn drag_scroll(&mut self, win: isize, slot: Slot, hold: f32, y: f32) {
+        let Some(n) = self.index(win) else { return };
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| {
+            let what = s.what.clone();
+            s.page.scroll_to(cx, &what, y - s.rect.y - hold)
+        });
+    }
+    /// A scroll bar can be seen while the pointer is on it.
+    fn light_rail(&mut self, n: usize, at: Option<(f32, f32)>) {
+        let win = self.screens[n].input;
+        let on = at.and_then(|(x, y)| {
+            let (slot, _) = self.screens[n].hit(&self.st, x, y)?;
+            let s = self.screens[n].surface(slot)?;
+            s.page.on_rail(x - s.rect.x, y - s.rect.y).then_some((win, slot))
+        });
+        let was = std::mem::replace(&mut self.rail, on);
+        if was == on {
+            return;
+        }
+        for (r, lit) in [(was, false), (on, true)] {
+            if let Some((n, slot)) = r.and_then(|(w, slot)| Some((self.index(w)?, slot))) {
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.light(cx, lit));
+            }
         }
     }
 
@@ -241,6 +285,7 @@ impl App {
 
     /// The pointer is at a point of screen `n`, or has left it.
     pub fn point(&mut self, n: usize, at: Option<(f32, f32)>) {
+        self.light_rail(n, at);
         let win = self.screens[n].input;
         let hit = at.and_then(|(x, y)| self.screens[n].hit(&self.st, x, y)).map(|(s, p)| (win, s, p));
         self.pointer = at.map(|(x, y)| (win, x, y));
@@ -415,6 +460,9 @@ impl App {
             self.hide_tip();
         }
         let Some((slot, place)) = hit else { return };
+        if button == Button::Left && self.rail == Some((h, slot)) {
+            return self.grab_scroll(n, slot, y);
+        }
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
             // On an empty part of the bar the right button still means the bar's menu.
             if self.is_island(n, slot) && button == Button::Right {
@@ -578,7 +626,7 @@ impl App {
                 self.shown.cargo = None;
                 self.dirty |= topic::VIEW;
             }
-            Grab::Text(..) => {}
+            Grab::Text(..) | Grab::Scroll { .. } => {}
         }
     }
 
@@ -603,6 +651,16 @@ impl App {
                 }
                 let _ = self.to.audio.send(audio::Cmd::Session(exe.clone(), v));
                 self.dirty |= topic::SOUND;
+            }
+            Slide::Shown(id) => {
+                let Some(of) = self.st.volume_of.as_mut().filter(|of| of.0 == *id) else { return };
+                let steps = ((v - of.1) * 100.0).round();
+                if steps != 0.0 {
+                    of.1 = (of.1 + steps / 100.0).clamp(0.0, 1.0);
+                    let places = self.st.programs_of(id);
+                    let _ = self.to.audio.send(audio::Cmd::SessionStep(id.clone(), places, steps as i32));
+                    self.dirty |= topic::SOUND | topic::PILL;
+                }
             }
             Slide::Brightness(m) => {
                 for x in self.st.screens.iter_mut().filter(|x| x.monitor == *m) {

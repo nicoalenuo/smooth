@@ -1,6 +1,7 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Act, Field, State, Tile, What};
+use crate::ui::space::SIDE;
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, shrink, vanish, zoom};
@@ -46,7 +47,8 @@ pub enum Place {
 
 /// The scrolled part. It is painted in strips, and only the ones near the view exist.
 struct Body {
-    clip: ContainerVisual,
+    /// The view and the scroll bar next to it.
+    frame: ContainerVisual,
     scroller: ContainerVisual,
     strips: BTreeMap<i32, Layer>,
     hover: Frame,
@@ -54,6 +56,8 @@ struct Body {
     focus: Option<Frame>,
     caret: Option<Caret>,
     thumb: SpriteVisual,
+    /// The pointer is on the scroll bar.
+    lit: bool,
     area: Rect,
     total: f32,
     /// Where it is or is heading.
@@ -63,13 +67,25 @@ struct Body {
     out: Out,
 }
 
+/// How thick the mark on a scroll bar is, how short it may get, and how far from the ends of the list it stays.
+const THUMB: f32 = 3.0;
+const SHORTEST: f32 = 24.0;
+const END: f32 = 4.0;
+/// How tall the mark is next to `view` of `total`, and how far it can go.
+fn thumb(view: f32, total: f32) -> (f32, f32) {
+    let track = (view - 2.0 * END).max(0.0);
+    let h = (track * view / total.max(1.0)).max(SHORTEST).min(track);
+    (h, track - h)
+}
+
 impl Body {
     fn new(cx: &Cx, host: &ContainerVisual, area: Rect, total: f32) -> Result<Body> {
         let c = &cx.gfx.compositor;
         let k = cx.scale;
         let a = px(area, k);
-        let clip = c.CreateContainerVisual()?;
-        clip.SetOffset(Vector3 { X: a.x, Y: a.y, Z: 0.0 })?;
+        let (frame, clip) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
+        frame.SetOffset(Vector3 { X: a.x, Y: a.y, Z: 0.0 })?;
+        frame.Children()?.InsertAtTop(&clip)?;
         clip.SetSize(Vector2 { X: a.w, Y: a.h })?;
         clip.SetClip(&c.CreateInsetClip()?)?;
         let scroller = c.CreateContainerVisual()?;
@@ -79,9 +95,9 @@ impl Body {
         let thumb = c.CreateSpriteVisual()?;
         thumb.SetBrush(&c.CreateColorBrushWithColor(smooth_compose::glass::ui_color(cx.st.pal.faint))?)?;
         thumb.SetOpacity(0.0)?;
-        clip.Children()?.InsertAtTop(&thumb)?;
-        host.Children()?.InsertAtTop(&clip)?;
-        Ok(Body { clip, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, seen: Animated::new(0.0), out: Out::default() })
+        frame.Children()?.InsertAtTop(&thumb)?;
+        host.Children()?.InsertAtTop(&frame)?;
+        Ok(Body { frame, lit: false, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, seen: Animated::new(0.0), out: Out::default() })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -173,12 +189,17 @@ impl Body {
     fn limit(&self) -> f32 {
         (self.total - self.area.h).max(0.0)
     }
-    /// Put the mark on the right edge where the scrolling has got to.
+    /// Where the mark is, from the top of the list, and how tall.
+    fn thumb(&self) -> (f32, f32) {
+        let (h, way) = thumb(self.area.h, self.total);
+        (END + way * self.scroll / self.limit().max(1.0), h)
+    }
+    /// Put the mark where the scrolling has got to. It is beside the list, in the margin of the panel, so that it
+    /// covers nothing.
     fn mark(&self, k: f32, spring: Option<Spring>) -> Result<()> {
-        let h = (self.area.h * self.area.h / self.total.max(1.0)).max(24.0);
-        let y = (self.area.h - h) * self.scroll / self.limit().max(1.0);
-        self.thumb.SetSize(Vector2 { X: (3.0 * k).round(), Y: h * k })?;
-        glide(&self.thumb, ((self.area.w - 4.0) * k).round(), y * k, spring)
+        let (y, h) = self.thumb();
+        self.thumb.SetSize(Vector2 { X: (THUMB * k).round(), Y: h * k })?;
+        glide(&self.thumb, ((self.area.w + (SIDE - THUMB) / 2.0) * k).round(), y * k, spring)
     }
     fn go(&mut self, cx: &Cx, w: &What, to: f32, spring: Option<Spring>) -> Result<()> {
         let to = to.clamp(0.0, self.limit());
@@ -189,14 +210,24 @@ impl Body {
         self.seen.go(Instant::now(), to, spring);
         self.paint(cx, w, false)?;
         glide(&self.scroller, 0.0, -(to * cx.scale).round(), spring)?;
-        // Show for a moment where we are.
         self.mark(cx.scale, spring)?;
+        if self.lit {
+            return Ok(());
+        }
+        // Show for a moment where we are.
         let a = cx.gfx.compositor.CreateScalarKeyFrameAnimation()?;
         for (t, v) in [(0.1, 1.0), (0.6, 1.0), (1.0, 0.0)] {
             a.InsertKeyFrame(t, v)?;
         }
         a.SetDuration(smooth_compose::glass::span(Duration::from_millis(900)))?;
         self.thumb.StartAnimation(h!("Opacity"), &a)
+    }
+    /// Keep the mark in sight, or let it go.
+    fn light(&mut self, cx: &Cx, on: bool) -> Result<()> {
+        if std::mem::replace(&mut self.lit, on) == on {
+            return Ok(());
+        }
+        fade(&self.thumb, None, on as u8 as f32, cx.motion.content_in(), Duration::ZERO)
     }
     /// Begin where the page before this one had got to.
     fn resume(&mut self, cx: &Cx, w: &What, at: f32) -> Result<()> {
@@ -289,8 +320,8 @@ impl Page {
     /// The list that was there fades out under the new one, then goes.
     fn retire(&mut self, cx: &Cx, old: Body) -> Result<()> {
         let out = cx.motion.content_out();
-        fade(&old.clip, None, 0.0, out, Duration::ZERO)?;
-        self.gone.push((self.root.clone(), old.clip.cast()?, Instant::now() + out));
+        fade(&old.frame, None, 0.0, out, Duration::ZERO)?;
+        self.gone.push((self.root.clone(), old.frame.cast()?, Instant::now() + out));
         Ok(())
     }
 
@@ -325,12 +356,13 @@ impl Page {
                     if swap {
                         b.scroll = 0.0;
                         b.seen.set(0.0);
-                        fade(&b.clip, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                        fade(&b.frame, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                         if let Some(old) = was {
                             self.retire(cx, old)?;
                         }
                     } else if let Some(old) = was {
-                        self.drop_part(&old.clip);
+                        self.drop_part(&old.frame);
+                        b.light(cx, old.lit && b.limit() > 0.0)?;
                         b.scroll = old.scroll.clamp(0.0, b.limit());
                         b.seen.set(b.scroll);
                         glide(&b.scroller, 0.0, -(b.scroll * k).round(), None)?;
@@ -346,7 +378,7 @@ impl Page {
                     if swap {
                         self.retire(cx, b)?;
                     } else {
-                        self.drop_part(&b.clip);
+                        self.drop_part(&b.frame);
                     }
                 }
             }
@@ -780,6 +812,26 @@ impl Page {
         }
     }
 
+    /// Is this point of the page on the scroll bar? It has the whole margin next to the list.
+    pub fn on_rail(&self, x: f32, y: f32) -> bool {
+        self.body.as_ref().is_some_and(|b| b.limit() > 0.0 && rect(b.area.right(), b.area.y, SIDE, b.area.h).contains(x, y))
+    }
+    /// How far from the upper end of the mark a finger at `y` holds it: in the middle, if it is not on it.
+    pub fn hold(&self, y: f32) -> f32 {
+        let Some(b) = &self.body else { return 0.0 };
+        let (top, h) = b.thumb();
+        Some(y - b.area.y - top).filter(|d| (0.0..=h).contains(d)).unwrap_or(h / 2.0)
+    }
+    /// Scroll until the upper end of the mark is at `y`.
+    pub fn scroll_to(&mut self, cx: &Cx, w: &What, y: f32) -> Result<()> {
+        let Some(b) = &mut self.body else { return Ok(()) };
+        let way = thumb(b.area.h, b.total).1.max(1.0);
+        b.go(cx, w, (y - b.area.y - END) / way * b.limit(), None)
+    }
+    pub fn light(&mut self, cx: &Cx, on: bool) -> Result<()> {
+        self.body.as_mut().map_or(Ok(()), |b| b.light(cx, on))
+    }
+
     fn leave(&self, time: Duration) -> Result<()> {
         fade(&self.root, None, 0.0, time, Duration::ZERO)?;
         fade(&self.above, None, 0.0, time, Duration::ZERO)
@@ -908,4 +960,12 @@ impl Surface {
         let b = self.page.tick(now);
         self.old.iter().map(|o| o.1).chain(a).chain(b).min()
     }
+}
+
+#[test]
+fn the_mark_of_a_scroll_bar_stays_beside_its_list() {
+    let (h, way) = thumb(400.0, 800.0);
+    assert_eq!((h, h + way), (196.0, 392.0));
+    assert_eq!(thumb(400.0, 1e6).0, SHORTEST);
+    assert_eq!(thumb(20.0, 1e6), (12.0, 0.0), "a list lower than the mark");
 }

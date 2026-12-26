@@ -123,6 +123,8 @@ pub enum Slide {
     Volume,
     Brightness(isize),
     App(String),
+    /// The app whose volume the pill shows, by its id.
+    Shown(String),
     /// The place in what one of the players plays.
     Player(u64),
     Tint,
