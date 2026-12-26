@@ -174,6 +174,8 @@ pub enum Act {
     Window(isize),
     CloseWindow(isize),
     Media(os::media::Cmd),
+    /// Go to the program of the player with this number.
+    Player(u64),
     Timer(i64),
     Focus,
     TimerPause,
@@ -579,6 +581,17 @@ impl State {
         self.apps.iter().find(|a| a.id == id)
     }
     /// The app a player belongs to, if its windows tell.
+    /// The window a player plays in, as far as one can tell: of several the one named after the song, as browsers
+    /// do for the page in front, or else the one used last.
+    pub fn player_window(&self, p: &os::media::Player) -> Option<isize> {
+        let owner = self.player_owner(p);
+        let named = |w: &os::wins::Win| p.app.eq_ignore_ascii_case(&w.aumid) || w.exe.rsplit('\\').next().is_some_and(|f| f.eq_ignore_ascii_case(&p.app));
+        let mine = |w: &&os::wins::Win| if owner.is_some() { self.owner.get(&w.hwnd).map(String::as_str) == owner } else { !p.app.is_empty() && named(w) };
+        let title = p.track.as_ref().map(|t| t.title.to_lowercase()).filter(|t| !t.is_empty());
+        let says = |w: &&os::wins::Win| title.as_ref().is_some_and(|t| w.title.to_lowercase().contains(t));
+        let all = || self.wins.iter().filter(mine);
+        all().find(says).or_else(|| all().next()).map(|w| w.hwnd)
+    }
     pub fn player_owner(&self, p: &os::media::Player) -> Option<&str> {
         let windows = self.wins.iter().filter_map(|w| Some((self.owner.get(&w.hwnd)?.as_str(), w.aumid.as_str(), w.exe.as_str())));
         smooth_core::tasks::media_owner(&p.app, windows)

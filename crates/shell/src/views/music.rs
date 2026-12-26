@@ -61,6 +61,8 @@ fn card(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
     let art = st.covers.get(&p.key);
     let tint = cover_color(st, art);
     ui.p.fill_gradient(r, space::ROUND, &[(0.0, tint.alpha(0.26)), (1.0, tint.alpha(0.07))], true);
+    // Under the buttons, which come later.
+    ui.spot(r, &format!("{}: {}", tr("Open"), st.app_name(app)), space::ROUND, Act::Player(p.key));
     let mut a = r.inset(space::CARD, space::CARD);
     let cover = a.cut_left(COVER);
     match art {
@@ -145,5 +147,25 @@ mod tests {
         assert_eq!(others(&st).iter().map(|p| p.0.key).collect::<Vec<_>>(), [1, 3, 2]);
         st.track = st.players[0].track.clone();
         assert_eq!(others(&st).iter().map(|p| p.0.key).collect::<Vec<_>>(), [3, 2]);
+    }
+    #[test]
+    fn a_player_leads_to_its_window() {
+        let look = smooth_platform::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None };
+        let mut st = State::new(Default::default(), look);
+        let at = std::time::Instant::now();
+        let track = Track { app: "web.exe".into(), title: "A Video".into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_seek: false };
+        let mut p = Player { key: 1, app: "web.exe".into(), playing: true, can_play_pause: true, can_prev: false, can_next: false, track: Some(track) };
+        assert_eq!(st.player_window(&p), None);
+        for (hwnd, exe, title) in [(1, r"C:\Other.exe", "a video"), (2, r"C:\Web.exe", "News"), (3, r"C:\Web.exe", "a video - Web")] {
+            st.wins.push(smooth_platform::wins::Win { hwnd, exe: exe.into(), title: title.into(), ..Default::default() });
+            st.owner.insert(hwnd, exe.into());
+        }
+        assert_eq!(st.player_window(&p), Some(3));
+        // Another page is in front there; then the window used last has to do.
+        p.track = None;
+        assert_eq!(st.player_window(&p), Some(2));
+        // Two apps from one program: nobody can say whose it is, but a window there is.
+        st.owner.insert(3, "work".into());
+        assert_eq!(st.player_window(&p), Some(2));
     }
 }

@@ -145,6 +145,17 @@ impl App {
                 }
                 let _ = self.to.media.send(c);
             }
+            Act::Player(key) => {
+                let Some(p) = self.st.players.iter().find(|p| p.key == key) else { return };
+                if let Some(h) = self.st.player_window(p) {
+                    return self.act(Act::Window(h), at);
+                }
+                // Playing without a window, down in the tray: starting it again brings it up.
+                let is = |a: &apps::App| a.id.eq_ignore_ascii_case(&p.app) || a.target.rsplit('\\').next().is_some_and(|f| f.eq_ignore_ascii_case(&p.app));
+                if let Some(id) = self.st.apps.iter().find(|a| is(a)).map(|a| a.id.clone()) {
+                    self.launch(id, false);
+                }
+            }
             Act::Timer(s) => self.timer(s, false),
             Act::Focus => self.timer(self.st.cfg.home.focus_minutes * 60, true),
             Act::TimerPause => {
