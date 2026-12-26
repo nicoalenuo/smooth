@@ -79,7 +79,7 @@ fn brightness(st: &State, ctx: Ctx) -> Option<&smooth_platform::power::Screen> {
 fn brightness_never_controls_a_different_screen() {
     let look = smooth_platform::util::SystemLook::default();
     let mut st = State::new(Default::default(), look);
-    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, flat: false };
     st.screens.push(smooth_platform::power::Screen { monitor: 2, level: 0.5 });
     assert!(brightness(&st, ctx).is_none());
     st.screens.push(smooth_platform::power::Screen { monitor: 1, level: 0.3 });
@@ -568,7 +568,7 @@ mod tests {
     fn icons_on_the_bar_leave_the_menu_unless_they_do_not_fit() {
         let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
-        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, flat: false };
         let empty = size(&st, ctx, Quick::Main);
         for i in 0..30 {
             let mut icon = smooth_platform::tray::Icon::default();
@@ -590,7 +590,7 @@ mod tests {
     fn the_sound_takes_what_it_needs_up_to_a_limit() {
         let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
-        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0, flat: false };
         let closed = size(&st, ctx, Quick::Main).1;
         st.mixer = true;
         let one = size(&st, ctx, Quick::Main).1;

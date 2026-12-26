@@ -211,7 +211,7 @@ impl Overlay {
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
-            ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
+            ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale, flat: false },
             m: m.clone(),
             scale,
             show,
@@ -384,7 +384,27 @@ impl Overlay {
         let bottom = st.cfg.bar.edge == Edge::Bottom;
         let open = grown.is_some_and(|g| g.0 == Island::Pill);
         let in_pill = st.pill() == Pill::Toast && !open;
-        let below = if self.side.shows(Island::Pill) { layout::stack(st, &sh, self.ctx, &mut places, open) } else { vec![] };
+        // What floats has its place whatever there is to say, and notifications make room for it.
+        let ctx = self.ctx;
+        let float = |p: &Panel| {
+            let s = views::size(st, &sh, ctx, &p.what);
+            if st.cfg.bar.floating_panels && panel_owner(&p.what).is_some() {
+                layout::popover(st, ctx, p.from, s)
+            } else {
+                layout::above(st, ctx, p.from, s, 10.0)
+            }
+        };
+        let over = panel.as_ref().filter(|p| grown.is_none() && !in_the_middle(&p.what)).map(float);
+        self.ctx.flat = false;
+        // Not while it is being answered: there would be no field any more.
+        let first = st.told().first().filter(|t| (in_pill || st.ahead().is_some()) && st.field != Some(Field::Reply(t.key)));
+        if let (Some(o), Some(_), Some(p)) = (over, first, places.iter_mut().find(|p| p.0 == Island::Pill)) {
+            if o.x < p.1.right() && p.1.x < o.right() {
+                self.ctx.flat = true;
+                p.1 = rect(p.1.x, if bottom { p.1.bottom() - views::bar::H } else { p.1.y }, p.1.w, views::bar::H);
+            }
+        }
+        let below = if self.side.shows(Island::Pill) { layout::stack(st, &sh, self.ctx, &mut places, open, over) } else { vec![] };
         self.swap(st, motion, st.told().first().filter(|_| in_pill).map(|t| t.key))?;
         let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
@@ -504,8 +524,6 @@ impl Overlay {
             self.leaving.push((s, Some(c)));
         }
 
-        let pill = places.iter().find(|p| p.0 == Island::Pill && st.ahead().is_some());
-        let in_the_way: Vec<Rect> = below.iter().map(|n| n.1).chain(pill.map(|p| p.1)).collect();
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
         let apps = places.iter().find(|i| i.0 == Island::Apps && st.cfg.bar.magnify).map(|i| i.1);
@@ -516,8 +534,7 @@ impl Overlay {
                 What::Menu(_) => layout::at(st, cx.ctx, p.from.x, p.from.y, s),
                 // Magnified apps reach above the bar, which is where the name goes unless the bar is at the top.
                 What::Tip(_) => layout::above(st, cx.ctx, p.from, s, if bottom && apps.is_some_and(|a| a.contains(p.from.cx(), p.from.cy())) { 19.0 } else { 9.0 }),
-                w if st.cfg.bar.floating_panels && panel_owner(w).is_some() => layout::beyond(st, cx.ctx, layout::popover(st, cx.ctx, p.from, s), &in_the_way),
-                _ => layout::beyond(st, cx.ctx, layout::above(st, cx.ctx, p.from, s, 10.0), &in_the_way),
+                _ => float(p),
             }
         };
         let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];

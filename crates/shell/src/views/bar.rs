@@ -84,7 +84,7 @@ fn note_height(t: &Toast) -> f32 {
 }
 pub fn note_size(st: &State, sh: &Shared, t: &Toast) -> (f32, f32) {
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: TOAST };
-    note(&mut f, t);
+    note(&mut f, t, false);
     (f.x.ceil(), note_height(t))
 }
 /// A notification below the pill. It looks as it does in there.
@@ -93,7 +93,8 @@ pub fn draw_note(ui: &mut Ui, key: u32) {
     let (a, c, (label, act)) = (ui.p.area(), ui.c, note_opens(t));
     ui.spot(a, &label, super::radius(&What::Note(key), a.h), act).alt = Act::Open(What::Menu(Menu::Bar));
     let sh = ui.p.shared();
-    note(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h: TOAST }, t);
+    let flat = ui.ctx.flat && ui.st.ahead().is_some_and(|a| a.key == key);
+    note(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h: TOAST }, t, flat);
 }
 fn note_opens(t: &Toast) -> (String, Act) {
     (format!("{}: {}. {}", t.note.app, t.note.title, t.note.body), Act::NoteOpen(t.note.id))
@@ -350,7 +351,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
-        Island::Pill => return pill(f, st),
+        Island::Pill => return pill(f, st, ctx),
         Island::Music => return music(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Timer => return timer(f, st),
@@ -754,15 +755,15 @@ fn volume(f: &mut Flow, st: &State) {
     f.gap(16.0);
 }
 
-/// One notification.
-fn note(f: &mut Flow, t: &Toast) {
+/// One notification. `flat`: no taller than the bar, so only with what it says.
+fn note(f: &mut Flow, t: &Toast, flat: bool) {
     let (c, Toast { key, note: n, .. }) = (f.c, t);
     let offer = &n.offer;
     let buttons = &offer.buttons;
-    f.h = TOAST;
+    f.h = if flat { H } else { TOAST };
     f.gap(16.0);
     f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
-        _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
+        _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, if flat { r.center(28.0, 28.0) } else { r.center(34.0, 34.0) }),
         Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
         None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
         None => ui.p.icon(g::BELL, r, 20.0, c.dim),
@@ -778,8 +779,9 @@ fn note(f: &mut Flow, t: &Toast) {
     // The picture and the cross with what is around them are 111 wide.
     let w = w.max(all - 111.0);
     f.add(w, |ui, r| {
-        ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), font::BODY, 600, c.text);
-        ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), font::SMALL, 400, c.dim);
+        let (top, bottom) = if flat { lines(r) } else { (rect(r.x, 11.0, r.w, 20.0), rect(r.x, 31.0, r.w, 18.0)) };
+        ui.text(if n.title.is_empty() { &n.app } else { &n.title }, top, font::BODY, 600, c.text);
+        ui.text(if body.is_empty() { &n.app } else { &body }, bottom, font::SMALL, 400, c.dim);
     });
     f.gap(8.0);
     f.add(30.0, |ui, r| {
@@ -788,7 +790,7 @@ fn note(f: &mut Flow, t: &Toast) {
     f.gap(12.0);
     let one = (f.x - 2.0 * AROUND - (count - 1.0) * space::SIDE) / count;
     let send = offer.send.as_ref().filter(|s| !s.is_empty()).map(|s| (s, f.sh.measure(s, font::BODY, 600, None).0.clamp(40.0, 110.0).ceil() + 28.0));
-    if let Some(ui) = &mut f.ui {
+    if let Some(ui) = f.ui.as_mut().filter(|_| !flat) {
         let mut top = TOAST;
         if let Some(hint) = &offer.field {
             let mut r = rect(AROUND, top, f.x - 2.0 * AROUND, space::BUTTON);
@@ -806,7 +808,7 @@ fn note(f: &mut Flow, t: &Toast) {
     }
 }
 
-fn pill(f: &mut Flow, st: &State) {
+fn pill(f: &mut Flow, st: &State, ctx: Ctx) {
     let c = f.c;
     match st.pill() {
         Pill::Idle => {
@@ -816,7 +818,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.text(&greeting(st), font::BODY, 600, c.text);
             f.gap(20.0);
         }
-        Pill::Toast => st.toasts.iter().take(1).for_each(|t| note(f, t)),
+        Pill::Toast => st.toasts.iter().take(1).for_each(|t| note(f, t, ctx.flat)),
         Pill::Shot => {
             let Some((shot, item, place)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_place(st)?))) else { return };
             f.gap(SHOT_GAP);
