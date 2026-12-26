@@ -127,10 +127,8 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
             list.remove(i);
             true
         }),
-        SETVERSION => at.map(|i| {
-            list[i].version = r.version;
-            false
-        }),
+        // It decides what a click has to say, so whoever passes the clicks on needs to hear of it.
+        SETVERSION => at.map(|i| std::mem::replace(&mut list[i].version, r.version) != r.version),
         ADD | MODIFY => {
             if r.what == MODIFY && at.is_none() {
                 return None;
@@ -553,6 +551,10 @@ mod tests {
         assert_eq!(go(&mut l, wire(ADD, 7, 5, "Zażółć")), Some(true));
         assert_eq!((l[0].tip.as_str(), l[0].hwnd, l[0].callback), ("Zażółć", -256, 1234));
         assert_eq!(go(&mut l, wire(MODIFY, 7, 4, "Zażółć")), Some(false), "same tip, nothing to redraw");
+        let mut version = wire(SETVERSION, 7, 0, "");
+        version[8 + 800] = 4;
+        assert_eq!(go(&mut l, version.clone()), Some(true), "without it no click would ask for the menu");
+        assert_eq!((l[0].version, go(&mut l, version)), (4, Some(false)));
         assert_eq!(go(&mut l, wire(DELETE, 7, 0, "")), Some(true));
         assert!(l.is_empty());
     }
