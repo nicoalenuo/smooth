@@ -619,7 +619,12 @@ impl State {
         } else if self.code.as_ref().is_some_and(|c| c.until > now) {
             Pill::Code
         } else if self.timer.is_some() {
-            Pill::Timer
+            // Music makes room for the timer and stays, playing or not.
+            if self.track.is_some() {
+                Pill::Media
+            } else {
+                Pill::Timer
+            }
         } else if self.track.as_ref().is_some_and(|t| t.playing) {
             Pill::Media
         } else if let Some(i) = self.next_event() {

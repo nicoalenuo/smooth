@@ -553,6 +553,18 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
+/// The ring of a timer, and what is left of it.
+fn timer_left(f: &mut Flow, t: &Timer, size: f32) {
+    let c = f.c;
+    let left = t.left().as_secs_f32();
+    f.add(28.0, |ui, r| {
+        ui.p.ring(r.cx(), r.cy(), 12.0, 3.0, left / t.total.max(1) as f32, if t.paused.is_some() { c.dim } else { c.accent }, c.track);
+        ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
+    });
+    f.gap(if size < 15.0 { 7.0 } else { 10.0 });
+    f.sized(&countdown(left.ceil() as i64), &countdown(t.total), size, 600, if t.paused.is_some() { c.dim } else { c.text });
+}
+
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
@@ -566,6 +578,15 @@ fn pill(f: &mut Flow, st: &State) {
         Pill::Media => {
             let Some(t) = &st.track else { return };
             f.gap(8.0);
+            if let Some(timer) = &st.timer {
+                let from = f.x;
+                timer_left(f, timer, 13.0);
+                let r = rect(from - 4.0, 4.0, f.x - from + 10.0, f.h - 8.0);
+                if let Some(ui) = &mut f.ui {
+                    ui.spot(r, if timer.focus { tr("Focus") } else { tr("Timer") }, 16.0, Act::Toggle(What::Home));
+                }
+                f.gap(14.0);
+            }
             f.add(30.0, |ui, r| {
                 let r = r.center(30.0, 30.0);
                 match &st.cover {
@@ -600,14 +621,8 @@ fn pill(f: &mut Flow, st: &State) {
         }
         Pill::Timer => {
             let Some(t) = &st.timer else { return };
-            let left = t.left().as_secs_f32();
             f.gap(10.0);
-            f.add(28.0, |ui, r| {
-                ui.p.ring(r.cx(), r.cy(), 12.0, 3.0, left / t.total.max(1) as f32, c.accent, c.track);
-                ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
-            });
-            f.gap(10.0);
-            f.sized(&countdown(left.ceil() as i64), &countdown(t.total), 15.0, 600, c.text);
+            timer_left(f, t, 15.0);
             f.gap(8.0);
             f.text(
                 if t.paused.is_some() {

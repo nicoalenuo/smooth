@@ -167,6 +167,24 @@ mod tests {
     }
 
     #[test]
+    fn music_and_a_timer_share_the_pill() {
+        use crate::state::{Pill, Timer};
+        let sh = shared();
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        let at = std::time::Instant::now();
+        let ends = at + std::time::Duration::from_secs(600);
+        let song =
+            |title: &str| smooth_platform::media::Track { app: "x".into(), title: title.into(), artist: String::new(), cover: None, playing: true, position: 0.0, duration: 0.0, at, can_seek: false };
+        st.track = Some(song("Song"));
+        let music = bar::size(&st, &sh, ctx, Island::Pill).0;
+        st.timer = Some(Timer { total: 600, ends, paused: None, focus: false });
+        assert_eq!(st.pill(), Pill::Media);
+        assert!(bar::size(&st, &sh, ctx, Island::Pill).0 > music + 40.0);
+        st.track = None;
+        assert_eq!(st.pill(), Pill::Timer);
+    }
+
+    #[test]
     fn neighbours_make_room_for_an_open_panel() {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0), (1080.0, 1920.0)] {
