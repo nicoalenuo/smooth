@@ -50,7 +50,7 @@ quiet until little is left. A click shows how much of every limit is left, when 
 this pace. The numbers come from what other programs keep on your computer: [T3 Code](https://github.com/pingdotgg/t3code)
 (every account you use in it), Claude Code, Codex, or [any file or address of your own](#limits-from-anywhere).
 
-**Quick settings** hold Wi-Fi, Bluetooth, airplane mode, a mobile hotspot, projecting and casting, sound output, a volume for every app,
+**Quick settings** hold Wi-Fi, Bluetooth, airplane mode, projecting and casting, sound output, a volume for every app,
 brightness (external monitors too), power mode, and the icons other programs keep in the notification area.
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)

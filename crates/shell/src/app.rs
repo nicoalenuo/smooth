@@ -1564,15 +1564,9 @@ impl App {
                 self.st.mode = power::mode();
                 self.st.plans = power::plans();
                 let _ = self.to.light.send(power::Cmd::Refresh);
-                match q {
-                    Quick::Wifi | Quick::Bluetooth => {
-                        self.forget_password();
-                        self.after(Tick::Rescan, 0);
-                    }
-                    Quick::Main => {
-                        let _ = self.to.net.send(net::Cmd::Tether);
-                    }
-                    _ => {}
+                if matches!(q, Quick::Wifi | Quick::Bluetooth) {
+                    self.forget_password();
+                    self.after(Tick::Rescan, 0);
                 }
             }
             What::Widget(Island::Ai) => self.after(Tick::Limits, 0),

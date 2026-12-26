@@ -7,7 +7,6 @@ use windows::Devices::Bluetooth::*;
 use windows::Devices::Enumeration::*;
 use windows::Devices::Radios::*;
 use windows::Networking::Connectivity::*;
-use windows::Networking::NetworkOperators::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::NetworkManagement::WiFi::*;
 
@@ -68,8 +67,6 @@ pub struct Net {
     /// `None`: this computer has no such radio.
     pub wifi: Option<bool>,
     pub bluetooth: Option<bool>,
-    /// Whether this computer shares its connection over Wi-Fi. `None`: it cannot.
-    pub hotspot: Option<bool>,
     pub networks: Vec<Wifi>,
     /// Windows wants the location permission before it lists networks. Until then `networks` are the saved ones,
     /// near or not.
@@ -97,9 +94,6 @@ pub enum Cmd {
     Devices,
     WifiPower(bool),
     BluetoothPower(bool),
-    Hotspot(bool),
-    /// See whether the hotspot is on. Windows does not tell when that changes.
-    Tether,
     Connect(String, Option<String>),
     /// See whether joining this network has worked; so many looks are left. The flag: with a new password.
     Check(String, u8, bool),
@@ -118,21 +112,6 @@ fn power(kind: RadioKind, on: bool) {
     if let Some(r) = radio(kind) {
         let _ = r.SetStateAsync(if on { RadioState::On } else { RadioState::Off }).and_then(|a| a.join());
     }
-}
-
-fn tethering() -> Option<NetworkOperatorTetheringManager> {
-    let p = NetworkInformation::GetInternetConnectionProfile().ok()?;
-    let can = NetworkOperatorTetheringManager::GetTetheringCapabilityFromConnectionProfile(&p).ok()?;
-    (can == TetheringCapability::Enabled).then(|| NetworkOperatorTetheringManager::CreateFromConnectionProfile(&p).ok())?
-}
-fn tether(on: bool) -> Result<()> {
-    let Some(m) = tethering() else { return Ok(()) };
-    if on {
-        m.StartTetheringAsync()?.join()?
-    } else {
-        m.StopTetheringAsync()?.join()?
-    };
-    Ok(())
 }
 
 fn status(n: &mut Net) {
@@ -363,23 +342,6 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             match cmd {
                 Cmd::WifiPower(on) => power(RadioKind::WiFi, on),
                 Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),
-                Cmd::Hotspot(on) => {
-                    net.hotspot = Some(on);
-                    // This takes seconds.
-                    let tx = own.clone();
-                    crate::util::thread("hotspot", move || {
-                        let _ = tether(on);
-                        let _ = tx.send(Cmd::Tether);
-                    });
-                }
-                Cmd::Tether => {
-                    net.hotspot = match tethering().and_then(|m| m.TetheringOperationalState().ok()) {
-                        Some(TetheringOperationalState::InTransition) => net.hotspot,
-                        s => s.map(|s| s == TetheringOperationalState::On),
-                    };
-                    // Even when nothing is new: the panel may already show what was hoped for.
-                    last = None;
-                }
                 Cmd::Connect(ssid, pw) => {
                     net.failed = None;
                     let new = Wlan::open().is_some_and(|w| w.connect(&ssid, pw.as_deref()));

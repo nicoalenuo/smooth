@@ -106,7 +106,6 @@ Screenshot = Captura
 Night light = Luz nocturna
 Cast = Transmitir
 Airplane mode = Modo avión
-Mobile hotspot = Zona Wi-Fi
 Project = Proyectar
 In the background = En segundo plano
 App in the background = Aplicación en segundo plano

@@ -106,7 +106,6 @@ Screenshot = Zrzut ekranu
 Night light = Światło nocne
 Cast = Rzutuj
 Airplane mode = Tryb samolotowy
-Mobile hotspot = Hotspot mobilny
 Project = Wyświetlanie
 In the background = W tle
 App in the background = Aplikacja w tle

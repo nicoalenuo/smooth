@@ -287,11 +287,6 @@ impl App {
                 }
                 self.dirty |= topic::NET;
             }
-            Act::Hotspot(on) => {
-                self.st.net.hotspot = Some(on);
-                let _ = self.to.net.send(net::Cmd::Hotspot(on));
-                self.dirty |= topic::NET;
-            }
             Act::Link(id, on) => {
                 let _ = self.to.net.send(net::Cmd::Link(id, on));
             }

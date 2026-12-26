@@ -206,11 +206,6 @@ fn face(st: &State, t: Switch) -> Face<'_> {
             let act = on.map_or(url("ms-settings:network-airplanemode"), |on| Act::Airplane(!on));
             Face { glyph: g::AIRPLANE, title: tr("Airplane mode"), label: tr("Airplane mode"), now: state(on), on: Some(on == Some(true)), act, more: None }
         }
-        Switch::Hotspot => {
-            let act = n.hotspot.map_or(url("ms-settings:network-mobilehotspot"), |on| Act::Hotspot(!on));
-            let more = Some(url("ms-settings:network-mobilehotspot"));
-            Face { glyph: g::HOTSPOT, title: tr("Mobile hotspot"), label: tr("Mobile hotspot"), now: state(n.hotspot), on: Some(n.hotspot == Some(true)), act, more }
-        }
         Switch::Project => opens(g::PROJECT, tr("Project"), url("DisplaySwitch.exe")),
         Switch::Cast => opens(g::CAST, tr("Cast"), url("ms-settings-connectabledevices:devicediscovery")),
         Switch::Sound => {
