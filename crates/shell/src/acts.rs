@@ -8,8 +8,9 @@ use crate::views::topic;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
+use smooth_core::toast::Lasts;
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{apps, audio, clipboard, media, net, notify, power, tray, util, wins};
+use smooth_platform::{apps, audio, banner, clipboard, media, net, notify, power, tray, util, wins};
 use std::time::{Duration, Instant};
 
 /// Where an action was started.
@@ -188,7 +189,7 @@ impl App {
                 self.forget_pictures(gone);
             }
             Act::NoteOpen(id) => {
-                let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toast.as_ref().map(|t| &t.note)).cloned();
+                let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toasts.iter().map(|t| &t.note).find(|n| n.id == id)).cloned();
                 self.end_reply();
                 self.dismiss(vec![id]);
                 match note {
@@ -197,7 +198,7 @@ impl App {
                     _ => {}
                 }
             }
-            Act::NoteButton(name) => self.press_note(name),
+            Act::NoteButton(key, name) => self.press_note(key, name),
             Act::NoteDismiss(id) => self.dismiss(vec![id]),
             Act::NotesDismiss(from) => self.dismiss(self.st.notes.iter().filter(|n| sent_by(n) == from).map(|n| n.id).collect()),
             Act::NotesFold(from) => {
@@ -209,7 +210,7 @@ impl App {
             Act::NotesClear => {
                 let _ = self.to.notes.send(notify::Cmd::Clear);
                 self.st.notes.clear();
-                self.st.toast = None;
+                self.st.toasts.clear();
                 self.dirty |= topic::NOTES;
             }
 
@@ -469,25 +470,31 @@ impl App {
             self.close(true);
         }
     }
-    /// Press a button of the notification in the pill, with what was written there.
-    fn press_note(&mut self, name: String) {
-        let Some(t) = self.st.toast.take() else { return };
-        let text = t.offer.field.is_some().then(|| self.st.draft(Field::Reply).to_string());
+    /// A notification to do something with, and what Windows needs to know for that.
+    fn wanted(&self, key: u32) -> Option<banner::Wanted> {
+        let t = self.st.told_by(key)?;
+        let keep = self.st.toasts.iter().filter(|o| o.key != key && o.note.lasts == Lasts::Stays).map(|o| o.note.clone()).collect();
+        Some(banner::Wanted { note: t.note.clone(), wait: banner::COMING.saturating_sub(t.up.map_or(Duration::ZERO, |u| u.elapsed())), keep })
+    }
+    /// Press a button of a notification, with what was written there.
+    fn press_note(&mut self, key: u32, name: String) {
+        let Some(w) = self.wanted(key) else { return };
+        let text = w.note.offer.field.is_some().then(|| self.st.draft(Field::Reply(key)).to_string());
         self.end_reply();
+        self.st.keep_toasts(|t| t.key != key);
         self.dirty |= topic::NOTES;
         // The program may want to come forward.
         self.expect();
         let failed = self.link.post(crate::jobs::Msg::Unpressed);
         util::thread("press", move || {
-            std::thread::sleep(t.coming_in());
-            if !smooth_platform::banner::press(&t.note.title, &name, text.as_deref()) {
-                failed(t.note.id);
+            if !banner::press(&w, &name, text.as_deref()) {
+                failed(w.note.id);
             }
         });
     }
-    /// The field of the notification in the pill gets the keyboard. `false`: there is none.
-    pub fn begin_reply(&mut self) -> bool {
-        let Some((title, wait)) = self.st.toast.as_ref().filter(|t| t.offer.field.is_some()).map(|t| (t.note.title.clone(), t.coming_in())) else { return false };
+    /// The field of a notification gets the keyboard. `false`: there is none.
+    pub fn begin_reply(&mut self, key: u32) -> bool {
+        let Some(w) = self.wanted(key).filter(|w| w.note.offer.field.is_some()) else { return false };
         let Some(h) = self.hover.map(|h| h.0).or(self.screens.first().map(|s| s.input)) else { return false };
         let front = wins::foreground();
         let before = if self.screens.iter().any(|s| s.input == front) { self.before } else { front };
@@ -496,22 +503,26 @@ impl App {
         if !self.run.hands_off {
             crate::win::focus(h);
         }
-        self.st.drafts.insert(Field::Reply, TextBox::default());
-        self.replying = Some(title.clone());
+        self.st.drafts.insert(Field::Reply(key), TextBox::default());
+        if let Some((old, _)) = self.replying.replace((key, w.note.clone())) {
+            self.st.drafts.remove(&Field::Reply(old));
+        }
         self.dirty |= topic::NOTES;
+        let failed = self.link.post(crate::jobs::Msg::Unheld);
         util::thread("reply", move || {
-            std::thread::sleep(wait);
-            smooth_platform::banner::hold(&title);
+            if !banner::hold(&w) {
+                failed(key);
+            }
         });
         true
     }
     /// The answer is on its way, or there will be none: the keyboard goes back to whoever had it.
-    fn end_reply(&mut self) -> Option<String> {
-        let title = self.replying.take()?;
-        if self.st.field == Some(Field::Reply) {
+    fn end_reply(&mut self) -> Option<notify::Note> {
+        let (key, note) = self.replying.take()?;
+        if self.st.field == Some(Field::Reply(key)) {
             self.set_field(None);
         }
-        self.st.drafts.remove(&Field::Reply);
+        self.st.drafts.remove(&Field::Reply(key));
         self.dirty |= topic::NOTES;
         if self.shown.panel.is_none() && self.shown.menu.is_none() {
             let (mine, before) = (wins::foreground(), std::mem::take(&mut self.before));
@@ -519,22 +530,21 @@ impl App {
                 wins::activate(before);
             }
         }
-        Some(title)
+        Some(note)
     }
     /// See whether the answer was given up: something else was clicked, or the notification is gone.
     pub fn check_reply(&mut self) {
-        let there = self.st.toast.as_ref().is_some_and(|t| t.offer.field.is_some() && Some(&t.note.title) == self.replying.as_ref());
-        if self.replying.is_none() || there && self.st.field == Some(Field::Reply) {
+        let Some(key) = self.replying.as_ref().map(|r| r.0) else { return };
+        let there = self.st.told_by(key).is_some_and(|t| t.note.offer.field.is_some());
+        if there && self.st.field == Some(Field::Reply(key)) {
             return;
         }
-        if let Some(title) = self.end_reply() {
-            util::thread("reply", move || smooth_platform::banner::release(&title));
+        if let Some(note) = self.end_reply() {
+            util::thread("reply", move || banner::release(&note));
         }
     }
     fn dismiss(&mut self, mut ids: Vec<u32>) {
-        if self.st.toast.as_ref().is_some_and(|t| ids.contains(&t.note.id)) {
-            self.st.toast = None;
-        }
+        self.st.keep_toasts(|t| !ids.contains(&t.note.id));
         // Our own messages are not in the list of Windows.
         ids.retain(|id| *id != 0);
         if !ids.is_empty() {
@@ -628,12 +638,12 @@ impl App {
                     self.say(tr("There is no such file"), &from);
                 }
             }
-            Field::Reply => {
-                let Some(o) = self.st.toast.as_ref().map(|t| &t.offer).filter(|_| !text.is_empty()) else { return };
+            Field::Reply(key) => {
+                let Some(o) = self.st.told_by(key).map(|t| &t.note.offer).filter(|_| !text.is_empty()) else { return };
                 // With one button it is clear what it is for.
                 let only = Some(&o.buttons).filter(|b| b.len() == 1).map(|b| b[0].clone());
                 if let Some(b) = o.send.clone().or(only) {
-                    self.press_note(b);
+                    self.press_note(key, b);
                 }
             }
             Field::Name | Field::Font => self.set_field(None),

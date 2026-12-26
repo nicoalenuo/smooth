@@ -1,10 +1,14 @@
 //! The window in which Windows shows a notification for a moment. While the pill shows them this one stays out of
 //! sight. No setting is touched: Windows brings the window out anew for every notification, so as soon as nobody
 //! hides it any more, everything is as before.
+use crate::notify::Note;
 use crate::util::{id, text};
 use crate::wins::{class, cloaked, title};
+use smooth_core::toast::Offer;
 use std::sync::atomic::{AtomicBool, Ordering::SeqCst};
 use std::sync::OnceLock;
+use std::thread::sleep;
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::HWND;
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
@@ -55,25 +59,39 @@ pub fn up() -> bool {
     window().is_some_and(|h| !cloaked(h))
 }
 
-/// What can be done with a notification.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Offer {
-    /// A field to write in, by what it says while it is empty.
-    pub field: Option<String>,
-    /// The button next to the field.
-    pub send: Option<String>,
-    pub buttons: Vec<String>,
+/// A notification Windows has on show.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Shown {
+    words: String,
+    pub offer: Offer,
 }
-/// A notification in the window: its words and what goes with them.
+impl Shown {
+    /// Is it this one? Two from the same person have the same title.
+    pub fn is(&self, n: &Note) -> bool {
+        self.words.contains(&bare(&n.title)) && self.words.contains(&bare(n.body.split('\n').next().unwrap_or("")))
+    }
+}
+/// Windows breaks lines and leaves out spaces as it likes.
+fn bare(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace()).collect()
+}
+
+/// The parts of a notification that do something.
 #[derive(Default)]
 struct View {
-    words: Vec<String>,
-    field: Option<Part>,
-    send: Option<Part>,
-    buttons: Vec<Part>,
+    shown: Shown,
+    field: Option<IUIAutomationElement>,
+    buttons: Vec<(String, IUIAutomationElement)>,
     close: Option<IUIAutomationElement>,
 }
-type Part = (String, IUIAutomationElement);
+impl View {
+    /// Off to the list with it, as if its time were up. Windows then shows the next one.
+    fn send_away(&self) {
+        if let Some(e) = &self.close {
+            let _ = unsafe { old(e).and_then(|p| p.DoDefaultAction()) };
+        }
+    }
+}
 
 /// What is in the window, read the way a screen reader does. That works while it is out of sight, and whatever program
 /// sent it.
@@ -92,11 +110,19 @@ fn views() -> Result<Vec<View>> {
             }
             let Some(v) = out.last_mut() else { continue };
             let (kind, name) = (e.CurrentControlType()?, e.CurrentName()?.to_string().trim().to_string());
+            let offer = &mut v.shown.offer;
             match e.CurrentAutomationId()?.to_string().as_str() {
-                _ if kind == UIA_TextControlTypeId => v.words.push(name),
-                _ if kind == UIA_EditControlTypeId && v.field.is_none() => v.field = Some((name, e)),
-                "BuddyButton" if v.send.is_none() => v.send = Some((name, e)),
-                "VerbButton" if !name.is_empty() => v.buttons.push((name, e)),
+                _ if kind == UIA_TextControlTypeId => v.shown.words += &bare(&name),
+                _ if kind == UIA_EditControlTypeId && v.field.is_none() => (offer.field, v.field) = (Some(name), Some(e)),
+                // Next to the field, or next to a list to choose from.
+                "BuddyButton" if v.field.is_some() && offer.send.is_none() => {
+                    offer.send = Some(name.clone());
+                    v.buttons.push((name, e));
+                }
+                "BuddyButton" | "VerbButton" if !name.is_empty() => {
+                    offer.buttons.push(name.clone());
+                    v.buttons.push((name, e));
+                }
                 "DismissButton" => v.close = Some(e),
                 _ => {}
             }
@@ -104,39 +130,82 @@ fn views() -> Result<Vec<View>> {
     }
     Ok(out)
 }
-fn find(title: &str) -> Option<View> {
-    views().ok()?.into_iter().find(|v| v.words.iter().any(|w| w == title.trim()))
-}
 /// Unlike the newer ways to write and to press, this one leaves the keyboard with whoever has it.
 fn old(e: &IUIAutomationElement) -> Result<IUIAutomationLegacyIAccessiblePattern> {
     unsafe { e.GetCurrentPatternAs(UIA_LegacyIAccessiblePatternId) }
 }
-/// What can be done with the notification with this title. `None`: Windows does not show it, or no longer.
-pub fn offer(title: &str) -> Option<Offer> {
-    let v = find(title)?;
-    Some(Offer { field: v.field.map(|p| p.0), send: v.send.map(|p| p.0), buttons: v.buttons.into_iter().map(|p| p.0).collect() })
+
+/// Something happened in the window. Say what is in it now and in the next moments: a notification takes a while to go,
+/// and the next one to come.
+pub fn follow(tell: impl Fn(Vec<Shown>)) {
+    let mut last = None;
+    for ms in [0, 100, 100, 200, 400, 500] {
+        sleep(Duration::from_millis(ms));
+        let now: Vec<Shown> = views().unwrap_or_default().into_iter().map(|v| v.shown).collect();
+        if last.as_ref() != Some(&now) {
+            last = Some(now.clone());
+            tell(now);
+        }
+    }
+}
+
+/// How long Windows does not listen to what is done with a notification, because it is still coming in.
+pub const COMING: Duration = Duration::from_millis(500);
+
+/// A notification that something is to be done with.
+#[derive(Clone, Debug)]
+pub struct Wanted {
+    pub note: Note,
+    /// How much longer it will be coming in, if it is there already.
+    pub wait: Duration,
+    /// Those that are not to go for its sake.
+    pub keep: Vec<Note>,
+}
+/// Do something with a notification once it is there. Windows shows one at a time and lets the others wait. Those
+/// before this one go to the list, so that it is its turn. While they change places not everything can be read or done
+/// at once, so what fails is tried again for a moment.
+fn bring(w: &Wanted, act: impl Fn(&View) -> Result<()>) -> bool {
+    let since = Instant::now();
+    let mut wait = w.wait;
+    let mut ready = None;
+    while up() && since.elapsed() < Duration::from_secs(8) {
+        let now = views().unwrap_or_default();
+        if let Some(v) = now.iter().find(|v| v.shown.is(&w.note)) {
+            if Instant::now() >= *ready.get_or_insert_with(|| Instant::now() + wait) && act(v).is_ok() {
+                return true;
+            }
+        }
+        if ready.is_some_and(|r| Instant::now() > r + Duration::from_secs(1)) {
+            return false;
+        }
+        if ready.is_none() {
+            wait = COMING;
+            let (stay, go): (Vec<_>, Vec<_>) = now.iter().filter(|v| !v.shown.words.is_empty()).partition(|v| w.keep.iter().any(|k| v.shown.is(k)));
+            if go.is_empty() && !stay.is_empty() {
+                return false;
+            }
+            go.into_iter().for_each(View::send_away);
+        }
+        sleep(Duration::from_millis(60));
+    }
+    false
 }
 /// Press one of its buttons, after writing `text` in its field. Windows tells the program that sent it, as if it had
 /// been done there.
-pub fn press(title: &str, button: &str, text: Option<&str>) -> bool {
-    let Some(v) = find(title) else { return false };
-    if let (Some((_, e)), Some(t)) = (&v.field, text) {
-        if unsafe { old(e).and_then(|p| p.SetValue(&HSTRING::from(t))) }.is_err() {
-            return false;
+pub fn press(w: &Wanted, button: &str, text: Option<&str>) -> bool {
+    bring(w, |v| {
+        let (_, b) = v.buttons.iter().find(|b| b.0 == button).ok_or_else(Error::empty)?;
+        if let (Some(e), Some(t)) = (&v.field, text) {
+            unsafe { old(e)?.SetValue(&HSTRING::from(t))? };
         }
-    }
-    let Some((_, b)) = v.send.into_iter().chain(v.buttons).find(|b| b.0 == button) else { return false };
-    unsafe { old(&b).and_then(|p| p.DoDefaultAction()) }.is_ok()
+        unsafe { old(b)?.DoDefaultAction() }
+    })
 }
 /// Somebody is writing an answer. Windows keeps a notification for as long as there is something in its field.
-pub fn hold(title: &str) {
-    if let Some((_, e)) = find(title).and_then(|v| v.field) {
-        let _ = unsafe { old(&e).and_then(|p| p.SetValue(w!(" "))) };
-    }
+pub fn hold(w: &Wanted) -> bool {
+    bring(w, |v| unsafe { old(v.field.as_ref().ok_or_else(Error::empty)?)?.SetValue(w!(" ")) })
 }
 /// Nobody is any more: it goes to the list, where it would have been long ago.
-pub fn release(title: &str) {
-    if let Some(e) = find(title).and_then(|v| v.close) {
-        let _ = unsafe { old(&e).and_then(|p| p.DoDefaultAction()) };
-    }
+pub fn release(n: &Note) {
+    views().unwrap_or_default().iter().filter(|v| v.shown.is(n)).for_each(View::send_away);
 }

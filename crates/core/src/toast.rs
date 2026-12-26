@@ -61,15 +61,91 @@ pub fn face(xml: &str) -> Option<Face> {
     None
 }
 
+/// What can be done with a notification.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Offer {
+    /// A field to write in, by what it says while it is empty.
+    pub field: Option<String>,
+    /// The button next to the field.
+    pub send: Option<String>,
+    pub buttons: Vec<String>,
+}
+/// Its field and buttons. What Windows has to give a name is left out.
+pub fn offer(xml: &str) -> Offer {
+    let mut out = Offer::default();
+    let mut id = None;
+    for (name, tag) in actions(xml) {
+        let text = |n: &str| attr(tag, n).map(|t| t.trim().to_string()).unwrap_or_default();
+        if name == "input" {
+            if id.is_none() && text("type").eq_ignore_ascii_case("text") {
+                (id, out.field) = (attr(tag, "id"), Some(text("placeHolderContent")));
+            }
+            continue;
+        }
+        let label = text("content");
+        if label.is_empty() || label.starts_with("ms-resource:") || text("placement").eq_ignore_ascii_case("contextMenu") {
+            continue;
+        }
+        if id.is_some() && attr(tag, "hint-inputId") == id {
+            out.send = Some(label);
+        } else {
+            out.buttons.push(label);
+        }
+    }
+    out
+}
+/// The fields come before the buttons.
+fn actions(xml: &str) -> Vec<(&str, &str)> {
+    let mut out = vec![];
+    let mut rest = xml.find("<actions").map_or("", |i| &xml[i + 8..]);
+    while let Some(i) = rest.find('<') {
+        rest = &rest[i + 1..];
+        if rest.starts_with("/actions") {
+            break;
+        }
+        let Some(end) = end_of_tag(rest) else { break };
+        let (name, tag) = rest[..end].split_at(rest[..end].find(char::is_whitespace).unwrap_or(end));
+        if matches!(name, "input" | "action") {
+            out.push((name, tag));
+        }
+        rest = &rest[end..];
+    }
+    out
+}
+
+/// How long Windows shows it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Lasts {
+    /// As long as the user has set.
+    #[default]
+    Usual,
+    Long,
+    /// Until somebody answers it, or whoever sent it takes it back: calls, alarms, reminders.
+    Stays,
+}
+pub fn lasts(xml: &str) -> Lasts {
+    let says = |n: &str| head(xml).and_then(|tag| attr(tag, n)).unwrap_or_default().to_ascii_lowercase();
+    match says("scenario").as_str() {
+        "incomingcall" => Lasts::Stays,
+        // Without a button there would be nothing to answer with.
+        "alarm" | "reminder" if actions(xml).iter().any(|a| a.0 == "action") => Lasts::Stays,
+        _ if says("duration") == "long" => Lasts::Long,
+        _ => Lasts::Usual,
+    }
+}
 /// Where a click on it leads, if that is an address anybody can open. Everything else in `launch` is
 /// for the program that sent it.
 pub fn link(xml: &str) -> Option<String> {
-    let rest = &xml[xml.find("<toast")? + 6..];
-    let tag = &rest[..end_of_tag(rest)?];
-    if !tag.starts_with(char::is_whitespace) || !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") {
+    let tag = head(xml)?;
+    if !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") {
         return None;
     }
     attr(tag, "launch").filter(|l| is_link(l))
+}
+/// What the notification as a whole says about itself.
+fn head(xml: &str) -> Option<&str> {
+    let rest = &xml[xml.find("<toast")? + 6..];
+    Some(&rest[..end_of_tag(rest)?]).filter(|t| t.starts_with(char::is_whitespace))
 }
 /// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path.
 fn is_link(s: &str) -> bool {
@@ -191,6 +267,35 @@ mod tests {
             r#"<toast activationType="protocol" launch="1a:b"/>"#,
         ] {
             assert_eq!(link(x), None, "{x}");
+        }
+    }
+    #[test]
+    fn finds_what_can_be_done() {
+        let s = |t: &str| Some(t.to_string());
+        let chat = r#"<toast><visual><binding><text>x</text></binding></visual><actions><input id="when" type="selection" title="no"><selection id="5" content="no"/></input>
+            <input id="r" type="text" placeHolderContent="Reply &amp; send"/><action content="Send" hint-inputId='r' arguments="a>b"/><action
+            content=" Like " arguments="x"/><action content="Mute" placement="contextMenu" arguments="x"/><action activationType="system" arguments="snooze" hint-inputId="when" content=""/>
+            <action content="Later" hint-inputId="when" arguments="x"/></actions></toast>"#;
+        assert_eq!(offer(chat), Offer { field: s("Reply & send"), send: s("Send"), buttons: vec!["Like".into(), "Later".into()] });
+        assert_eq!(offer(r#"<toast><actions><action content="Answer"/></actions></toast><action content="no"/>"#).buttons, ["Answer"]);
+        for x in ["", "<actions", "<actions><", "<actions><action", "<actions><action content=\"", "<actions/>", "<toast><action content=\"no\"/></toast>"] {
+            assert_eq!(offer(x), Offer::default(), "{x}");
+        }
+    }
+    #[test]
+    fn knows_how_long_it_stays() {
+        let button = r#"<actions><action content="x"/></actions></toast>"#;
+        for (x, is) in [
+            (r#"<toast scenario="incomingCall">"#.to_string(), Lasts::Stays),
+            (format!("<?xml version='1.0'?><toast launch='a>b' scenario = 'Alarm'>{button}"), Lasts::Stays),
+            (format!(r#"<toast scenario="reminder">{button}"#), Lasts::Stays),
+            (r#"<toast scenario="reminder">"#.into(), Lasts::Usual),
+            (r#"<toast duration="long" scenario="urgent"/>"#.into(), Lasts::Long),
+            (r#"<toast><visual scenario="incomingCall"/></toast>"#.into(), Lasts::Usual),
+            ("<toast scenario=".into(), Lasts::Usual),
+            (String::new(), Lasts::Usual),
+        ] {
+            assert_eq!(lasts(&x), is, "{x}");
         }
     }
     #[test]

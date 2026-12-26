@@ -39,6 +39,8 @@ pub enum What {
     Windows(String),
     /// One of them, taken from there by the pointer.
     Carried(isize),
+    /// A notification below the pill, by its key.
+    Note(u32),
     Menu(Menu),
     Tip(String),
     Settings(Page),
@@ -114,8 +116,8 @@ pub enum Field {
     Calendar,
     /// A file or address with limits.
     Limits,
-    /// The answer to the notification in the pill.
-    Reply,
+    /// The answer to the notification with this key.
+    Reply(u32),
     Name,
     Font,
 }
@@ -183,7 +185,7 @@ pub enum Act {
     Edit(String),
     NoteOpen(u32),
     /// Press this button of the notification in the pill.
-    NoteButton(String),
+    NoteButton(u32, String),
     NoteDismiss(u32),
     /// Everything one program has sent, by `sent_by`.
     NotesDismiss(String),
@@ -272,24 +274,23 @@ impl Timer {
     }
 }
 
+/// How many notifications are shown at a time.
+const MOST: usize = 5;
+const HOUR: Duration = Duration::from_secs(3600);
+
 /// Something the pill says for a few seconds.
 #[derive(Clone, Debug)]
 pub struct Toast {
+    /// Unlike the number of the note, no other has it.
+    pub key: u32,
     pub note: os::notify::Note,
-    pub since: Instant,
+    /// How long it stays, and until when that is.
+    pub time: Duration,
     pub until: Instant,
-    /// Windows has it on show too, out of sight. As long as it does, its buttons work.
-    pub up: bool,
-    pub offer: os::banner::Offer,
+    /// Since when Windows has it on show too, out of sight. It is one at a time there.
+    pub up: Option<Instant>,
 }
 impl Toast {
-    pub fn new(note: os::notify::Note, until: Instant) -> Toast {
-        Toast { note, since: Instant::now(), until, up: false, offer: Default::default() }
-    }
-    /// How long Windows does not yet listen to what is done with it, because it is still coming in.
-    pub fn coming_in(&self) -> std::time::Duration {
-        std::time::Duration::from_millis(500).saturating_sub(self.since.elapsed())
-    }
     /// Said by Smooth itself and not by another program.
     pub fn ours(&self) -> bool {
         self.note.id == 0 && self.note.aumid.is_empty()
@@ -399,7 +400,9 @@ pub struct State {
     pub notes_denied: bool,
     /// Programs whose notifications are all in the list, not only the newest.
     pub unfolded: HashSet<String>,
-    pub toast: Option<Toast>,
+    /// The notifications on show, the oldest first. Those after the first few wait for a place.
+    pub toasts: Vec<Toast>,
+    toasted: u32,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
     /// The app whose volume that is, and how loud it is; `None`: all of it.
@@ -500,7 +503,8 @@ impl State {
             notes: vec![],
             notes_denied: false,
             unfolded: Default::default(),
-            toast: None,
+            toasts: vec![],
+            toasted: 0,
             shot: None,
             volume_until: None,
             volume_of: None,
@@ -626,21 +630,40 @@ impl State {
             own
         }
     }
+    /// Show a notification below those that are there. `usual`: how long, if it does not say so itself.
+    pub fn toast(&mut self, note: os::notify::Note, usual: Duration) {
+        use smooth_core::toast::Lasts;
+        self.toasted = (self.toasted + 1) % 1000;
+        let time = match note.lasts {
+            Lasts::Usual => usual,
+            // As with Windows.
+            Lasts::Long => Duration::from_secs(25).max(usual),
+            Lasts::Stays => HOUR * 24,
+        };
+        self.toasts.push(Toast { key: self.toasted, note, time, until: Instant::now() + time, up: None });
+    }
+    /// Keep only some of them. The time of those that have not had a place yet starts when they get one.
+    pub fn keep_toasts(&mut self, keep: impl FnMut(&mut Toast) -> bool) {
+        let now = Instant::now();
+        self.toasts.iter_mut().skip(MOST).for_each(|t| t.until = now + t.time);
+        self.toasts.retain_mut(keep);
+    }
+    /// Those that have a place.
+    pub fn told(&self) -> &[Toast] {
+        &self.toasts[..self.toasts.len().min(MOST)]
+    }
+    pub fn told_by(&self, key: u32) -> Option<&Toast> {
+        self.toasts.iter().find(|t| t.key == key)
+    }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
-        let toast = self.toast.as_ref().map(|t| t.until).filter(|t| *t > now);
-        let shot = self.shot.map(|s| s.until).filter(|t| *t > now);
-        if self.field == Some(Field::Reply) && self.toast.is_some() {
-            // Nothing comes between somebody and what they are writing.
-            Pill::Toast
-        } else if self.volume_until.is_some_and(|t| t > now) {
+        if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
             Pill::Hint
-        } else if shot.is_some() && shot > toast {
-            // Of these two whichever came last.
+        } else if self.shot.is_some_and(|s| s.until > now) {
             Pill::Shot
-        } else if toast.is_some() {
+        } else if !self.toasts.is_empty() {
             Pill::Toast
         } else if let Some(i) = self.next_event() {
             Pill::Next(i)
@@ -651,8 +674,8 @@ impl State {
     /// Has the pill something to say that is worth coming out for? Over something full screen notifications are not.
     pub fn news(&self, full: bool) -> bool {
         let now = Instant::now();
-        let ends = [self.volume_until, self.hint.as_ref().map(|h| h.until), self.shot.map(|s| s.until), self.toast.as_ref().filter(|t| !full || t.ours()).map(|t| t.until)];
-        ends.into_iter().flatten().any(|t| t > now)
+        let ends = [self.volume_until, self.hint.as_ref().map(|h| h.until), self.shot.map(|s| s.until)];
+        ends.into_iter().flatten().any(|t| t > now) || self.toasts.iter().any(|t| !full || t.ours())
     }
     /// The timer that ends first; one that is paused only if no other runs.
     pub fn timer(&self) -> Option<&Timer> {
@@ -726,19 +749,58 @@ mod tests {
         let mut st = State::new(Config::default(), os::util::SystemLook::default());
         let soon = Instant::now() + std::time::Duration::from_secs(60);
         assert!(!st.news(false) && !st.news(true));
-        let note = |id, aumid: &str| os::notify::Note { id, app: "x".into(), aumid: aumid.into(), title: "x".into(), body: String::new(), at: 0, face: None, link: None };
+        let note = |id, aumid: &str| os::notify::Note {
+            id,
+            app: "x".into(),
+            aumid: aumid.into(),
+            title: "x".into(),
+            body: String::new(),
+            at: 0,
+            face: None,
+            link: None,
+            lasts: Default::default(),
+            offer: Default::default(),
+        };
         for n in [note(7, "chat"), note(7, ""), note(0, "tray")] {
-            st.toast = Some(Toast::new(n, soon));
+            st.toasts.clear();
+            st.toast(n, HOUR);
             assert!(st.news(false) && !st.news(true));
         }
-        st.toast = Some(Toast::new(note(0, ""), soon));
+        st.toasts.clear();
+        st.toast(note(0, ""), HOUR);
         assert!(st.news(true), "Smooth's own");
-        st.toast = None;
+        st.toasts.clear();
         st.volume_until = Some(soon);
         assert!(st.news(true));
         st.volume_until = None;
         st.hint = Some(Hint { glyph: ' ', text: "x".into(), more: String::new(), act: Act::None, until: soon });
         assert!(st.news(true));
+    }
+    #[test]
+    fn a_notification_without_a_place_waits_for_one() {
+        let mut st = State::new(Config::default(), os::util::SystemLook::default());
+        for id in 1..=MOST as u32 + 1 {
+            let note = os::notify::Note {
+                id,
+                app: "x".into(),
+                aumid: "x".into(),
+                title: "x".into(),
+                body: String::new(),
+                at: 0,
+                face: None,
+                link: None,
+                lasts: Default::default(),
+                offer: Default::default(),
+            };
+            st.toast(note, HOUR);
+        }
+        let (first, last) = (st.toasts[0].key, st.toasts[MOST].key);
+        assert!(st.told().len() == MOST && st.told().iter().all(|t| t.key != last));
+        let over = Instant::now();
+        st.toasts.iter_mut().for_each(|t| t.until = over);
+        st.keep_toasts(|t| t.key != first);
+        assert_eq!(st.told().last().map(|t| t.key), Some(last));
+        assert!(st.toasts[MOST - 1].until > over + HOUR / 2 && st.toasts[0].until == over, "only the time of the last one starts now");
     }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
@@ -766,7 +828,18 @@ mod tests {
     #[test]
     fn a_program_with_much_to_say_takes_one_row() {
         let mut st = State::new(Config::default(), os::util::SystemLook::default());
-        let note = |id, app: &str, aumid: &str| os::notify::Note { id, app: app.into(), aumid: aumid.into(), title: "x".into(), body: String::new(), at: 0, face: None, link: None };
+        let note = |id, app: &str, aumid: &str| os::notify::Note {
+            id,
+            app: app.into(),
+            aumid: aumid.into(),
+            title: "x".into(),
+            body: String::new(),
+            at: 0,
+            face: None,
+            link: None,
+            lasts: Default::default(),
+            offer: Default::default(),
+        };
         st.notes = vec![note(5, "Chat", "chat"), note(4, "Mail", ""), note(3, "Chat", "chat"), note(2, "Chat", "chat"), note(1, "Other", "")];
         let rows = |st: &State| st.note_rows().iter().map(|r| (r.0.id, r.1)).collect::<Vec<_>>();
         assert_eq!(rows(&st), [(5, 2), (4, 0), (1, 0)]);

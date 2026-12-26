@@ -94,6 +94,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.signs = vec![(41, Bitmap::new(32, 32, red))];
             return Some(vec![]);
         }
+        "stack" | "stack-volume" => {
+            note(st, 0, Some("Reply to Olek"), &["Mark as read"]);
+            note(st, 1, None, &["Snooze", "Dismiss"]);
+            note(st, 0, None, &[]);
+            st.volume_until = (name == "stack-volume").then(|| Instant::now() + Duration::from_secs(60));
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;
@@ -212,13 +219,19 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 }
                 let soon = Instant::now() + Duration::from_secs(60);
                 match mode {
-                    "toast" => st.toast = st.notes.first().map(|n| Toast::new(n.clone(), soon)),
-                    "buttons" => st.toast = st.notes.get(1).map(|n| Toast { offer: offer(None, &["Snooze", "Join the meeting", "Dismiss"]), ..Toast::new(n.clone(), soon) }),
-                    "reply" => st.toast = st.notes.first().map(|n| Toast { offer: offer(Some("Reply to Olek"), &["Like", "Mark as read"]), ..Toast::new(n.clone(), soon) }),
-                    "writing" => {
-                        st.toast = st.notes.first().map(|n| Toast { offer: offer(Some("Reply to Olek"), &[]), ..Toast::new(n.clone(), soon) });
-                        st.field = Some(Field::Reply);
-                        st.drafts.insert(Field::Reply, smooth_core::edit::TextBox::new("Yes, at eight. Bring them all, and the big frame too if it still fits"));
+                    "toast" | "buttons" | "reply" | "writing" => {
+                        let (n, field, buttons): (_, _, &[&str]) = match mode {
+                            "toast" => (0, None, &[]),
+                            "buttons" => (1, None, &["Snooze", "Join the meeting", "Dismiss"]),
+                            "reply" => (0, Some("Reply to Olek"), &["Like", "Mark as read"]),
+                            _ => (0, Some("Reply to Olek"), &[]),
+                        };
+                        note(st, n, field, buttons);
+                        if mode == "writing" {
+                            let f = Field::Reply(st.toasts[0].key);
+                            st.field = Some(f);
+                            st.drafts.insert(f, TextBox::new("Yes, at eight. Bring them all, and the big frame too if it still fits"));
+                        }
                     }
                     "volume" => st.volume_until = Some(soon),
                     "app" => (st.volume_until, st.volume_of) = (Some(soon), Some(("Microsoft.Windows.Explorer".into(), 0.4))),
@@ -421,7 +434,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
     let sh = &gfx.shared;
     let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
-        None => (1920.0, 130.0),
+        None => (1920.0, if st.toasts.is_empty() { 130.0 } else { 480.0 }),
         Some(x) => {
             let s = views::size(st, sh, ctx, x);
             (s.0 + 80.0, s.1 + 80.0)
@@ -436,9 +449,9 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         match list.first() {
             None => {
                 let all = layout::islands(st, sh, &mut ctx, None);
-                for (i, r) in all {
+                let below = layout::notes(st, sh, ctx, &all, &st.told()[(st.pill() == Pill::Toast) as usize..]);
+                for (what, r) in all.into_iter().map(|(i, r)| (What::Island(i), r)).chain(below.into_iter().map(|(k, r)| (What::Note(k), r))) {
                     let r = r.offset(0.0, h - ctx.h);
-                    let what = What::Island(i);
                     glass(p, st, r, views::radius(&what, r.h));
                     view(p, st, ctx, &what, r);
                 }
@@ -595,6 +608,8 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         at: utc - ago,
         face: None,
         link: None,
+        lasts: Default::default(),
+        offer: Default::default(),
     };
     st.notes = vec![
         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),
@@ -632,6 +647,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     st
 }
 
-fn offer(field: Option<&str>, buttons: &[&str]) -> smooth_platform::banner::Offer {
-    smooth_platform::banner::Offer { field: field.map(String::from), send: field.map(|_| "Send".into()), buttons: buttons.iter().map(|b| b.to_string()).collect() }
+/// One of the notifications of the made-up day comes in.
+fn note(st: &mut State, n: usize, field: Option<&str>, buttons: &[&str]) {
+    let Some(mut note) = st.notes.get(n).cloned() else { return };
+    note.offer = smooth_core::toast::Offer { field: field.map(String::from), send: field.map(|_| "Send".into()), buttons: buttons.iter().map(|b| b.to_string()).collect() };
+    st.toast(note, Duration::from_secs(60));
 }

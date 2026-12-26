@@ -1,5 +1,5 @@
 //! Where the islands of one screen go.
-use crate::state::State;
+use crate::state::{State, Toast};
 use crate::ui::Ctx;
 use crate::views::bar;
 use smooth_compose::painter::Shared;
@@ -101,6 +101,43 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     rect(x, y, w, h)
 }
 
+/// Where notifications go that have no place in the bar: one after the other, away from the edge, starting at the pill.
+/// Those that do not fit are left out.
+pub fn notes(st: &State, sh: &Shared, ctx: Ctx, places: &[(Island, Rect)], list: &[Toast]) -> Vec<(u32, Rect)> {
+    let mid = places.iter().find(|p| p.0 == Island::Pill).map_or(ctx.w / 2.0, |p| p.1.cx());
+    let mut out: Vec<(u32, Rect)> = vec![];
+    for t in list {
+        let (w, h) = bar::note_size(st, sh, t);
+        let x = (mid - w / 2.0).round().clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
+        // The pill may have a wider one below it that reaches its neighbours, one of which may be an open panel.
+        let near = places.iter().map(|p| p.1).chain(out.iter().map(|n| n.1)).filter(|r| r.x < x + w && x < r.right());
+        let r = if st.cfg.bar.edge == Edge::Bottom {
+            rect(x, near.map(|r| r.y).fold(ctx.h - MARGIN - bar::H, f32::min) - GAP - h, w, h)
+        } else {
+            rect(x, near.map(|r| r.bottom()).fold(MARGIN + bar::H, f32::max) + GAP, w, h)
+        };
+        if r.y < MARGIN || r.bottom() > ctx.h - MARGIN {
+            break;
+        }
+        out.push((t.key, r));
+    }
+    out
+}
+/// The place of a panel beyond the notifications that would be under it.
+pub fn beyond(st: &State, ctx: Ctx, r: Rect, notes: &[(u32, Rect)]) -> Rect {
+    notes.iter().map(|n| n.1).fold(r, |r, n| {
+        if n.x >= r.right() || r.x >= n.right() || n.y >= r.bottom() + GAP || r.y >= n.bottom() + GAP {
+            r
+        } else if st.cfg.bar.edge == Edge::Bottom {
+            let h = r.h.min((n.y - GAP - MARGIN).max(1.0));
+            rect(r.x, n.y - GAP - h, r.w, h)
+        } else {
+            let y = n.bottom() + GAP;
+            rect(r.x, y, r.w, r.h.min((ctx.h - MARGIN - y).max(1.0)))
+        }
+    })
+}
+
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
@@ -136,6 +173,49 @@ mod tests {
     fn the_corners_do_not_call_the_bar() {
         assert_eq!(calling(2560), (640, 1920));
         assert_eq!(calling(1366), (341, 1025));
+    }
+    #[test]
+    fn notifications_go_one_below_the_other() {
+        let sh = shared();
+        for edge in [Edge::Top, Edge::Bottom] {
+            let (mut ctx, mut st) = screen(1920.0, 1080.0);
+            st.cfg.bar.edge = edge;
+            for (title, field) in [("One", None), ("Two", Some("Reply".to_string())), ("A much longer title than that of the others", None)] {
+                let offer = smooth_core::toast::Offer { field, ..Default::default() };
+                let note = smooth_platform::notify::Note {
+                    id: 1,
+                    app: "x".into(),
+                    aumid: "x".into(),
+                    title: title.into(),
+                    body: String::new(),
+                    at: 0,
+                    face: None,
+                    link: None,
+                    lasts: Default::default(),
+                    offer,
+                };
+                st.toast(note, std::time::Duration::from_secs(60));
+            }
+            let places = islands(&st, &sh, &mut ctx, None);
+            let pill = places.iter().find(|p| p.0 == Island::Pill).unwrap().1;
+            let list = notes(&st, &sh, ctx, &places, &st.told()[1..]);
+            assert_eq!(list.iter().map(|n| n.0).collect::<Vec<_>>(), [st.toasts[1].key, st.toasts[2].key]);
+            let all: Vec<Rect> = std::iter::once(pill).chain(list.iter().map(|n| n.1)).collect();
+            for w in all.windows(2) {
+                let gap = if edge == Edge::Top { w[1].y - w[0].bottom() } else { w[0].y - w[1].bottom() };
+                assert!((gap - GAP).abs() < 0.01, "{gap}");
+                assert!((w[0].cx() - w[1].cx()).abs() <= 1.0);
+            }
+            // A panel that opens there goes beyond them, one at the side stays where it is.
+            let r = popover(&st, ctx, pill, (400.0, 5000.0));
+            let moved = beyond(&st, ctx, r, &list);
+            assert!(list.iter().all(|n| moved.y >= n.1.bottom() || moved.bottom() <= n.1.y) && moved.y >= MARGIN && moved.bottom() <= ctx.h - MARGIN);
+            let aside = rect(MARGIN, r.y, 200.0, r.h);
+            assert_eq!(beyond(&st, ctx, aside, &list), aside);
+            // On a very low screen there is no room for all of them.
+            let low = Ctx { h: 260.0, ..ctx };
+            assert!(notes(&st, &sh, low, &islands(&st, &sh, &mut low.clone(), None), &st.told()[1..]).len() < 2);
+        }
     }
     #[test]
     fn tray_only_takes_space_for_visible_pins() {

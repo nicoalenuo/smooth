@@ -174,8 +174,8 @@ pub struct App {
     pub rail: Option<(isize, Slot)>,
     /// Whose keyboard it was before a panel took it.
     pub before: isize,
-    /// The notification that is being answered, by its title.
-    pub replying: Option<String>,
+    /// The notification that is being answered, and its key.
+    pub replying: Option<(u32, notify::Note)>,
     active: bool,
     tray_menu: Option<TrayMenu>,
     /// When a tray icon was last clicked, and whose it is.
@@ -547,7 +547,7 @@ impl App {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
-        let ends = [self.st.volume_until, self.st.hint.as_ref().map(|h| h.until), self.st.toast.as_ref().map(|t| t.until), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.hint.as_ref().map(|h| h.until), self.st.told().iter().map(|t| t.until).min(), self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -700,7 +700,7 @@ impl App {
                     self.tray_foreground(false);
                     return;
                 }
-                if !on && self.st.field == Some(Field::Reply) {
+                if !on && matches!(self.st.field, Some(Field::Reply(_))) {
                     self.set_field(None);
                 }
                 // Clicking anywhere else closes what is open.
@@ -971,13 +971,29 @@ impl App {
             Msg::AppVolume(_) if matches!(&self.grab, crate::input::Grab::Slide(Slide::Shown(_), ..)) => {}
             Msg::AppVolume(of) => self.volume_shown(Some(of)),
             Msg::Notes(e) => self.notes(e),
-            Msg::Offer(id, o) => {
-                if let Some(t) = st.toast.as_mut().filter(|t| t.note.id == id) {
-                    (t.up, t.offer) = (true, o);
-                    self.dirty |= topic::NOTES;
+            Msg::Shown(v) => {
+                for t in st.toasts.iter_mut().filter(|t| t.note.id != 0) {
+                    let offer = match v.iter().find(|s| s.is(&t.note)) {
+                        Some(s) => {
+                            t.up.get_or_insert_with(Instant::now);
+                            // Windows has names for buttons that come without one. At first it may not have any.
+                            Some(&s.offer).filter(|o| **o != Default::default()).cloned()
+                        }
+                        // It has had its turn: nobody would hear what is done with it now.
+                        None => t.up.map(|_| Default::default()),
+                    };
+                    if let Some(o) = offer.filter(|o| *o != t.note.offer) {
+                        t.note.offer = o;
+                        self.dirty |= topic::NOTES;
+                    }
                 }
             }
-            // It was gone already. The program itself is the next best thing.
+            Msg::Unheld(key) => {
+                if let Some(t) = st.toasts.iter_mut().find(|t| t.key == key) {
+                    t.note.offer = Default::default();
+                    self.dirty |= topic::NOTES;
+                }
+            } // It was gone already. The program itself is the next best thing.
             Msg::Unpressed(id) => {
                 if let Some(n) = st.notes.iter().find(|n| n.id == id && !n.aumid.is_empty()).cloned() {
                     let id = st.sender(&n);
@@ -1431,8 +1447,8 @@ impl App {
             }
         }
         self.covered = covered;
-        if self.full() && self.st.toast.as_ref().is_some_and(|t| !t.ours()) {
-            self.st.toast = None;
+        if self.full() && self.st.toasts.iter().any(|t| !t.ours()) {
+            self.st.keep_toasts(|t| t.ours());
             self.dirty |= topic::NOTES;
         }
         self.aside();
@@ -1480,7 +1496,7 @@ impl App {
             // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
-            let pointed = s.side == Side::Pill && s.island(Island::Pill).is_some() && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let pointed = s.side == Side::Pill && s.island(Island::Pill).is_some() && matches!(self.hover, Some((w, Slot::Bar(Island::Pill) | Slot::Note(_), _)) if w == s.input);
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
@@ -1758,6 +1774,9 @@ impl App {
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
                 self.st.notes = v;
+                // Answered elsewhere, or taken back by whoever sent it.
+                let left = &self.st.notes.iter().map(|n| n.id).collect::<Vec<_>>();
+                self.st.keep_toasts(|t| t.note.id == 0 || left.contains(&t.note.id));
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
@@ -1804,37 +1823,45 @@ impl App {
             return;
         }
         let secs = Duration::from_secs(self.st.look.seconds as u64);
-        // While an answer is being written the next one waits in the list.
-        if self.st.cfg.alerts.in_pill && !self.st.quiet && !self.full() && self.st.field != Some(Field::Reply) {
-            // Windows shows it as well, and knows what can be done with it.
-            if n.id != 0 {
-                let (id, title, post) = (n.id, n.title.clone(), self.link.post(|(id, o)| Msg::Offer(id, o)));
-                util::thread("offer", move || {
-                    if let Some(o) = os::banner::offer(&title) {
-                        post((id, o));
-                    }
-                });
-            }
-            self.st.toast = Some(Toast::new(n, Instant::now() + secs));
+        if self.st.cfg.alerts.in_pill && !self.st.quiet && !self.full() {
+            let windows = n.id != 0;
+            self.st.toast(n, secs);
             self.dirty |= topic::NOTES;
+            if windows {
+                self.follow_banner();
+            }
         }
     }
     /// Windows shows a notification, which its list knows of only a little later, or it is done with one.
     fn banner(&mut self) {
         if os::banner::up() {
             let _ = self.to.notes.send(notify::Cmd::Look);
-        } else if let Some(t) = self.st.toast.as_mut().filter(|t| t.up) {
-            t.up = false;
-            t.offer = Default::default();
-            // Those that waited for an answer have it, or nobody waits any more.
-            self.dirty |= topic::NOTES;
-            self.later(Tick::Pill, 0);
+        }
+        self.follow_banner();
+    }
+    fn follow_banner(&self) {
+        if !self.st.toasts.is_empty() {
+            let post = self.link.post(Msg::Shown);
+            util::thread("banner", move || os::banner::follow(|v| post(v)));
         }
     }
     /// A message of our own.
     pub fn say(&mut self, title: &str, body: &str) {
-        let n = notify::Note { id: 0, app: smooth_core::APP.into(), aumid: String::new(), title: title.into(), body: body.into(), at: util::now(), face: None, link: None };
-        self.st.toast = Some(Toast::new(n, Instant::now() + Duration::from_secs(self.st.look.seconds as u64)));
+        let n = notify::Note {
+            id: 0,
+            app: smooth_core::APP.into(),
+            aumid: String::new(),
+            title: title.into(),
+            body: body.into(),
+            at: util::now(),
+            face: None,
+            link: None,
+            lasts: Default::default(),
+            offer: Default::default(),
+        };
+        // Said again, it is not there twice.
+        self.st.keep_toasts(|t| !t.ours() || (&t.note.title, &t.note.body) != (&n.title, &n.body));
+        self.st.toast(n, Duration::from_secs(self.st.look.seconds as u64));
         crate::uia::announce(self, &format!("{title} {body}"));
         self.dirty |= topic::NOTES;
     }
@@ -1944,7 +1971,7 @@ impl App {
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, lasts: Default::default(), offer: Default::default() });
                 }
             }
         }

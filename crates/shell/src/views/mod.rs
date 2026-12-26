@@ -57,6 +57,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
+        What::Note(_) => settings::island_name(smooth_core::config::Island::Pill).into(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
 }
@@ -66,6 +67,7 @@ pub fn topics(w: &What) -> u32 {
     use topic::*;
     match w {
         What::Island(I::Pill) => PILL | NOTES | EDIT | ICONS | AGENDA | CLOCK | SOUND | LISTS,
+        What::Note(_) => NOTES | EDIT | ICONS,
         What::Island(I::Music) => MEDIA | PLAYERS | ICONS,
         What::Island(I::Timer) => TIMER,
         What::Widget(I::Timer) => TIMER | EDIT | VIEW,
@@ -124,12 +126,14 @@ pub fn key(st: &State, w: &What) -> Key {
         What::Island(I::Pill) => (
             match st.pill() {
                 Pill::Shot => format!("s{}", st.shot.map_or(0, |s| s.id)),
-                Pill::Toast => st.toast.as_ref().map_or(String::new(), |t| format!("t{}{}", t.note.id, t.note.title)),
+                Pill::Toast => st.toasts.first().map_or(String::new(), |t| format!("t{}", t.key)),
                 Pill::Hint => st.hint.as_ref().map_or(String::new(), |h| format!("h{}{}{}", h.glyph, h.text, h.more)),
                 p => format!("{p:?}"),
             },
             String::new(),
         ),
+        // The same as in the pill: it can go there without being painted anew.
+        What::Note(k) => (format!("t{k}"), String::new()),
         What::Island(I::Music) => (format!("music{}", st.track.as_ref().map_or("", |t| t.title.as_str())), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
@@ -145,6 +149,7 @@ pub fn key(st: &State, w: &What) -> Key {
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
+        What::Note(k) => st.told_by(*k).map_or((0.0, 0.0), |t| bar::note_size(st, sh, t)),
         What::Home => home::size(st, ctx),
         What::Music => music::size(st, ctx),
         What::Start => start::size(st, ctx),
@@ -162,7 +167,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
 /// Corner radius of the glass. What is on the bar is round, what opens from it is not.
 pub fn radius(w: &What, h: f32) -> f32 {
     match w {
-        What::Island(_) => (h / 2.0).min(24.0),
+        What::Island(_) | What::Note(_) => (h / 2.0).min(24.0),
         What::Menu(_) | What::Carried(_) => 10.0,
         What::Tip(_) => 6.0,
         _ => 12.0,
@@ -172,6 +177,7 @@ pub fn radius(w: &What, h: f32) -> f32 {
 pub fn draw(ui: &mut Ui, w: &What) {
     match w {
         What::Island(i) => bar::draw(ui, *i),
+        What::Note(k) => bar::draw_note(ui, *k),
         What::Home => home::draw(ui),
         What::Music => music::draw(ui),
         What::Start => start::draw(ui),

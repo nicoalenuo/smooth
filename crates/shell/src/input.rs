@@ -314,9 +314,7 @@ impl App {
         if let Some((w, slot, _)) = was.filter(|w| hit.is_none_or(|h| (h.0, h.1) != (w.0, w.1))) {
             if let Some(k) = self.index(w) {
                 let _ = self.screens[k].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None));
-                if let Slot::Bar(i) = slot {
-                    self.screens[k].lift(&self.st, i, false, self.motion);
-                }
+                self.screens[k].lift(&self.st, slot, false, self.motion);
                 if slot == Slot::Bar(Island::Apps) {
                     self.screens[k].magnify(None, self.motion);
                 }
@@ -324,8 +322,8 @@ impl App {
         }
         if let Some((_, slot, place)) = hit {
             let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
-            if let (Slot::Bar(i), true) = (slot, was.is_none_or(|w| (w.0, w.1) != (win, slot))) {
-                self.screens[n].lift(&self.st, i, true, self.motion);
+            if was.is_none_or(|w| (w.0, w.1) != (win, slot)) {
+                self.screens[n].lift(&self.st, slot, true, self.motion);
             }
             if over_apps && !matches!(was, Some((w, Slot::Bar(Island::Apps), _)) if w == win) {
                 self.screens[n].magnify(at.map(|a| a.0), self.motion);
@@ -488,7 +486,7 @@ impl App {
             self.resume_tray_input(h);
         }
         // Using a panel that opened by itself makes it stay, and gives it the keyboard.
-        if self.soft && button == Button::Left && matches!(spot.act, Act::Field(f) if f != Field::Reply) {
+        if self.soft && button == Button::Left && matches!(spot.act, Act::Field(f) if !matches!(f, Field::Reply(_))) {
             self.keep_open(h);
         }
         win::capture(Some(h));
@@ -507,7 +505,7 @@ impl App {
                     // The ground of a card is as good as an empty place.
                     self.set_field(self.home_field());
                 }
-                if button == Button::Left && matches!(slot, Slot::Bar(_)) {
+                if button == Button::Left && matches!(slot, Slot::Bar(_) | Slot::Note(_)) {
                     self.squeeze(n, slot, true);
                 }
                 self.feel(n, slot, place, Some((x, y)));
@@ -532,7 +530,7 @@ impl App {
     /// The glass gives way a little under the finger.
     fn squeeze(&mut self, n: usize, slot: Slot, down: bool) {
         let on = if down { self.motion.feedback() } else { self.motion.bounce() };
-        let island = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(i)) if *i != Island::Apps);
+        let island = self.screens[n].surface(slot).is_some_and(|s| matches!(s.what, What::Island(_) | What::Note(_)) && s.what != What::Island(Island::Apps));
         // Letting go always counts, whatever the island has become since.
         if !down || island && !self.motion.reduced {
             let _ = self.screens[n].with(&self.st, self.motion, slot, |_, s| s.glass.press(down, on));
@@ -866,8 +864,10 @@ impl App {
         if self.st.field == f {
             return;
         }
-        if f == Some(Field::Reply) && !self.begin_reply() {
-            return;
+        if let Some(Field::Reply(key)) = f {
+            if !self.begin_reply(key) {
+                return;
+            }
         }
         self.commit_field();
         self.st.field = f;
@@ -957,12 +957,12 @@ impl App {
     fn key_down(&mut self, k: u16) {
         let k = VIRTUAL_KEY(k);
         let (ctrl, shift) = (win::held(VK_CONTROL), win::held(VK_SHIFT));
-        if self.st.field == Some(Field::Reply) && self.shown.menu.is_none() {
-            // The pill is not a panel: there is nothing in it to go to.
+        if let (Some(f @ Field::Reply(_)), None) = (self.st.field, &self.shown.menu) {
+            // A notification is not a panel: there is nothing in it to go to.
             match k {
                 VK_ESCAPE => self.set_field(None),
-                VK_RETURN => self.submit(Field::Reply),
-                _ => drop(self.edit_key(Field::Reply, k, ctrl, shift)),
+                VK_RETURN => self.submit(f),
+                _ => drop(self.edit_key(f, k, ctrl, shift)),
             }
             return;
         }
@@ -1183,9 +1183,10 @@ impl App {
                 }
             }
         }
-        if self.st.field.is_some() {
-            let pill = self.hover.and_then(|h| self.index(h.0)).unwrap_or(0);
-            if let Some((n, slot)) = self.front().or(Some((pill, Slot::Bar(Island::Pill))).filter(|p| p.0 < self.screens.len())) {
+        if let Some(f) = self.st.field {
+            let here = self.hover.and_then(|h| self.index(h.0)).unwrap_or(0);
+            let note = || matches!(f, Field::Reply(_)).then(|| Some((here, self.screens.get(here)?.answers(f)?))).flatten();
+            if let Some((n, slot)) = note().or_else(|| self.front()) {
                 let s = &self.screens[n];
                 if let Some(r) = s.surface(slot).and_then(|f| Some(f.page.caret()?.offset(f.rect.x, f.rect.y))) {
                     let r = crate::surface::px(r, s.scale);
