@@ -70,12 +70,12 @@ pub fn draw(ui: &mut Ui) {
     ui.out.body = Some((a, tall(st, pinned(st).len().div_ceil(COLS).max(1), listed(st).len() as f32)));
 
     let me = foot.cut_left(260.0);
-    let pic = rect(me.x + space::ROW, me.cy() - 14.0, 28.0, 28.0);
-    ui.p.circle(pic.cx(), pic.cy(), 14.0, c.track);
+    let pic = rect(me.x + space::ROW, me.cy() - space::SIGN / 2.0, space::SIGN, space::SIGN);
+    ui.p.circle(pic.cx(), pic.cy(), space::SIGN / 2.0, c.track);
     let name = if st.user.is_empty() { &st.cfg.general.name } else { &st.user };
     let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
-    ui.center(&initial, pic, font::BODY, 600, c.text);
-    ui.text(name, rect(pic.right() + 10.0, me.y, me.right() - pic.right() - 20.0, me.h), font::BODY, 400, c.text);
+    ui.center(&initial, pic, font::SMALL, 600, c.text);
+    ui.text(name, rect(pic.right() + space::AFTER, me.y, me.right() - pic.right() - space::AFTER - space::ROW, me.h), font::BODY, 400, c.text);
     ui.spot(rect(me.x, me.cy() - 20.0, me.w, 40.0), tr("Account settings"), ROW_ROUND, Act::Url("ms-settings:yourinfo".into()));
     for (gl, l, act) in [
         // Behind a menu, so that no single click turns the computer off.
@@ -136,8 +136,9 @@ pub fn body(ui: &mut Ui) {
         let mut rows = a.cut_top(recent(st).div_ceil(2) as f32 * RECENT);
         for row in st.recent[..recent(st)].chunks(2) {
             for ((name, path), r) in row.iter().zip(rows.cut_top(RECENT).columns(2, 0.0)) {
+                let r = r.inset(space::APART, space::APART);
                 ui.spot(r, name, space::ROW_ROUND, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
-                let mut r = r.inset(space::ROW, 0.0);
+                let mut r = r.inset(space::ROW - space::APART, 0.0);
                 ui.picture(&IconRef::File(path.clone()), r.cut_left(24.0).center(24.0, 24.0));
                 r.cut_left(12.0);
                 ui.text(name, r, font::BODY, 400, c.text);
@@ -151,7 +152,7 @@ pub fn body(ui: &mut Ui) {
     a.cut_top(GAP);
     ui.label(&mut a, tr("All apps"));
     for x in listed(st) {
-        let r = a.cut_top(LINE);
+        let r = a.cut_top(LINE).inset(0.0, space::APART);
         let name = app(ui, r, space::ROW_ROUND, &x.id);
         let mut r = r.inset(space::ROW, 0.0);
         ui.picture(&IconRef::App(x.id.clone()), r.cut_left(24.0).center(24.0, 24.0));
@@ -216,10 +217,11 @@ fn results(ui: &mut Ui, mut a: Rect) {
         ui.picture(&h.icon, r.cut_left(24.0).center(24.0, 24.0));
         r.cut_left(12.0);
         if let Some((on, act)) = crate::search::switch(st, &h.act) {
-            ui.toggle(r.cut_right(42.0).center(42.0, 30.0), 0.0, 12.0, on, &h.title, act);
-            r.cut_right(8.0);
+            ui.lone_toggle(r.cut_right(42.0), on, &h.title, act);
+            r.cut_right(space::GAP);
         }
         if let Some(act) = menu {
+            r.w += space::OUT;
             ui.icon_button(r.cut_right(30.0).center(30.0, 30.0), g::MORE, tr("More options"), act);
             r.cut_right(8.0);
         }

@@ -7,13 +7,13 @@ use smooth_core::config::Card;
 use smooth_core::date::{clock, countdown, exact, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::{rect, Rect};
-use space::{GAP, PAD, ROW, RULE};
+use space::{GAP, NEXT, OUT, PAD, ROW, RULE};
 
 const W: f32 = space::WIDE;
 /// The list: three notifications.
 const LIST: f32 = 3.0 * 62.0;
 /// Someone who uses the microphone or the camera.
-const USE: f32 = 46.0;
+const USE: f32 = space::LINES;
 /// An event of the day.
 const EVENT: f32 = 34.0;
 
@@ -116,8 +116,8 @@ fn in_use(ui: &mut Ui, a: &mut Rect) {
         let mut r = a.cut_top(USE).inset(ROW, 0.0);
         ui.p.icon(glyph, r.cut_left(34.0).center(32.0, 32.0), 18.0, color);
         r.cut_left(10.0);
-        ui.text(&names, rect(r.x, r.cy() - 18.0, r.w, 19.0), font::BODY, 400, ui.c.text);
-        ui.text(what, rect(r.x, r.cy() + 1.0, r.w, 16.0), font::SMALL, 400, ui.c.dim);
+        ui.text(&names, rect(r.x, r.cy() - 19.0, r.w, 20.0), font::BODY, 400, ui.c.text);
+        ui.text(what, rect(r.x, r.cy() + 1.0, r.w, 17.0), font::SMALL, 400, ui.c.dim);
     }
 }
 
@@ -159,7 +159,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
             Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("Screenshots and what you drop on the pill wait here")),
             Tab::Notes if st.notes_denied => {
                 ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), "");
-                let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, 32.0);
+                let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, space::BUTTON);
                 ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
             }
             Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), ""),
@@ -181,6 +181,7 @@ pub(super) fn timers_height(st: &State) -> f32 {
 fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     let c = ui.c;
     let mut a = r.inset(ROW, 0.0);
+    a.w += OUT;
     let left = t.left().as_secs_f32();
     let ring = a.cut_left(34.0);
     ui.p.ring(ring.cx(), ring.cy(), 13.0, 3.2, left / t.total.max(1) as f32, if t.paused.is_some() { c.dim } else { c.accent }, c.track);
@@ -194,7 +195,7 @@ fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     ui.text(&name, a, font::SMALL, 400, c.dim);
 }
 pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
-    let (st, c) = (ui.st, ui.c);
+    let st = ui.st;
     for t in &st.timers {
         timer(ui, r.cut_top(space::LINE), t);
     }
@@ -206,16 +207,16 @@ pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
         let name = format!("{} {}", tr("Do not disturb"), st.cfg.home.focus_minutes);
         let w = ui.p.measure(&name, font::BODY, 400).ceil() + 46.0;
         ui.button(a.cut_right(w), Some(g::FOCUS), &name, Kind::Normal, Act::Focus);
-        a.cut_right(6.0);
+        a.cut_right(NEXT);
     }
     for n in [15, 5] {
         ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} min"), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} min", tr("Timer"));
-        a.cut_right(6.0);
+        a.cut_right(NEXT);
     }
-    ui.spot(a, tr("Set a timer"), space::ROW_ROUND, Act::Field(Field::Timer)).role = Role::Field;
-    ui.p.icon(g::TIMER, a.cut_left(20.0), 15.0, c.dim);
-    a.cut_left(6.0);
-    ui.edit(a, Field::Timer, tr("Timer: 1h 30…"), font::BODY);
+    ui.field(a, Field::Timer, tr("Timer: 1h 30…"), Some(g::TIMER), font::BODY);
+    if let Some(s) = ui.out.spots.last_mut() {
+        s.label = tr("Set a timer").into();
+    }
 }
 
 fn rows(st: &State, t: Tab) -> usize {
@@ -229,11 +230,9 @@ const KEPT: f32 = 46.0;
 /// Who sent a notification, and how many more there are.
 const FACE: f32 = 34.0;
 const MORE: f32 = 38.0;
-/// The cross ends where everything else does, not the button around it, which cannot be seen.
-const OUT: f32 = 8.0;
 /// How wide the buttons of a notification are.
 fn keys(more: usize) -> f32 {
-    28.0 + if more > 0 { MORE + 6.0 } else { 0.0 }
+    28.0 + if more > 0 { MORE + NEXT } else { 0.0 }
 }
 /// What a notification says, and how tall its row is: one line or two, with the same room around them.
 fn message(ui: &Ui, n: &smooth_platform::notify::Note, more: usize, w: f32) -> (String, f32) {
@@ -260,7 +259,7 @@ pub fn body(ui: &mut Ui) {
         Tab::Stash => {
             for i in &st.stash.items {
                 let mut r = a.cut_top(KEPT);
-                let hit = rect(r.x, r.y + 1.0, r.w, KEPT - 2.0);
+                let hit = r.inset(0.0, space::APART);
                 let title = super::clips::title(i);
                 let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), space::ROW_ROUND, Act::StashCopy(i.id));
                 s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
@@ -333,7 +332,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let title = format!("{} {}", month(st.day.m), st.day.y);
     let w = ui.p.measure(&title, font::TITLE, 600) + 34.0;
     let mut t = head.cut_left(w);
-    ui.spot(t.inset(-6.0, 3.0), tr("Whole month"), space::ROW_ROUND, Act::Month).role = Role::Toggle(st.month);
+    ui.spot(t.inset(-ROW, 3.0), tr("Whole month"), space::ROW_ROUND, Act::Month).role = Role::Toggle(st.month);
     ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
     ui.text(&title, t, font::TITLE, 600, c.text);
 

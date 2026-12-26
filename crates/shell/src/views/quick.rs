@@ -140,7 +140,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
 fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
     let h = ui.head(a, title, Some(Act::Open(What::Quick(Quick::Main))));
     if let Some((on, act)) = switch {
-        ui.toggle(rect(h.right() - 46.0, h.y, 46.0, h.h), 0.0, 12.0, on, title, act);
+        ui.lone_toggle(h, on, title, act);
     }
 }
 
@@ -307,8 +307,8 @@ fn main(ui: &mut Ui, mut a: Rect) {
     if let Some((glyph, text)) = foot(st) {
         a.cut_top(GAP);
         let mut line = a.cut_top(LINE).inset(ROW, 0.0);
-        ui.p.icon(glyph, line.cut_left(24.0), 16.0, c.text);
-        line.cut_left(6.0);
+        ui.p.icon(glyph, line.cut_left(space::SIGN), 16.0, c.text);
+        line.cut_left(space::AFTER);
         ui.text(&text, line, font::SMALL, 400, c.dim);
     }
 }
@@ -430,7 +430,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
     match q {
         Quick::Tray => {
             for i in tray(st) {
-                let r = a.cut_top(space::LINE);
+                let r = a.cut_top(space::LINE).inset(0.0, space::APART);
                 let key = st.tray[i].pin_key.clone();
                 let label = tray_label(st, i);
                 let on = st.cfg.bar.tray_pins.contains(&key);
@@ -469,9 +469,9 @@ pub fn body(ui: &mut Ui, q: Quick) {
                     ui.text(&w.ssid, r, font::BODY, 400, c.text);
                 }
                 if st.wifi_ask.as_deref() == Some(&w.ssid) {
-                    let mut f = a.cut_top(ASK).inset(space::ROW, 5.0);
+                    let mut f = a.cut_top(ASK).inset(space::ROW, (ASK - space::BUTTON) / 2.0);
                     ui.button(f.cut_right(90.0), None, tr("Connect"), Kind::Primary, Act::Submit(Field::WifiPassword));
-                    f.cut_right(8.0);
+                    f.cut_right(space::NEXT);
                     ui.field(f, Field::WifiPassword, tr("Password"), Some(g::KEY), font::BODY);
                 }
             }
@@ -545,13 +545,13 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
     for s in &st.sound.sessions {
         let mut r = a.cut_top(space::LINES).inset(space::ROW, 4.0);
         let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
-        let i = r.cut_left(28.0).center(28.0, 28.0);
+        let i = r.cut_left(space::SIGN).center(space::SIGN, space::SIGN);
         if s.exe.is_empty() {
-            ui.p.icon(g::SPEAKER, i, 18.0, c.dim);
+            ui.p.icon(g::SPEAKER, i, 16.0, c.dim);
         } else {
             ui.picture(&IconRef::App(s.exe.clone()), i);
         }
-        ui.spot(i, &format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") }), ROW_ROUND, Act::MuteApp(s.exe.clone(), !s.muted)).role = Role::Toggle(s.muted);
+        ui.spot(i.inset(-4.0, -4.0), &format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") }), ROW_ROUND, Act::MuteApp(s.exe.clone(), !s.muted)).role = Role::Toggle(s.muted);
         r.cut_left(12.0);
         let mut top = r.cut_top(24.0);
         ui.right(&if s.muted { tr("Muted").to_string() } else { percent(s.volume) }, top.cut_right(64.0), font::SMALL, 400, c.dim);

@@ -156,7 +156,7 @@ fn system(ui: &mut Ui, mut a: Rect) {
         ui.right(&format!("{} {} · {} {}", percent(d.busy), tr("active"), bytes(d.free), tr("free")), t.cut_right(190.0), font::SMALL, 400, c.dim);
         ui.text(&name, t, font::BODY, 400, c.text);
         meter(ui, rect(q.x, q.bottom() - 9.0, q.w, 6.0), 1.0 - d.free as f32 / d.total.max(1) as f32);
-        ui.spot(r, &name, ROW_ROUND, Act::Url(format!("{}:\\", d.letter)));
+        ui.spot(r.inset(0.0, space::APART), &name, ROW_ROUND, Act::Url(format!("{}:\\", d.letter)));
     }
     a.cut_top(GAP);
     let by = [(tr("Works the hardest").to_string(), !st.top_memory, Act::TopBy(false)), (tr("Takes the most memory").to_string(), st.top_memory, Act::TopBy(true))];
@@ -189,7 +189,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
     let town = st.cfg.weather.town.as_ref().map_or("", |t| t.name.as_str());
     title(ui, &mut a, town, sky_name(w.sky));
     let mut h = a.cut_top(NOW).inset(ROW, 0.0);
-    ui.p.text(sky_glyph(w.sky, w.day), h.cut_left(52.0), Ui::style(36.0, 400, c.text, smooth_compose::Align::Left));
+    ui.p.text(sky_glyph(w.sky, w.day), h.cut_left(52.0).offset(-5.0, 0.0), Ui::style(36.0, 400, c.text, smooth_compose::Align::Left));
     ui.text(&degrees(st, w.temp), h.cut_left(74.0), font::BIG, 600, c.text);
     for (r, (l, v)) in h.columns(3, 4.0).into_iter().zip([(tr("Feels like"), degrees(st, w.feels)), (tr("Wind"), format!("{:.0} km/h", w.wind)), (tr("Humidity"), format!("{:.0}%", w.humidity))]) {
         ui.text(l, rect(r.x, r.cy() - 18.0, r.w, 17.0), font::SMALL, 400, c.dim);
@@ -280,15 +280,15 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     let (st, c, now) = (ui.st, ui.c, utc(ui.st));
     let mut q = r.inset(ROW, 0.0);
     let mut h = q.cut_top(HEAD).inset(0.0, 1.0);
-    h.h = 22.0;
+    h.h = space::SIGN;
     // The program of that service lends its icon, if it is here.
     let app = st.apps.iter().find(|a| a.name.eq_ignore_ascii_case(&p.maker)).or_else(|| st.apps.iter().find(|a| a.name.starts_with(&p.maker)));
-    let icon = h.cut_left(22.0);
+    let icon = h.cut_left(space::SIGN);
     match app {
         Some(a) => ui.picture(&IconRef::App(a.id.clone()), icon),
         None => letter(ui.p, &c, &p.maker, icon),
     }
-    h.cut_left(9.0);
+    h.cut_left(space::AFTER);
     if now - p.seen > 1800 {
         let old = format!("{} {}", tr("Last seen"), span(now - p.seen));
         let w = ui.p.measure(&old, font::SMALL, 400) + 4.0;

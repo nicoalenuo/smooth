@@ -147,16 +147,16 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
     for i in items(ui.st, ui.ctx.monitor, m) {
         let Some(i) = i else {
             let r = a.cut_top(GAP);
-            ui.p.fill(rect(r.x + 11.0, r.cy() - 0.5, r.w - 22.0, 1.0), 0.0, c.line);
+            ui.p.fill(rect(r.x + space::ROW, r.cy() - 0.5, r.w - 2.0 * space::ROW, 1.0), 0.0, c.line);
             continue;
         };
         let r = a.cut_top(ROW);
         if i.glyph == QUESTION {
-            ui.text(&i.label, r.inset(11.0, 0.0), font::BODY, 600, c.text);
+            ui.text(&i.label, r.inset(space::ROW, 0.0), font::BODY, 600, c.text);
             continue;
         }
-        ui.spot(r, &i.label, space::ROW_ROUND, i.act);
-        let mut q = r.inset(11.0, 0.0);
+        ui.spot(r.inset(0.0, space::APART / 2.0), &i.label, space::ROW_ROUND, i.act);
+        let mut q = r.inset(space::ROW, 0.0);
         let col = if i.bad { c.bad } else { c.text };
         ui.p.icon(i.glyph, q.cut_left(16.0), 14.0, if i.bad { c.bad } else { c.dim });
         q.cut_left(12.0);

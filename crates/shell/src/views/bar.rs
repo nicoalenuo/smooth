@@ -331,11 +331,11 @@ pub(super) fn tray_icons(st: &State, ctx: Ctx) -> (Vec<usize>, Vec<usize>) {
 fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     let (icons, rest) = tray_icons(st, ctx);
     for i in icons {
-        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0, 32.0)));
+        f.add(32.0, |ui, r| super::quick::tray_icon(ui, i, r.center(32.0 - space::APART, 32.0)));
     }
     if !rest.is_empty() {
         f.add(36.0, |ui, r| {
-            let q = r.center(36.0, 32.0);
+            let q = r.center(36.0 - space::APART, 32.0);
             ui.center(&format!("+{}", rest.len()), q, font::SMALL, 600, ui.c.dim);
             ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Quick(Quick::Main)));
         });
@@ -380,7 +380,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(9.0);
                 draw(f, &mut cuts);
                 f.gap(9.0);
-                let r = rect(from, 4.0, f.x - from, f.h - 8.0);
+                let r = rect(from, 4.0, f.x - from, f.h - 8.0).inset(space::APART / 2.0, 0.0);
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 16.0, act);
                     s.alt = Act::Open(What::Menu(Menu::Bar));

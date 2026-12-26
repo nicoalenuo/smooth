@@ -48,6 +48,13 @@ pub mod space {
     pub const LINES: f32 = 52.0;
     /// Between a row and the light behind it, so that those of two neighbours do not touch.
     pub const APART: f32 = 2.0;
+    /// The picture or sign at the start of a row, and from there to the text.
+    pub const SIGN: f32 = 24.0;
+    pub const AFTER: f32 = 12.0;
+    /// Between two buttons next to each other.
+    pub const NEXT: f32 = 8.0;
+    /// How far a button without a ground reaches out at the end of a line, so that its sign ends where everything else does.
+    pub const OUT: f32 = 8.0;
     /// How thick bars are, and those that can be dragged.
     pub const BAR: f32 = 4.0;
     pub const SLIDER: f32 = 8.0;
@@ -290,7 +297,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         a.cut_top(space::GAP);
         if let Some(act) = back {
             // The arrow, not the invisible button, lines up with what is below.
-            self.icon_button(rect(h.x - 8.0, h.y, h.h, h.h), g::BACK, smooth_core::i18n::tr("Back"), act);
+            self.icon_button(rect(h.x - space::OUT, h.y, h.h, h.h), g::BACK, smooth_core::i18n::tr("Back"), act);
             h.cut_left(30.0);
         }
         let w = self.p.measure(title, font::TITLE, 600).ceil() + 10.0;
@@ -377,6 +384,11 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.draw_toggle(r, pad, on);
         self.spot(r, label, radius, act).role = Role::Toggle(on);
     }
+    /// A switch by itself, that ends where  does. What lights up is as wide on all sides of it.
+    pub fn lone_toggle(&mut self, r: Rect, on: bool, label: &str, act: Act) {
+        let q = rect(r.right() - 42.0, r.cy() - 12.0, 42.0, 24.0).inset(-4.0, -4.0);
+        self.toggle(q, 4.0, q.h / 2.0, on, label, act);
+    }
     fn draw_toggle(&self, r: Rect, pad: f32, on: bool) {
         let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
         self.p.fill(t, 12.0, if on { self.c.accent } else { self.c.track });
@@ -407,7 +419,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let on = self.st.field == Some(f);
         self.p.fill(r, space::ROUND, if on { self.c.raised } else { self.c.well });
-        let mut a = r.inset(14.0, 0.0);
+        let mut a = r.inset(space::ROW, 0.0);
         if let Some(gl) = glyph {
             self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
             a.cut_left(8.0);

@@ -34,25 +34,25 @@ fn page(p: Page) -> (char, &'static str) {
 pub fn draw(ui: &mut Ui, p: Page) {
     let c = ui.c;
     let mut a = ui.p.area();
-    let mut nav = a.cut_left(NAV).inset(12.0, space::PAD);
+    let mut nav = a.cut_left(NAV).inset(space::SIDE, space::PAD);
     let mut top = nav.cut_top(42.0);
     // In line with the signs of the pages below.
-    top.cut_left(10.0);
-    mark(ui, top.cut_left(22.0).center(20.0, 20.0));
-    top.cut_left(10.0);
+    top.cut_left(ROW_PAD);
+    mark(ui, top.cut_left(space::SIGN).center(20.0, 20.0));
+    top.cut_left(space::AFTER);
     ui.text(smooth_core::APP, top, font::TITLE, 600, c.text);
     nav.cut_top(space::GAP);
     for x in Page::ALL {
-        let r = nav.cut_top(40.0).inset(0.0, 1.5);
+        let r = nav.cut_top(space::LINE).inset(0.0, space::APART);
         let on = x == p;
         let (gl, name) = page(x);
         if on {
             ui.out.ring = Some((r, ROW_RADIUS));
         }
         ui.spot(r, name, ROW_RADIUS, Act::Open(What::Settings(x))).role = Role::Radio(on);
-        let mut q = r.inset(11.0, 0.0);
-        ui.p.icon(gl, q.cut_left(18.0), 15.0, if on { c.accent } else { c.dim });
-        q.cut_left(11.0);
+        let mut q = r.inset(ROW_PAD, 0.0);
+        ui.p.icon(gl, q.cut_left(space::SIGN), 16.0, if on { c.accent } else { c.dim });
+        q.cut_left(space::AFTER);
         ui.text(name, q, font::BODY, 400, c.text);
     }
     ui.p.fill(rect(a.x, a.y + space::PAD, 1.0, a.h - 2.0 * space::PAD), 0.0, c.line);
@@ -100,7 +100,7 @@ impl List<'_, '_, '_> {
         if !std::mem::take(&mut self.first) && !self.dry {
             self.ui.p.fill(rect(r.x + ROW_PAD, r.y, r.w - 2.0 * ROW_PAD, 1.0), 0.0, self.ui.c.line);
         }
-        r.inset(0.0, 2.0)
+        r.inset(0.0, space::APART)
     }
     /// Inline controls use the padded content area. A switch uses the entire row.
     fn row(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
@@ -144,7 +144,7 @@ impl List<'_, '_, '_> {
     fn button(&mut self, title: &str, sub: &str, label: &str, act: Act) {
         let w = self.ui.p.measure(label, font::BODY, 600) + 32.0;
         if let Some(q) = self.row(title, sub, w) {
-            self.ui.button(rect(q.right() - w, q.cy() - 16.0, w, 32.0), None, label, Kind::Normal, act).detail =
+            self.ui.button(rect(q.right() - w, q.cy() - space::BUTTON / 2.0, w, space::BUTTON), None, label, Kind::Normal, act).detail =
                 [title, sub].iter().filter(|s| !s.is_empty()).map(|s| s.to_string()).collect::<Vec<_>>().join(", ");
         }
     }

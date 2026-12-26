@@ -61,7 +61,7 @@ fn player(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
     let app = st.player_owner(p).unwrap_or(&p.app);
     let art = st.covers.get(&p.key);
     // Under the buttons, which come later.
-    ui.spot(r, &format!("{}: {}", tr("Open"), st.app_name(app)), ROUND, Act::Player(p.key));
+    ui.spot(r.inset(0.0, space::APART), &format!("{}: {}", tr("Open"), st.app_name(app)), space::ROW_ROUND, Act::Player(p.key));
     let mut a = r.inset(ROW, ROW);
     let cover = a.cut_left(COVER);
     match art {
