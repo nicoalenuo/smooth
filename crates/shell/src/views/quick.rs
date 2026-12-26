@@ -393,6 +393,7 @@ fn power(ui: &mut Ui, mut a: Rect) {
 
 fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
     let c = ui.c;
+    let r = r.inset(0.0, space::APART);
     let mut a = r.inset(space::ROW, 0.0);
     if on {
         ui.chosen(r);
@@ -446,7 +447,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 ui.label(&mut a, tr("Saved networks"));
             }
             for w in &st.net.networks {
-                let r = a.cut_top(space::LINES);
+                let r = a.cut_top(space::LINES).inset(0.0, space::APART);
                 let ask = w.secure && !w.known;
                 if w.connected {
                     ui.chosen(r);
@@ -477,7 +478,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
         }
         Quick::Bluetooth => {
             for d in &st.net.devices {
-                let r = a.cut_top(space::LINES);
+                let r = a.cut_top(space::LINES).inset(0.0, space::APART);
                 if d.connected {
                     ui.chosen(r);
                 }

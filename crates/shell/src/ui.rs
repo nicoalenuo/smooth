@@ -46,6 +46,8 @@ pub mod space {
     /// How tall a row of a list is, and one with a second line.
     pub const LINE: f32 = 40.0;
     pub const LINES: f32 = 52.0;
+    /// Between a row and the light behind it, so that those of two neighbours do not touch.
+    pub const APART: f32 = 2.0;
     /// How thick bars and sliders are, and half of what is held of a slider.
     pub const BAR: f32 = 4.0;
     pub const KNOB: f32 = 7.0;

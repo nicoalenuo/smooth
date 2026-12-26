@@ -201,7 +201,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
             ui.label(&mut a, name);
         }
         group = (!best).then_some(h.scope);
-        let q = a.cut_top(if best { BEST } else { ROW });
+        let q = a.cut_top(if best { BEST } else { ROW }).inset(0.0, space::APART);
         if i == st.selected {
             ui.out.ring = Some((q, space::ROW_ROUND));
         }
