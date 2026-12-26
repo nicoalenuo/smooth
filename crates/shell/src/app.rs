@@ -1610,6 +1610,7 @@ impl App {
                 }
             }
             What::Home => {
+                let _ = self.to.notes.send(notify::Cmd::Look);
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
                 self.st.unfolded.clear();

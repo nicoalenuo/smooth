@@ -4,10 +4,13 @@ use crate::Post;
 use smooth_core::toast::{face, lines, link, Face};
 use std::collections::HashSet;
 use std::ffi::CStr;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
 use windows::core::*;
+use windows::Win32::Foundation::{HANDLE, WAIT_OBJECT_0};
+use windows::Win32::Storage::FileSystem::*;
+use windows::Win32::System::Threading::{WaitForSingleObject, INFINITE};
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
 
@@ -39,14 +42,16 @@ pub enum Cmd {
     Clear,
 }
 
+/// When something is still missing, or there is no other way to hear of news.
+const SOON: Duration = Duration::from_millis(1500);
+
 /// Read them from the list that Windows itself keeps. The official way to the words of a notification brings
 /// some builds of Windows 11 down, along with whoever asked, as soon as there are three of them. It also leaves
 /// out the pictures. `None` when the list cannot be read or looks different than expected. `known` are those
 /// from the last time.
 fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
     const ONE: &CStr = c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
-    let dir = std::env::var_os("LOCALAPPDATA")?;
-    let db = Db::open(&Path::new(&dir).join(r"Microsoft\Windows\Notifications\wpndatabase.db"))?;
+    let db = Db::open(&folder()?.join("wpndatabase.db"))?;
     let mut out = vec![];
     for id in ids {
         let Some([xml, sender, at]) = db.rows(ONE, *id as i64)?.pop().and_then(|r| <[String; 3]>::try_from(r).ok()) else { continue };
@@ -91,8 +96,25 @@ fn ask(n: &UserNotification) -> Result<Note> {
     })
 }
 
+fn folder() -> Option<PathBuf> {
+    Some(Path::new(&std::env::var_os("LOCALAPPDATA")?).join(r"Microsoft\Windows\Notifications"))
+}
+/// Ask for a look whenever Windows writes to its list; sleeps in between. Says whether that works.
+fn watch(tx: &Sender<Cmd>) -> bool {
+    let Some(dir) = folder() else { return false };
+    let Ok(h) = (unsafe { FindFirstChangeNotificationW(&HSTRING::from(dir.as_os_str()), false, FILE_NOTIFY_CHANGE_LAST_WRITE | FILE_NOTIFY_CHANGE_SIZE) }) else { return false };
+    let (h, tx) = (h.0 as isize, tx.clone());
+    crate::util::thread("notes-watch", move || unsafe {
+        let h = HANDLE(h as _);
+        while WaitForSingleObject(h, INFINITE) == WAIT_OBJECT_0 && tx.send(Cmd::Look).is_ok() && FindNextChangeNotification(h).is_ok() {}
+        let _ = FindCloseChangeNotification(h);
+    });
+    true
+}
+
 pub fn start(post: Post<Event>) -> Sender<Cmd> {
     let (tx, rx) = channel();
+    let own = tx.clone();
     crate::util::thread("notifications", move || {
         let Ok(l) = UserNotificationListener::Current() else { return post(Event::Denied) };
         let allowed = |s: Result<UserNotificationListenerAccessStatus>| s.is_ok_and(|s| s == UserNotificationListenerAccessStatus::Allowed);
@@ -103,10 +125,12 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         // What there was at the last look, words or not.
         let (mut looked, mut late): (Vec<u32>, u32) = (vec![], 0);
         let mut seen: Option<HashSet<u32>> = None;
+        // The change event only works for packaged apps, but the file they are kept in tells as well, about a
+        // second later. Hardly anything gets past that; without it all there is left is to look all the time.
+        let calm = if watch(&own) { Duration::from_secs(60) } else { SOON };
+        let mut soon = true;
         loop {
-            // The change event only works for packaged apps, so look every now and then.
-            // One look costs well under a millisecond when nothing changed.
-            match rx.recv_timeout(Duration::from_millis(1500)) {
+            match rx.recv_timeout(if std::mem::take(&mut soon) { SOON } else { calm }) {
                 Ok(Cmd::Remove(ids)) => {
                     for id in ids {
                         let _ = l.RemoveNotification(id);
@@ -130,12 +154,14 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 Some(v) => v,
                 None if late < 5 => {
                     late += 1;
+                    soon = true;
                     continue;
                 }
                 None => list.into_iter().filter_map(|n| ask(&n).ok()).collect(),
             };
             // One that is not written down yet is there the next time. If it never is, that is that.
             late = if now.len() < ids.len() && late < 5 { late + 1 } else { 0 };
+            soon = late > 0;
             looked = if late == 0 { ids } else { vec![] };
             now.retain(|n| !n.title.is_empty() || !n.body.is_empty());
             now.sort_by_key(|n| std::cmp::Reverse(n.at));
