@@ -115,7 +115,7 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Main => main(ui, a),
         Quick::Tray => {
             let mut a = a;
-            ui.head(&mut a, tr("Show on the bar"), Some(Act::Open(What::Home)));
+            ui.head(&mut a, tr("Show on the bar"), Some(Act::Open(What::Settings(Page::Bar))));
             let n = tray(ui.st).len();
             if n == 0 {
                 ui.center(tr("No tray icons"), a, font::BODY, 400, ui.c.dim);
@@ -295,18 +295,11 @@ fn main(ui: &mut Ui, mut a: Rect) {
 /// The tray icons that are not on the bar, and how tall they are with their heading; nothing if there are none.
 pub(super) fn tray_height(st: &State, ctx: Ctx) -> Option<f32> {
     let n = in_menu(st, ctx).len().div_ceil(TRAY_COLS) as f32;
-    (n > 0.0).then_some(space::LABEL + GAP + n * TRAY)
+    (n > 0.0).then_some(space::LABEL + n * TRAY)
 }
 pub(super) fn background(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
-    let mut heading = a.cut_top(space::LABEL);
-    if !st.cfg.bar.all_tray {
-        let label = tr("Pin icons");
-        let width = ui.p.measure(label, font::BODY, 400).ceil() + 40.0;
-        ui.button(heading.cut_right(width + ROW).offset(-ROW, 0.0), Some(g::PIN), label, Kind::Normal, Act::Open(What::Quick(Quick::Tray)));
-    }
-    ui.label(&mut heading, tr("In the background"));
-    a.cut_top(GAP);
+    ui.label(&mut a, tr("In the background"));
     for row in in_menu(st, ui.ctx).chunks(TRAY_COLS) {
         for (i, r) in row.iter().zip(a.cut_top(TRAY).columns(TRAY_COLS, 0.0)) {
             tray_icon(ui, *i, r.center(38.0, 38.0));

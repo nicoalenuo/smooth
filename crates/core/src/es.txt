@@ -187,7 +187,6 @@ Weather and calendars = Clima y calendarios
 Privacy = Privacidad
 About = Acerca de
 Clock and status = Reloj y estado
-Pin icons = Anclar iconos
 Tray icons = Iconos de la bandeja
 Show on the bar = Mostrar en la barra
 No tray icons = No hay iconos en la bandeja
