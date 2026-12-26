@@ -679,15 +679,25 @@ impl App {
     fn wheel(&mut self, h: isize, delta: i32, x: i32, y: i32) {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].point(x, y);
-        let Some((slot, _)) = self.screens[n].hit(&self.st, x, y) else { return };
-        let bar = matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Music | Island::Status)));
+        let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
+        let app = match place.and_then(|p| self.screens[n].spot(slot, p)).map(|s| &s.0.act) {
+            Some(Act::App(id)) if slot == Slot::Bar(Island::Apps) => Some(id.clone()),
+            _ => None,
+        };
+        let bar = app.is_some() || matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Music | Island::Status)));
         if bar {
             // Fine wheels send many small steps.
             self.turned += delta;
             let steps = self.turned / 60;
             if steps != 0 {
                 self.turned -= steps * 60;
-                self.volume(steps);
+                match app {
+                    Some(id) => {
+                        let places = self.st.programs_of(&id);
+                        let _ = self.to.audio.send(audio::Cmd::SessionStep(id, places, steps));
+                    }
+                    None => self.volume(steps),
+                }
             }
             return;
         }
@@ -697,6 +707,19 @@ impl App {
         });
         self.hover = None;
         self.point(n, Some((x, y)));
+        self.scrolled();
+    }
+    /// See what is under the pointer now, for as long as the list below it moves.
+    pub fn scrolled(&mut self) {
+        let Some((h, x, y)) = self.pointer else { return };
+        let Some(n) = self.index(h) else { return };
+        if matches!(self.grab, Grab::None) {
+            self.point(n, Some((x, y)));
+        }
+        let moving = self.hover.and_then(|(_, slot, _)| self.screens[n].surface(slot)).is_some_and(|s| s.page.moving());
+        if moving {
+            self.after(Tick::Scroll, 25);
+        }
     }
     /// Louder or quieter, and show how much.
     pub fn volume(&mut self, steps: i32) {
@@ -705,9 +728,11 @@ impl App {
         if steps > 0 {
             self.st.sound.muted = false;
         }
-        self.volume_shown();
+        self.volume_shown(None);
     }
-    fn volume_shown(&mut self) {
+    /// `of`: an app and how loud it is, or else everything.
+    pub fn volume_shown(&mut self, of: Option<(String, f32)>) {
+        self.st.volume_of = of;
         self.st.volume_until = Some(Instant::now() + Duration::from_millis(1500));
         self.dirty |= topic::SOUND | topic::PILL;
     }
@@ -1076,7 +1101,7 @@ impl App {
             Key::Mute => {
                 let _ = self.to.audio.send(audio::Cmd::ToggleMute);
                 self.st.sound.muted ^= true;
-                self.volume_shown();
+                self.volume_shown(None);
             }
         }
     }

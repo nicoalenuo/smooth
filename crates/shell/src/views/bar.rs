@@ -609,13 +609,20 @@ fn music(f: &mut Flow, st: &State) {
     f.gap(8.0);
 }
 
-/// How loud it is.
+/// How loud it is, or one app.
 fn volume(f: &mut Flow, st: &State) {
     let c = f.c;
-    let v = if st.sound.muted { 0.0 } else { st.sound.volume };
+    let v = match &st.volume_of {
+        Some(of) => of.1,
+        None if st.sound.muted => 0.0,
+        None => st.sound.volume,
+    };
     let number = f.sh.measure("100%", font::BODY, 600, None).0.ceil() + 1.0;
     f.gap(16.0);
-    f.icon(volume_glyph(st), 16.0, c.text);
+    match &st.volume_of {
+        Some((id, _)) => f.add(18.0, |ui, r| ui.picture(&IconRef::App(st.cfg.bar.icons.get(id).unwrap_or(id).clone()), r.center(20.0, 20.0))),
+        None => f.icon(volume_glyph(st), 16.0, c.text),
+    }
     f.gap(12.0);
     f.add(130.0, |ui, r| {
         let b = rect(r.x, r.cy() - 3.0, r.w, 6.0);

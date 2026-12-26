@@ -53,6 +53,8 @@ pub enum Cmd {
     Device(String),
     Session(String, f32),
     SessionMute(String, bool),
+    /// Change by hundredths how loud a program is: what to call it in the answer, and its files, or folders with a `\` at the end.
+    SessionStep(String, Vec<String>, i32),
     /// Keep the per-app list and the inputs fresh; only while someone is looking at them.
     Watch(bool),
 }
@@ -214,8 +216,16 @@ fn sessions(all: Vec<Control>) -> Vec<Session> {
     out
 }
 
-/// Runs until the sender is dropped.
-pub fn start(post: Post<Sound>) -> Sender<Cmd> {
+fn belongs(exe: &str, places: &[String]) -> bool {
+    let exe = exe.to_lowercase();
+    places.iter().map(|p| p.to_lowercase()).any(|p| if p.ends_with('\\') { exe.starts_with(&p) } else { exe == p })
+}
+fn stepped(now: f32, steps: i32) -> f32 {
+    (((now * 100.0).round() + steps as f32) / 100.0).clamp(0.0, 1.0)
+}
+
+/// Runs until the sender is dropped. `post_app` hears how loud a program is after `SessionStep`, unless it has no sound at all.
+pub fn start(post: Post<Sound>, post_app: Post<(String, f32)>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
     crate::util::thread("sound", move || unsafe {
@@ -263,9 +273,8 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                         let _ = v.SetMute(*x <= 0.001, std::ptr::null());
                     }
                     Cmd::Step(n) => {
-                        let now = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
-                        let x = ((now * 100.0).round() + *n as f32) / 100.0;
-                        let _ = v.SetMasterVolumeLevelScalar(x.clamp(0.0, 1.0), std::ptr::null());
+                        let x = stepped(v.GetMasterVolumeLevelScalar().unwrap_or(0.0), *n);
+                        let _ = v.SetMasterVolumeLevelScalar(x, std::ptr::null());
                         let _ = v.SetMute(x <= 0.001, std::ptr::null());
                     }
                     Cmd::ToggleMute => {
@@ -276,6 +285,20 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                         for (_, s, _) in everywhere(&e, d, used).iter().filter(|c| c.2 == *exe) {
                             let _ = s.SetMasterVolume(x.clamp(0.0, 1.0), std::ptr::null());
                             let _ = s.SetMute(false, std::ptr::null());
+                        }
+                    }
+                    Cmd::SessionStep(id, places, n) => {
+                        let all = everywhere(&e, d, used);
+                        let mine: Vec<_> = all.iter().filter(|c| belongs(&c.2, places)).collect();
+                        if let Some(first) = mine.first() {
+                            let x = stepped(first.1.GetMasterVolume().unwrap_or(1.0), *n);
+                            for (_, s, _) in &mine {
+                                let _ = s.SetMasterVolume(x, std::ptr::null());
+                                if *n > 0 {
+                                    let _ = s.SetMute(false, std::ptr::null());
+                                }
+                            }
+                            post_app((id.clone(), x));
                         }
                     }
                     Cmd::SessionMute(exe, m) => {
@@ -329,6 +352,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                     (Cmd::Refresh, _) | (Cmd::Volume(_), Cmd::Volume(_)) => next = c,
                     (Cmd::Session(a, _), Cmd::Session(b, _)) if a == b => next = c,
                     (Cmd::Step(a), Cmd::Step(b)) => next = Cmd::Step(a + b),
+                    (Cmd::SessionStep(a, places, n), Cmd::SessionStep(b, _, m)) if a == b => next = Cmd::SessionStep(a.clone(), places.clone(), n + m),
                     _ => {
                         kept = Some(c);
                         break;
@@ -459,6 +483,16 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn programs_are_known_by_file_or_folder() {
+        let of = |exe: &str, place: &str| belongs(exe, &[r"C:\Other.exe".into(), place.into()]);
+        assert!(of(r"C:\Music\Music.exe", r"c:\music\music.exe") && of(r"D:\Games\Far\bin\far.exe", r"D:\games\Far\"));
+        assert!(!of(r"D:\Games\Far 2\far.exe", r"D:\Games\Far\") && !of("", r"C:\Music\"));
+    }
+    #[test]
+    fn steps_stay_on_the_scale() {
+        assert_eq!([stepped(0.5, 2), stepped(0.99, 4), stepped(0.01, -4)], [0.52, 1.0, 0.0]);
+    }
     #[test]
     fn a_tone_lights_up_its_band() {
         for (hz, band) in [(90.0, 0), (250.0, 1), (700.0, 2), (2000.0, 3), (6000.0, 4)] {

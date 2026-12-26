@@ -42,6 +42,8 @@ pub enum Tick {
     Stats,
     /// Something the pill shows has run out.
     Pill,
+    /// A list moves on under the pointer.
+    Scroll,
     Windows,
     /// Is anything covering a screen?
     Look,
@@ -232,7 +234,7 @@ impl App {
         st.claude_ready = crate::install::claude_ready();
         st.autostart = crate::install::autostart();
         let to = Services {
-            audio: audio::start(link.post(Msg::Sound)),
+            audio: audio::start(link.post(Msg::Sound), link.post(Msg::AppVolume)),
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net)),
             notes: notify::start(link.post(Msg::Notes)),
@@ -534,6 +536,7 @@ impl App {
                 self.shot_expires();
                 self.dirty |= topic::PILL | topic::NOTES;
             }
+            Tick::Scroll => self.scrolled(),
             Tick::Drag => self.drag_tile(),
             Tick::Land => self.land(),
             Tick::Level => self.level(),
@@ -895,6 +898,7 @@ impl App {
                 st.in_use = v;
                 self.dirty |= topic::PRIVACY;
             }
+            Msg::AppVolume(of) => self.volume_shown(Some(of)),
             Msg::Notes(e) => self.notes(e),
             Msg::Drive(letter, label) => self.drive_named(letter, &label),
             Msg::Tray(e) => self.tray(e),

@@ -195,6 +195,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 match mode {
                     "toast" => st.toast = st.notes.first().map(|n| Toast { note: n.clone(), until: soon }),
                     "volume" => st.volume_until = Some(soon),
+                    "app" => (st.volume_until, st.volume_of) = (Some(soon), Some(("Microsoft.Windows.Explorer".into(), 0.4))),
                     "device" | "mic" | "drive" | "song" => {
                         let (glyph, text, more, act) = match mode {
                             "device" => (g::HEADPHONES, "WH-1000XM5", "80%", Act::None),

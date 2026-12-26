@@ -364,6 +364,8 @@ pub struct State {
     pub toast: Option<Toast>,
     pub shot: Option<Shot>,
     pub volume_until: Option<Instant>,
+    /// The app whose volume that is, and how loud it is; `None`: all of it.
+    pub volume_of: Option<(String, f32)>,
     pub hint: Option<Hint>,
     pub tray: Vec<os::tray::Icon>,
 
@@ -458,6 +460,7 @@ impl State {
             toast: None,
             shot: None,
             volume_until: None,
+            volume_of: None,
             hint: None,
             tray: vec![],
             weather: None,
@@ -525,6 +528,19 @@ impl State {
             return a.name.clone();
         }
         self.names.get(id).cloned().unwrap_or_else(|| os::util::file_stem(id))
+    }
+    /// Where the sound of an app may come from: its files, and folders with a `\` at the end.
+    pub fn programs_of(&self, id: &str) -> Vec<String> {
+        let mut out: Vec<String> = self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.exe.clone()).collect();
+        out.push(id.into());
+        if let Some(a) = self.app(id) {
+            out.push(a.target.clone());
+            if !a.place.is_empty() {
+                out.push(format!("{}\\", a.place.trim_end_matches('\\')));
+            }
+        }
+        out.retain(|p| p.contains(":\\"));
+        out
     }
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)

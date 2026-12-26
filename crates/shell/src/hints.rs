@@ -12,8 +12,6 @@ use smooth_platform::util;
 use std::collections::HashSet;
 use std::time::{Duration, Instant};
 
-/// How long one stays.
-const STAY: Duration = Duration::from_millis(2500);
 /// A device that is this empty is worth a notification, one that is this full may be told again.
 const EMPTY: u8 = 15;
 const FILLED: u8 = 25;
@@ -68,7 +66,9 @@ impl App {
             return;
         }
         crate::uia::announce(self, &format!("{text} {more}"));
-        self.st.hint = Some(Hint { glyph, text: text.into(), more: more.into(), act, until: Instant::now() + STAY });
+        // As long as a notification.
+        let stay = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
+        self.st.hint = Some(Hint { glyph, text: text.into(), more: more.into(), act, until: Instant::now() + stay });
         self.dirty |= topic::PILL;
     }
 
