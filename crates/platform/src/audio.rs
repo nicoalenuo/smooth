@@ -158,8 +158,9 @@ fn controls(d: &IMMDevice) -> Result<Vec<Control>> {
         let l = m.GetSessionEnumerator()?;
         let mut out = vec![];
         for i in 0..l.GetCount()? {
-            let c: IAudioSessionControl2 = l.GetSession(i)?.cast()?;
-            if c.GetState()? == AudioSessionStateExpired {
+            // One that ends just now must not hide the others.
+            let Ok(c) = l.GetSession(i).and_then(|c| c.cast::<IAudioSessionControl2>()) else { continue };
+            if c.GetState().is_ok_and(|s| s == AudioSessionStateExpired) {
                 continue;
             }
             let exe = if c.IsSystemSoundsSession().0 == 0 { String::new() } else { c.GetProcessId().ok().and_then(process_path).unwrap_or_default() };
@@ -172,9 +173,19 @@ fn controls(d: &IMMDevice) -> Result<Vec<Control>> {
         Ok(out)
     }
 }
-fn sessions(d: &IMMDevice) -> Vec<Session> {
+/// Those of every output, as a program may use another one than the rest. The output in use comes first, and only its
+/// system sounds count.
+fn everywhere(e: &IMMDeviceEnumerator, used: &IMMDevice, id: &str) -> Vec<Control> {
+    let mut out = controls(used).unwrap_or_default();
+    for d in devices(e, eRender).unwrap_or_default().iter().filter(|d| d.id != id) {
+        let more = unsafe { e.GetDevice(&HSTRING::from(&d.id)) }.and_then(|d| controls(&d));
+        out.extend(more.unwrap_or_default().into_iter().filter(|c| !c.2.is_empty()));
+    }
+    out
+}
+fn sessions(all: Vec<Control>) -> Vec<Session> {
     let mut out: Vec<Session> = vec![];
-    for (c, v, exe) in controls(d).unwrap_or_default() {
+    for (c, v, exe) in all {
         unsafe {
             let s = Session { exe, volume: v.GetMasterVolume().unwrap_or(1.0), muted: v.GetMute().is_ok_and(|m| m.as_bool()), playing: c.GetState().is_ok_and(|s| s == AudioSessionStateActive) };
             match out.iter_mut().find(|o| o.exe == s.exe) {
@@ -216,7 +227,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                     }
                 }
             }
-            if let Some((d, v, _)) = &open {
+            if let Some((d, v, used)) = &open {
                 match &next {
                     Cmd::Volume(x) => {
                         let _ = v.SetMasterVolumeLevelScalar(x.clamp(0.0, 1.0), std::ptr::null());
@@ -233,13 +244,13 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                         let _ = v.SetMute(!m, std::ptr::null());
                     }
                     Cmd::Session(exe, x) => {
-                        for (_, s, _) in controls(d).unwrap_or_default().iter().filter(|c| c.2 == *exe) {
+                        for (_, s, _) in everywhere(&e, d, used).iter().filter(|c| c.2 == *exe) {
                             let _ = s.SetMasterVolume(x.clamp(0.0, 1.0), std::ptr::null());
                             let _ = s.SetMute(false, std::ptr::null());
                         }
                     }
                     Cmd::SessionMute(exe, m) => {
-                        for (_, s, _) in controls(d).unwrap_or_default().iter().filter(|c| c.2 == *exe) {
+                        for (_, s, _) in everywhere(&e, d, used).iter().filter(|c| c.2 == *exe) {
                             let _ = s.SetMute(*m, std::ptr::null());
                         }
                     }
@@ -263,11 +274,11 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 now.input = e.GetDefaultAudioEndpoint(eCapture, eMultimedia).and_then(|d| d.GetId()).map(take).unwrap_or_default();
                 now.inputs = devices(&e, eCapture).unwrap_or_default();
             }
-            if let Some((d, v, _)) = &open {
+            if let Some((d, v, used)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());
                 if watch {
-                    now.sessions = sessions(d);
+                    now.sessions = sessions(everywhere(&e, d, used));
                 }
             }
             if now != last {
