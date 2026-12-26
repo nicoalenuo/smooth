@@ -39,7 +39,8 @@ pub struct Net {
     pub wifi: Option<bool>,
     pub bluetooth: Option<bool>,
     pub networks: Vec<Wifi>,
-    /// Windows wants the location permission before it lists networks.
+    /// Windows wants the location permission before it lists networks. Until then `networks` are the saved ones,
+    /// near or not.
     pub blocked: bool,
     /// The network that could not be joined last time.
     pub failed: Option<String>,
@@ -53,8 +54,8 @@ pub enum Cmd {
     WifiPower(bool),
     BluetoothPower(bool),
     Connect(String, Option<String>),
-    /// See whether joining this network has worked; so many looks are left.
-    Check(String, u8),
+    /// See whether joining this network has worked; so many looks are left. The flag: with a new password.
+    Check(String, u8, bool),
     Disconnect,
 }
 
@@ -142,9 +143,29 @@ impl Wlan {
             Ok(out)
         }
     }
+    /// The networks this computer has joined before. Windows tells those without the location permission.
+    fn saved(&self, current: &str) -> Vec<Wifi> {
+        unsafe {
+            let mut l = std::ptr::null_mut();
+            if WlanGetProfileList(self.handle, &self.interface, None, &mut l) != 0 || l.is_null() {
+                return vec![];
+            }
+            let all = std::slice::from_raw_parts((*l).ProfileInfo.as_ptr(), (*l).dwNumberOfItems as usize);
+            let mut out: Vec<Wifi> = all
+                .iter()
+                .map(|p| {
+                    let name = crate::util::text(&p.strProfileName);
+                    Wifi { ssid: name.clone(), known: true, connected: name == current, profile: name, ..Default::default() }
+                })
+                .collect();
+            WlanFreeMemory(l as _);
+            out.sort_by_key(|w| !w.connected);
+            out
+        }
+    }
     /// `true` when a new password is being tried.
     fn connect(&self, ssid: &str, password: Option<&str>) -> bool {
-        let list = self.list().unwrap_or_default();
+        let list = self.list().unwrap_or_else(|_| self.saved(""));
         // Gone since the list was shown.
         let Some(w) = list.iter().find(|w| w.ssid == ssid) else { return false };
         let save = |xml: String, replace: bool| unsafe {
@@ -269,21 +290,29 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                 Cmd::BluetoothPower(on) => power(RadioKind::Bluetooth, on),
                 Cmd::Connect(ssid, pw) => {
                     net.failed = None;
-                    if Wlan::open().is_some_and(|w| w.connect(&ssid, pw.as_deref())) {
-                        later(&own, 1500, Cmd::Check(ssid, 10));
+                    let new = Wlan::open().is_some_and(|w| w.connect(&ssid, pw.as_deref()));
+                    // A saved network may be far away, and nothing else would tell.
+                    if new || net.blocked {
+                        later(&own, 1500, Cmd::Check(ssid, 10, new));
                     }
                     later(&own, 2500, Cmd::Scan);
                 }
-                Cmd::Check(ssid, left) => {
+                Cmd::Check(ssid, left, new) => {
                     if let Some(w) = Wlan::open() {
-                        let on = w.list().is_ok_and(|l| l.iter().any(|w| w.ssid == ssid && w.connected));
+                        status(&mut net);
+                        let on = match w.list() {
+                            Ok(l) => l.iter().any(|w| w.ssid == ssid && w.connected),
+                            Err(_) => net.wireless && net.name == ssid,
+                        };
                         if on {
                             later(&own, 0, Cmd::Scan);
                         } else if left > 0 {
-                            later(&own, 1500, Cmd::Check(ssid, left - 1));
+                            later(&own, 1500, Cmd::Check(ssid, left - 1, new));
                         } else {
-                            // A wrong password must not stay, or nobody would be asked for the right one.
-                            w.forget(&ssid);
+                            if new {
+                                // A wrong password must not stay, or nobody would be asked for the right one.
+                                w.forget(&ssid);
+                            }
                             net.failed = Some(ssid);
                             later(&own, 0, Cmd::Scan);
                         }
@@ -304,7 +333,12 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                     unsafe { WlanScan(w.handle, &w.interface, None, None, None) };
                     match w.list() {
                         Ok(l) => (net.networks, net.blocked) = (l, false),
-                        Err(e) => net.blocked = e == ERROR_ACCESS_DENIED.0,
+                        Err(e) => {
+                            net.blocked = e == ERROR_ACCESS_DENIED.0;
+                            if net.blocked {
+                                net.networks = w.saved(if net.wireless { &net.name } else { "" });
+                            }
+                        }
                     }
                 }
                 net.devices = if net.bluetooth == Some(true) { paired() } else { vec![] };
