@@ -1,14 +1,20 @@
 //! Which programs are using the microphone or the camera right now.
 use crate::util::process_path;
 use crate::Post;
+use std::collections::HashMap;
+use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Media::Audio::*;
+use windows::Win32::Media::MediaFoundation::{
+    IMFSensorActivitiesReport, IMFSensorActivitiesReportCallback, IMFSensorActivitiesReportCallback_Impl, IMFSensorActivityMonitor, IMFSensorActivityReport, MFSTARTUP_LITE, MF_VERSION,
+};
 use windows::Win32::Storage::Packaging::Appx::GetPackageFamilyName;
 use windows::Win32::System::Com::{CoCreateInstance, CLSCTX_ALL};
 use windows::Win32::System::Diagnostics::ToolHelp::*;
+use windows::Win32::System::LibraryLoader::{GetProcAddress, LoadLibraryExW, LOAD_LIBRARY_SEARCH_SYSTEM32};
 use windows::Win32::System::Registry::*;
 use windows::Win32::System::Threading::*;
 
@@ -178,21 +184,7 @@ impl Recorders {
             let _ = self.join();
         }
         let active = self.sessions.iter().filter(|s| unsafe { s.GetState() }.is_ok_and(|s| s == AudioSessionStateActive));
-        let who = active.filter_map(|s| {
-            let pid = unsafe { s.GetProcessId() }.ok().filter(|p| *p != 0)?;
-            let path = process_path(pid)?;
-            Some(
-                unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }
-                    .ok()
-                    .map(|h| {
-                        let f = family(h);
-                        let _ = unsafe { CloseHandle(h) };
-                        f
-                    })
-                    .filter(|f| !f.is_empty())
-                    .unwrap_or(path),
-            )
-        });
+        let who = active.filter_map(|s| who(unsafe { s.GetProcessId() }.ok()?));
         who.filter(|w| !of_windows(w)).collect()
     }
 }
@@ -202,6 +194,84 @@ impl Drop for Recorders {
         let _ = unsafe { self.devices.UnregisterEndpointNotificationCallback(&self.on_device) };
     }
 }
+/// The path of a program, or the id of an app from the store. `None`: it is gone.
+fn who(pid: u32) -> Option<String> {
+    let path = Some(pid).filter(|p| *p != 0).and_then(process_path)?;
+    let Ok(h) = (unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, false, pid) }) else { return Some(path) };
+    let f = family(h);
+    let _ = unsafe { CloseHandle(h) };
+    Some(if f.is_empty() { path } else { f })
+}
+
+/// Who films, straight from the part of Windows that hands out the pictures: the processes, by camera.
+#[derive(Clone, Default)]
+struct Cameras(Arc<Mutex<HashMap<String, Vec<u32>>>>);
+#[implement(IMFSensorActivitiesReportCallback)]
+struct Watcher(Bell, Cameras);
+impl IMFSensorActivitiesReportCallback_Impl for Watcher_Impl {
+    fn OnActivitiesReport(&self, all: Ref<'_, IMFSensorActivitiesReport>) -> Result<()> {
+        let all = all.ok()?;
+        for i in 0..unsafe { all.GetCount()? } {
+            // Nothing says that every report has all cameras in it, so each stands for itself.
+            if let Ok((camera, pids)) = unsafe { all.GetActivityReport(i) }.and_then(|r| filming(&r)) {
+                if let Ok(mut m) = self.1 .0.lock() {
+                    m.insert(camera, pids);
+                }
+            }
+        }
+        self.0.ring(false)
+    }
+}
+fn filming(r: &IMFSensorActivityReport) -> Result<(String, Vec<u32>)> {
+    unsafe {
+        let (mut name, mut n) = ([0u16; 512], 0);
+        r.GetSymbolicLink(&mut name, &mut n)?;
+        let mut pids = vec![];
+        for i in 0..r.GetProcessCount()? {
+            let p = r.GetProcessActivity(i)?;
+            if p.GetStreamingState()?.as_bool() {
+                pids.push(p.GetProcessId()?);
+            }
+        }
+        Ok((crate::util::text(&name), pids))
+    }
+}
+impl Cameras {
+    /// It tells as long as the monitor is kept.
+    fn watch(&self, bell: Bell) -> Result<IMFSensorActivityMonitor> {
+        type Any = unsafe extern "system" fn() -> isize;
+        type Startup = unsafe extern "system" fn(u32, u32) -> HRESULT;
+        type Create = unsafe extern "system" fn(*mut c_void, *mut *mut c_void) -> HRESULT;
+        // Editions of Windows without media have no such files, and there we must start too.
+        let find = |file: PCWSTR, name: PCSTR| unsafe { GetProcAddress(LoadLibraryExW(file, None, LOAD_LIBRARY_SEARCH_SYSTEM32)?, name).ok_or_else(Error::from_thread) };
+        unsafe {
+            // Without this the monitor says it has been shut down. The documentation does not mention it.
+            let startup = std::mem::transmute::<Any, Startup>(find(w!("mfplat.dll"), s!("MFStartup"))?);
+            startup(MF_VERSION, MFSTARTUP_LITE).ok()?;
+            let create = std::mem::transmute::<Any, Create>(find(w!("mfsensorgroup.dll"), s!("MFCreateSensorActivityMonitor"))?);
+            let me: IMFSensorActivitiesReportCallback = Watcher(bell, self.clone()).into();
+            let mut out = std::ptr::null_mut();
+            create(me.as_raw(), &mut out).ok()?;
+            let m = IMFSensorActivityMonitor::from_raw(out);
+            m.Start()?;
+            Ok(m)
+        }
+    }
+    fn now(&self) -> Vec<String> {
+        let all: Vec<u32> = self.0.lock().map(|m| m.values().flatten().copied().collect()).unwrap_or_default();
+        all.into_iter().filter_map(who).filter(|w| !of_windows(w)).collect()
+    }
+}
+/// Those that are not in the list yet. The order is always the same, whatever came first.
+fn add(list: &mut Vec<String>, more: Vec<String>) {
+    for who in more {
+        if !list.iter().any(|m| m.eq_ignore_ascii_case(&who)) {
+            list.push(who);
+        }
+    }
+    list.sort();
+}
+
 /// What the store calls the app of a process; empty for all others.
 fn family(h: HANDLE) -> String {
     let (mut name, mut n) = ([0u16; 128], 128u32);
@@ -279,21 +349,18 @@ pub fn watch(post: Post<InUse>) {
         let Ok(e) = CreateEventW(None, false, false, None) else { return };
         let mut last = InUse::default();
         let mut recorders = Recorders::new(eCapture, e).ok();
+        let cameras = Cameras::default();
+        let _monitor = cameras.watch(Bell { event: e.0 as isize, stale: Default::default() });
         loop {
             if RegNotifyChangeKeyValue(k, true, REG_NOTIFY_CHANGE_NAME | REG_NOTIFY_CHANGE_LAST_SET, Some(e), true).is_err() {
                 return;
             }
             loop {
                 let mut now = noted();
-                // Nobody tells when a program from the registry crashes. The sound system does.
+                add(&mut now.camera, cameras.now());
+                // Nobody tells when a program from the registry crashes, or one that films. The sound system does.
                 let wait = if now == InUse::default() { INFINITE } else { 10_000 };
-                for who in recorders.as_mut().map(|r| r.now()).unwrap_or_default() {
-                    if !now.microphone.iter().any(|m| m.eq_ignore_ascii_case(&who)) {
-                        now.microphone.push(who);
-                    }
-                }
-                // Sessions come in any order.
-                now.microphone.sort();
+                add(&mut now.microphone, recorders.as_mut().map(|r| r.now()).unwrap_or_default());
                 if now != last {
                     last = now.clone();
                     post(now);
@@ -323,6 +390,35 @@ mod tests {
         // One that Windows says little about is known by its name.
         let closed = Process { file: "Game.exe".into(), ..Default::default() };
         assert!(closed.uses(r"D:\Game.exe", 1) && !closed.uses("Phone_8wek", 1));
+    }
+    #[test]
+    fn nobody_is_listed_twice() {
+        let mut v = vec!["b".to_string()];
+        add(&mut v, vec!["B".into(), "a".into()]);
+        assert_eq!(v, ["a", "b"]);
+    }
+    #[test]
+    fn only_running_programs_film() {
+        let c = Cameras::default();
+        c.0.lock().unwrap().insert("one".into(), vec![0, std::process::id()]);
+        assert_eq!(c.now(), [std::env::current_exe().unwrap().to_string_lossy()]);
+        c.0.lock().unwrap().insert("one".into(), vec![]);
+        assert!(c.now().is_empty());
+    }
+    /// Does not turn a camera on, it only asks who has.
+    #[test]
+    #[ignore = "needs the media parts of Windows"]
+    fn windows_tells_who_films() {
+        unsafe {
+            let _ = windows::Win32::System::Com::CoInitializeEx(None, windows::Win32::System::Com::COINIT_MULTITHREADED);
+            let e = CreateEventW(None, false, false, None).unwrap();
+            let c = Cameras::default();
+            let m = c.watch(Bell { event: e.0 as isize, stale: Default::default() }).unwrap();
+            let told = WaitForSingleObject(e, 2000);
+            let filming = c.now();
+            println!("told: {told:?}, cameras: {:?}, filming: {filming:?}", c.0.lock().unwrap());
+            m.Stop().unwrap();
+        }
     }
     /// With sound that is played, not recorded: it works the same and leaves the microphone alone.
     #[test]
