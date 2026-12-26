@@ -115,24 +115,37 @@ fn song(s: &Session, was: &Song) -> Song {
     }
 }
 
+/// The player to show when Windows points at the one with the key `now`. An app may have several, and one of them may have
+/// no name, or may have been left behind. `kept`: the one shown until now.
+fn to_show(all: &[&Player], now: u64, kept: Option<u64>) -> u64 {
+    let Some(p) = all.iter().find(|p| p.key == now) else { return now };
+    let (named, same) = (|q: &Player| q.track.as_ref().is_some_and(|t| !t.title.is_empty()), |q: &Player| q.app == p.app);
+    if named(p) && (p.playing || !all.iter().any(|q| same(q) && q.playing && named(q))) {
+        return now;
+    }
+    // The first of the best ones.
+    let others = all.iter().rev().filter(|q| named(q) && (q.playing || same(q)));
+    others.max_by_key(|q| (q.playing, same(q), Some(q.key) == kept)).map_or(now, |q| q.key)
+}
+
 /// The program that started all those with this file name, from the folder they are in themselves: they are its helpers.
 /// One that makes small pictures of a video, for example, calls itself a player like the app it does that for.
 fn helper_of(file: &str) -> Option<String> {
     if !file.to_lowercase().ends_with(".exe") {
         return None;
     }
-    let mut by = None::<String>;
-    for (pid, parent) in crate::util::running(file) {
-        let (own, from) = (process_path(pid)?, process_path(parent)?);
-        let place = |p: &str| p.rsplit_once('\\').map(|p| p.0.to_lowercase());
-        if own.eq_ignore_ascii_case(&from) || place(&own) != place(&from) || by.as_ref().is_some_and(|b| *b != from) {
-            return None;
-        }
-        by = Some(from);
-    }
-    by
+    let all = crate::util::running(file).into_iter().map(|(pid, parent)| Some((process_path(pid)?, process_path(parent))));
+    starter(&all.collect::<Option<Vec<_>>>()?)
 }
-
+/// The one program that started all of these. With each its file, and that of what started it if that still runs.
+fn starter(all: &[(String, Option<String>)]) -> Option<String> {
+    let place = |p: &str| p.rsplit_once('\\').map(|p| p.0.to_lowercase());
+    let (own, by) = all.iter().find_map(|(own, by)| Some((own, by.as_ref()?)))?;
+    let helps = !own.eq_ignore_ascii_case(by) && place(own) == place(by);
+    // One left behind by a program that has ended is of the same kind if it is the same file.
+    let same = all.iter().all(|(o, b)| o.eq_ignore_ascii_case(own) && b.as_ref().is_none_or(|b| b.eq_ignore_ascii_case(by)));
+    (helps && same).then(|| by.clone())
+}
 struct Transport {
     key: u64,
     app: String,
@@ -305,7 +318,7 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         let mut last: Option<Option<Track>> = None;
         let mut cmd = Cmd::Sessions;
         let mut transports: Vec<Transport> = vec![];
-        let mut players = Vec::new();
+        let mut players: Vec<Player> = vec![];
         let mut sequence = 0;
         let mut joined = std::collections::HashMap::new();
         loop {
@@ -352,12 +365,15 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
                     post_players(players.clone());
                 }
             }
-            if matches!(cmd, Cmd::Sessions | Cmd::Joined(..)) || watch.is_none() {
+            if matches!(cmd, Cmd::Sessions | Cmd::Joined(..) | Cmd::Players | Cmd::Renamed(_)) || watch.is_none() {
+                let key = |s: &Session| transports.iter().find(|t| t.session == *s).map(|t| t.key);
                 let chosen = m.GetCurrentSession().ok().map(|c| {
                     // Windows may hand out another object for the same session. All with the name of a helper are helpers.
                     let app = c.SourceAppUserModelId().map(|a| a.to_string()).unwrap_or_default();
-                    let whole = transports.iter().filter(|t| t.app == app).find_map(|t| joined.get(&t.key));
-                    whole.and_then(|k| transports.iter().find(|t| t.key == *k)).map_or(c, |t| t.session.clone())
+                    let whole = transports.iter().filter(|t| t.app == app).find_map(|t| joined.get(&t.key)).copied();
+                    let own: Vec<&Player> = players.iter().filter(|p| !joined.contains_key(&p.key)).collect();
+                    let best = whole.or_else(|| key(&c)).map(|k| to_show(&own, k, watch.as_ref().and_then(|w| key(&w.session))));
+                    best.and_then(|k| transports.iter().find(|t| t.key == k)).map_or(c, |t| t.session.clone())
                 });
                 let same = matches!((&watch, &chosen), (Some(w), Some(c)) if w.session == *c);
                 if !same {
@@ -401,4 +417,39 @@ pub fn start(post: Post<Option<Track>>, post_players: Post<Vec<Player>>) -> Send
         }
     });
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_player_without_a_name_gives_way() {
+        let player = |key, app: &str, title: &str, playing| {
+            let track =
+                Track { app: app.into(), title: title.into(), artist: String::new(), album: String::new(), cover: None, playing, position: 0.0, duration: 0.0, at: Instant::now(), can_seek: false };
+            Player { key, app: app.into(), of: None, playing, can_play_pause: true, can_prev: false, can_next: false, track: Some(track) }
+        };
+        let mut all = [player(1, "films", "New", true), player(2, "films", "", true), player(3, "films", "Old", false), player(4, "songs", "Song", false)];
+        let show = |all: &[Player], now, kept| to_show(&all.iter().collect::<Vec<_>>(), now, kept);
+        assert_eq!([1, 2, 3, 4, 9].map(|now| show(&all, now, None)), [1, 1, 1, 4, 9]);
+        // Paused: the one that was there stays.
+        all[0].playing = false;
+        assert_eq!([2, 3].map(|now| show(&all, now, Some(1))), [1, 3]);
+        assert_eq!(show(&all, 2, Some(3)), 3);
+        // Nothing of the same app has a name.
+        all[3].playing = true;
+        assert_eq!((show(&all[1..2], 2, None), show(&[all[1].clone(), all[3].clone()], 2, None)), (2, 4));
+    }
+
+    #[test]
+    fn helpers_are_those_of_one_program() {
+        let of = |all: &[(&str, &str)]| starter(&all.iter().map(|(a, b)| (a.to_string(), (!b.is_empty()).then(|| b.to_string()))).collect::<Vec<_>>());
+        let (tool, app) = (r"C:\Films\tool.exe", r"C:\Films\films.exe");
+        assert_eq!(of(&[(tool, app), (tool, app)]).as_deref(), Some(app));
+        assert_eq!(of(&[(tool, ""), (tool, app)]).as_deref(), Some(app), "one was left behind");
+        assert_eq!(of(&[(r"C:\Tool\tool.exe", ""), (tool, app)]), None, "another copy");
+        assert_eq!(of(&[(tool, r"C:\Windows\explorer.exe"), (tool, app)]), None);
+        assert_eq!((of(&[(tool, tool)]), of(&[(tool, "")]), of(&[])), (None, None, None));
+    }
 }
