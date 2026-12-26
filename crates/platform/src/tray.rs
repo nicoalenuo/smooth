@@ -5,6 +5,7 @@ use crate::util::{hwnd, id, reg_bytes, reg_keys, reg_text, reg_u32, text};
 use crate::Post;
 use std::cell::RefCell;
 use std::sync::atomic::{AtomicIsize, Ordering::Relaxed};
+use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::System::DataExchange::COPYDATASTRUCT;
@@ -186,6 +187,7 @@ fn nvidia(known: &[Icon]) -> Option<(Request, Pixels)> {
 struct Host {
     icons: Vec<Icon>,
     post: Post<Event>,
+    since: Instant,
 }
 thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
@@ -216,6 +218,8 @@ unsafe fn lend_tasks(h: HWND) {
 }
 
 const RAISE: usize = 1;
+/// How long to look for an icon from before our time. A program that starts later sends its icon to us.
+const LOOK_BACK: Duration = Duration::from_secs(60);
 
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
@@ -257,8 +261,8 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
                 }
                 // Asks the taskbar, which is this very window, so the list must not be borrowed meanwhile.
-                let known = HOST.with_borrow(|host| host.as_ref().map(|h| h.icons.clone()).unwrap_or_default());
-                let missed = nvidia(&known);
+                let known = HOST.with_borrow(|host| host.as_ref().filter(|h| h.since.elapsed() < LOOK_BACK).map(|h| h.icons.clone()));
+                let missed = known.and_then(|k| nvidia(&k));
                 let changed = HOST.with_borrow_mut(|host| {
                     let host = host.as_mut()?;
                     let n = host.icons.len();
@@ -297,7 +301,7 @@ pub fn start(post: Post<Event>) {
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
-        HOST.set(Some(Host { icons: vec![], post }));
+        HOST.set(Some(Host { icons: vec![], post, since: Instant::now() }));
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         // Programs look for the notification area inside.
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
@@ -326,7 +330,7 @@ pub fn stop() {
             if WINDOW.load(Relaxed) == 0 {
                 break;
             }
-            std::thread::sleep(std::time::Duration::from_millis(2));
+            std::thread::sleep(Duration::from_millis(2));
         }
     }
 }
@@ -386,8 +390,8 @@ pub fn owner_pid(i: &Icon) -> u32 {
     unsafe { GetWindowThreadProcessId(hwnd(i.hwnd), Some(&mut pid)) };
     pid
 }
-pub fn double_click_time() -> std::time::Duration {
-    std::time::Duration::from_millis(unsafe { GetDoubleClickTime() } as u64)
+pub fn double_click_time() -> Duration {
+    Duration::from_millis(unsafe { GetDoubleClickTime() } as u64)
 }
 
 #[cfg(test)]

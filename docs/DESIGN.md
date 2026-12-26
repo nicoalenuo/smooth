@@ -199,8 +199,8 @@ passes it on unchanged, so Explorer stays up to date and takes over without a ga
 not documented by Microsoft; the notes of the [ManagedShell](https://github.com/cairoshell/ManagedShell) project (Apache-2.0) were the source.
 The parser accepts any bytes without panicking.
 
-When it starts, Smooth asks all programs to send their icons again. NVIDIA's cannot hear that. If Explorer has it and Smooth does not, it is
-put together from the picture in `HKCU\Control Panel\NotifyIconSettings` and the message its window is known to expect.
+When it starts, Smooth asks all programs to send their icons again. NVIDIA's cannot hear that. If Explorer has it and Smooth does not, in the
+first minute it is put together from the picture in `HKCU\Control Panel\NotifyIconSettings` and the message its window is known to expect.
 
 ## Limits and faces
 
