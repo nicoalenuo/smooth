@@ -6,7 +6,7 @@ use smooth_core::{rect, Rect};
 
 use space::{GAP, PAD, ROUND, ROW_ROUND};
 
-const W: f32 = 548.0;
+const W: f32 = space::WIDE;
 const FIELD: f32 = 42.0;
 const COLS: usize = 6;
 const TILE: f32 = 84.0;
@@ -103,7 +103,7 @@ fn tile(ui: &mut Ui, r: Rect, id: &str) {
     let q = r.inset(2.0, 2.0);
     let name = app(ui, q, ROUND, id);
     ui.picture(&IconRef::App(id.into()), rect(q.cx() - 17.0, q.y + 12.0, 34.0, 34.0));
-    ui.center(&name, rect(q.x + 5.0, q.bottom() - 28.0, q.w - 10.0, 20.0), font::SMALL, 400, ui.c.text);
+    ui.center(&name, rect(q.x + 1.0, q.bottom() - 28.0, q.w - 2.0, 20.0), font::SMALL, 400, ui.c.text);
 }
 /// Makes an area start an app. Returns what the app is called.
 fn app(ui: &mut Ui, r: Rect, round: f32, id: &str) -> String {
