@@ -363,8 +363,9 @@ impl Overlay {
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
 
-        // The pill is not there while it has nothing to say. Alone it still comes over the edge, and goes back that way.
-        let mut rises = false;
+        // The pill is not there while it has nothing to say. It comes over the edge, alone or beside the others, and goes
+        // back that way.
+        let mut rises = None;
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
@@ -415,9 +416,12 @@ impl Overlay {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
-                    let alone = !first && self.side == Side::Pill && *i == Island::Pill;
-                    rises |= alone;
-                    if first || alone || !self.side.shows(*i) {
+                    let alone = self.side == Side::Pill;
+                    let comes = !first && *i == Island::Pill && (alone || self.side.shows(*i) && matches!(what, What::Island(_)));
+                    if comes {
+                        rises = Some(r.cx());
+                    }
+                    if first || comes || !self.side.shows(*i) {
                         c.stow()?;
                         s.glass.show()?;
                     } else {
@@ -430,6 +434,9 @@ impl Overlay {
         }
         for (i, s) in old {
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
+            if let Some(c) = c.as_ref().filter(|c| i == Island::Pill && self.side.shows(i) && matches!(s.what, What::Island(_)) && c.leaving().is_none()) {
+                c.leave(Away { x: 0.0, y: self.beyond(st), scale: 0.3 }, motion.sink(), Duration::ZERO, motion.sinking())?;
+            }
             let sinks = c.as_ref().is_some_and(|c| c.leaving().is_some());
             s.glass.pop_out(if sinks { motion.sinking() } else { motion.popover() })?;
             self.leaving.push((s, c));
@@ -437,8 +444,9 @@ impl Overlay {
 
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
-        } else if rises {
-            self.carry(st, motion, None, |i| (i == Island::Pill).then_some(true));
+        } else if rises.is_some() {
+            // Straight from above its place, or from below.
+            self.carry(st, motion, rises, |i| (i == Island::Pill).then_some(true));
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
@@ -703,12 +711,17 @@ impl Overlay {
         self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
     }
 
+    /// How far away the other side of the edge is.
+    fn beyond(&self, st: &State) -> f32 {
+        let up = if st.cfg.bar.edge == Edge::Bottom { 76.0 } else { -76.0 };
+        up * self.scale
+    }
     /// Send islands over the edge (`false`) or bring them back (`true`), in a wave that starts at
     /// `from`, a place along the bar, or ends there. Returns how long the last one is on its way.
     fn carry(&self, st: &State, motion: Motion, from: Option<f32>, which: impl Fn(Island) -> Option<bool>) -> Duration {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let x = from.unwrap_or(self.ctx.w / 2.0);
-        let dy = if st.cfg.bar.edge == Edge::Bottom { 76.0 } else { -76.0 } * self.scale;
+        let dy = self.beyond(st);
         // The pill alone comes out from below itself.
         let far = |r: Rect| if self.alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
