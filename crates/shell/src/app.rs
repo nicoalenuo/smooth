@@ -60,6 +60,7 @@ pub enum Tick {
     /// What is being dragged hangs straight again.
     Level,
     Reveal,
+    Dropped,
     /// Is the window on the pointer still wanted there?
     Haul,
     /// Icons of what is being started hop again.
@@ -189,6 +190,10 @@ pub struct App {
     reached: Vec<isize>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    /// Someone is dragging a window of another program.
+    pub held: bool,
+    /// It was let go of at the edge, so the pointer is there for that and not to call the bar. Until it has been elsewhere.
+    pub dropped: bool,
     pub game: bool,
     visible: bool,
     listening: bool,
@@ -286,6 +291,8 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
+            held: false,
+            dropped: false,
             game: false,
             visible: true,
             listening: false,
@@ -567,6 +574,9 @@ impl App {
                     self.close(false);
                 }
             }
+            Tick::Dropped => self.still_at_edge(),
+            // The pointer may be here before the news that the window was let go of. If that never comes, never mind.
+            Tick::Reveal if std::mem::take(&mut self.held) => self.after(Tick::Reveal, 300),
             Tick::Reveal => {
                 if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s)) {
                     self.revealed = Some(s.m.id);
@@ -890,6 +900,14 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(wins::Change::List) => self.after(Tick::Windows, 40),
+            Msg::Windows(wins::Change::Held) => self.held = true,
+            Msg::Windows(wins::Change::Dropped) => {
+                self.held = false;
+                self.dropped = true;
+                self.cancel(Tick::Reveal);
+                self.still_at_edge();
+                self.after(Tick::Windows, 40);
+            }
             Msg::Windows(wins::Change::Foreground) => self.tray_foreground(false),
             Msg::Windows(wins::Change::Moved) => self.after(Tick::Look, 60),
             Msg::Windows(wins::Change::Taskbar) => {
@@ -1443,6 +1461,13 @@ impl App {
     }
     pub fn at_edge(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
+    }
+    /// After a window was let go of: has the pointer left the edge?
+    pub fn still_at_edge(&mut self) {
+        self.dropped &= self.screens.iter().any(|s| self.at_edge(s));
+        if self.dropped {
+            self.after(Tick::Dropped, 250);
+        }
     }
     fn near(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale)
