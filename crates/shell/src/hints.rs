@@ -86,7 +86,7 @@ impl App {
             (Act::Toggle(w), Some(p)) => p == w,
             _ => false,
         };
-        if open || self.game {
+        if open {
             return;
         }
         crate::uia::announce(self, &format!("{text} {more}"));

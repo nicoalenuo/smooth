@@ -143,9 +143,6 @@ impl App {
     // A screenshot on offer.
 
     fn offer(&mut self, id: u64, p: Pixels) {
-        if self.game {
-            return;
-        }
         let Some(path) = self.st.stash.get(id).and_then(|i| i.face()).map(str::to_string) else { return };
         let now = Instant::now();
         if !self.shots.accept(id, now) {

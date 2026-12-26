@@ -116,7 +116,6 @@ pub struct Config {
     pub weather: WeatherCfg,
     pub search: SearchCfg,
     pub alerts: Alerts,
-    pub games: Games,
     pub feeds: Feeds,
     pub ai: Ai,
 }
@@ -243,13 +242,6 @@ pub struct Alerts {
     pub muted: Vec<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Games {
-    pub step_aside: bool,
-    pub exes: Vec<String>,
-}
-
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Feeds {
@@ -340,11 +332,6 @@ impl Default for Alerts {
         Self { do_not_disturb: false, in_pill: true, seconds: 6, shots: true, muted: vec![] }
     }
 }
-impl Default for Games {
-    fn default() -> Self {
-        Self { step_aside: true, exes: vec![] }
-    }
-}
 
 impl Default for Ai {
     fn default() -> Self {
@@ -404,7 +391,6 @@ impl Config {
             weather: section(&t, "weather"),
             search: section(&t, "search"),
             alerts: section(&t, "alerts"),
-            games: section(&t, "games"),
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
         };

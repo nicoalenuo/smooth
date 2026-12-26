@@ -268,6 +268,12 @@ pub struct Toast {
     pub note: os::notify::Note,
     pub until: Instant,
 }
+impl Toast {
+    /// Said by Smooth itself and not by another program.
+    pub fn ours(&self) -> bool {
+        self.note.id == 0 && self.note.aumid.is_empty()
+    }
+}
 
 /// Something that has just changed on this computer.
 #[derive(Clone)]
@@ -617,6 +623,12 @@ impl State {
             Pill::Idle
         }
     }
+    /// Has the pill something to say that is worth coming out for? Over something full screen notifications are not.
+    pub fn news(&self, full: bool) -> bool {
+        let now = Instant::now();
+        let ends = [self.volume_until, self.hint.as_ref().map(|h| h.until), self.shot.map(|s| s.until), self.toast.as_ref().filter(|t| !full || t.ours()).map(|t| t.until)];
+        ends.into_iter().flatten().any(|t| t > now)
+    }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
         t.windows.iter().any(|w| self.attention.contains(w))
@@ -667,6 +679,25 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_notifications_wait_until_nothing_is_full_screen() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None });
+        let soon = Instant::now() + std::time::Duration::from_secs(60);
+        assert!(!st.news(false) && !st.news(true));
+        let note = |id, aumid: &str| os::notify::Note { id, app: "x".into(), aumid: aumid.into(), title: "x".into(), body: String::new(), at: 0, face: None, link: None };
+        for n in [note(7, "chat"), note(7, ""), note(0, "tray")] {
+            st.toast = Some(Toast { note: n, until: soon });
+            assert!(st.news(false) && !st.news(true));
+        }
+        st.toast = Some(Toast { note: note(0, ""), until: soon });
+        assert!(st.news(true), "Smooth's own");
+        st.toast = None;
+        st.volume_until = Some(soon);
+        assert!(st.news(true));
+        st.volume_until = None;
+        st.hint = Some(Hint { glyph: ' ', text: "x".into(), more: String::new(), act: Act::None, until: soon });
+        assert!(st.news(true));
+    }
     #[test]
     fn a_second_screen_shows_what_is_on_it() {
         let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, lang: Default::default(), accent: None });

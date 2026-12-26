@@ -186,7 +186,6 @@ pub struct App {
     pub held: bool,
     /// It was let go of at the edge, so the pointer is there for that and not to call the bar. Until it has been elsewhere.
     pub dropped: bool,
-    pub game: bool,
     visible: bool,
     listening: bool,
     /// The last notification shown, and when.
@@ -288,7 +287,6 @@ impl App {
             claude: None,
             held: false,
             dropped: false,
-            game: false,
             visible: true,
             listening: false,
             said: (String::new(), Instant::now()),
@@ -476,7 +474,7 @@ impl App {
 
     /// Start and stop whatever costs something, depending on what is on show.
     fn demand(&mut self) {
-        let bar = self.visible && !self.game && self.screens.iter().any(|s| s.side == Side::Here);
+        let bar = self.visible && self.screens.iter().any(|s| s.side == Side::Here);
         let widget = match self.shown.panel.as_ref().map(|p| &p.what) {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
@@ -530,7 +528,7 @@ impl App {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
         }
-        let dance = self.visible && !self.game && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
+        let dance = self.visible && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
         if dance != self.listening {
             self.listening = dance;
             if dance {
@@ -595,10 +593,10 @@ impl App {
             Tick::Haul => self.haul(),
             Tick::Look => {
                 self.look_around();
-                // What brings the bar back is reported. A game may do things its own way, so do not rely on that alone.
+                // What brings the bar back is reported. A program may do things its own way, so do not rely on that alone.
                 if self.seen() {
                     self.after(Tick::Look, 2000);
-                } else if self.game || !self.covered.is_empty() {
+                } else if !self.covered.is_empty() {
                     self.after(Tick::Look, 10_000);
                 }
             }
@@ -1235,11 +1233,11 @@ impl App {
         self.look_around();
     }
 
-    /// The keys the settings say. A game keeps them all but the Windows key.
-    fn take_keys(&self) {
+    /// Hide the taskbar, take the keys: whatever the settings say.
+    pub fn take_over(&mut self) {
         let g = &self.st.cfg.general;
         let on = !self.run.trial;
-        let (win, volume) = (on && g.win_key, on && g.media_keys && !self.game);
+        let (win, volume) = (on && g.win_key, on && g.media_keys);
         keys::WIN.store(win, Relaxed);
         keys::VOLUME.store(volume, Relaxed);
         if win || volume {
@@ -1247,12 +1245,6 @@ impl App {
         } else {
             keys::stop();
         }
-    }
-    /// Hide the taskbar, take the keys: whatever the settings say.
-    pub fn take_over(&mut self) {
-        let g = &self.st.cfg.general;
-        let on = !self.run.trial;
-        self.take_keys();
         if on && g.replace_taskbar {
             taskbar::hide();
             self.after(Tick::Cover, 500);
@@ -1367,7 +1359,7 @@ impl App {
         }
     }
 
-    /// Step aside on screens where something covers everything; let go of most keys during games.
+    /// Step aside on screens where something covers everything.
     pub fn look_around(&mut self) {
         let front = wins::foreground();
         let mut covered: Vec<isize> = vec![];
@@ -1383,26 +1375,6 @@ impl App {
                 covered.push(s.m.id);
             }
         }
-        // Called over a game, a panel stays until it is closed or the game is clicked.
-        let called = self.shown.panel.is_some() && self.screens.iter().any(|s| s.input == front);
-        let game = self.st.cfg.games.step_aside && !covered.is_empty() && !called && {
-            let exe = self.st.wins.iter().find(|w| w.hwnd == front).map(|w| w.exe.to_lowercase()).unwrap_or_default();
-            let known = exe.contains("\\steamapps\\common\\") || self.st.cfg.games.exes.iter().any(|e| exe.ends_with(&e.to_lowercase())) || wins::listed_game(&exe);
-            wins::fullscreen(front).is_some() && known || wins::game_running()
-        };
-        if game != self.game {
-            self.game = game;
-            if game {
-                self.close(false);
-                self.take_keys();
-            } else {
-                self.take_over();
-            }
-            for s in &self.screens {
-                s.vanish(game);
-            }
-            self.dirty |= topic::CLOCK;
-        }
         if let Some(m) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
             let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s));
@@ -1414,7 +1386,15 @@ impl App {
             }
         }
         self.covered = covered;
+        if self.full() && self.st.toast.as_ref().is_some_and(|t| !t.ours()) {
+            self.st.toast = None;
+            self.dirty |= topic::NOTES;
+        }
         self.aside();
+    }
+    /// Is every screen covered? Notifications wait in the list then, like those of Windows.
+    fn full(&self) -> bool {
+        !self.screens.is_empty() && self.screens.iter().all(|s| self.covered.contains(&s.m.id))
     }
     /// Has a tray icon put a menu on the screen? The bar waits for it, though the pointer is over the menu and not the bar.
     fn tray_shows(&mut self) -> bool {
@@ -1461,7 +1441,7 @@ impl App {
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
                 middle: panel == Some(true) || cargo,
-                news: pointed || shot || self.news(full),
+                news: pointed || shot || self.st.news(full),
             });
             if s.side != side {
                 // Out of sight the time stood still.
@@ -1477,13 +1457,6 @@ impl App {
                 self.after(Tick::Look, 400);
             }
         }
-    }
-    /// Has the pill something to say that is worth coming out for? Over a video only the volume is.
-    fn news(&self, full: bool) -> bool {
-        let (st, now) = (&self.st, Instant::now());
-        let shot = st.shot.is_some_and(|s| s.until > now);
-        let hint = st.hint.as_ref().is_some_and(|h| h.until > now);
-        st.volume_until.is_some_and(|t| t > now) || !full && (hint || shot || st.toast.as_ref().is_some_and(|t| t.until > now))
     }
     /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
     pub fn pointer(&self) -> (i32, i32) {
@@ -1519,7 +1492,7 @@ impl App {
 
     /// Is the bar or a panel on show?
     fn seen(&self) -> bool {
-        self.visible && !self.game && (self.shown.panel.is_some() || self.screens.iter().any(|s| s.side == Side::Here))
+        self.visible && (self.shown.panel.is_some() || self.screens.iter().any(|s| s.side == Side::Here))
     }
     /// Is there anyone to see the time, or anything that waits for it? `demand` starts it again.
     fn needs_clock(&self) -> bool {
@@ -1564,15 +1537,6 @@ impl App {
         self.clear_tray_menu();
         self.close_menu();
         self.cancel(Tick::Unhover);
-        if std::mem::take(&mut self.game) {
-            // Over a game. `look_around` steps aside again once the game is back in front.
-            self.take_keys();
-            for s in &self.screens {
-                s.vanish(false);
-                s.raise();
-            }
-            self.after(Tick::Cover, 500);
-        }
         // A screen that has just lost its bar cannot show anything.
         let monitor = monitor.filter(|m| self.screen(*m).is_some()).unwrap_or_else(|| match &self.shown.panel {
             Some(p) => p.monitor,
@@ -1771,7 +1735,7 @@ impl App {
             return;
         }
         let secs = Duration::from_secs(self.st.cfg.alerts.seconds as u64);
-        if self.st.cfg.alerts.in_pill && !self.quiet() {
+        if self.st.cfg.alerts.in_pill && !self.quiet() && !self.full() {
             self.st.toast = Some(Toast { note: n, until: Instant::now() + secs });
             self.dirty |= topic::NOTES;
         }
