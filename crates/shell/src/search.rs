@@ -1,6 +1,7 @@
 //! What typing in Start finds.
 use crate::state::*;
 use crate::ui::g;
+use crate::views::start::ROWS;
 use smooth_core::i18n::tr;
 use smooth_core::removal::Remove;
 use smooth_core::{calc, quickadd, search};
@@ -33,16 +34,23 @@ const PAGES: &[(&str, &str, char)] = &[
     ("About this PC", "ms-settings:about", g::INFO),
 ];
 
-fn hit(title: &str, sub: &str, icon: IconRef, kind: &'static str, act: Act, score: i32) -> Hit {
-    Hit { title: title.into(), sub: sub.into(), icon, act, kind, more: vec![], score }
+fn hit(title: &str, sub: &str, icon: IconRef, (kind, scope): (&'static str, Scope), act: Act, score: i32) -> Hit {
+    Hit { title: title.into(), sub: sub.into(), icon, act, kind, scope, score }
 }
 
 pub fn app_hit(st: &State, id: &str, score: i32) -> Hit {
     let key = st.cfg.bar.icons.get(id).cloned().unwrap_or(id.into());
-    let game = id.starts_with("steam:");
-    let mut h = hit(&st.app_name(id), "", IconRef::App(key), if game { tr("Game") } else { tr("App") }, Act::Launch(id.into()), score);
-    h.more = with_app(st, id).concat();
-    h
+    let kind = if id.starts_with("steam:") { tr("Game") } else { tr("App") };
+    hit(&st.app_name(id), "", IconRef::App(key), (kind, Scope::Apps), Act::Launch(id.into()), score)
+}
+/// The menu with everything else that can be done with a result.
+pub fn menu(h: &Hit) -> Option<Menu> {
+    match (&h.act, &h.icon) {
+        (Act::Launch(id), _) => Some(Menu::StartApp(id.clone())),
+        (Act::Window(_), IconRef::App(id)) if !id.is_empty() => Some(Menu::App(id.clone())),
+        (_, IconRef::File(p)) => Some(Menu::File(p.clone())),
+        _ => None,
+    }
 }
 /// Where the program of an app is.
 pub fn place(st: &State, id: &str) -> Option<(char, &'static str, Act)> {
@@ -80,18 +88,10 @@ pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
     };
     [run, v, gone]
 }
-/// After something was pinned or unpinned, with the results still on the screen.
-pub fn pins_changed(st: &mut State) {
-    let more: Vec<_> = st.results.iter().map(|h| if let Act::Launch(id) = &h.act { Some(with_app(st, id).concat()) } else { None }).collect();
-    for (h, more) in st.results.iter_mut().zip(more) {
-        h.more = more.unwrap_or(std::mem::take(&mut h.more));
-    }
-}
 pub fn file_hit(f: &smooth_platform::files::Hit) -> Hit {
     let dir = std::path::Path::new(&f.path).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
-    let mut h = hit(&f.name, &dir, IconRef::File(f.path.clone()), if f.folder { tr("Folder") } else { tr("File") }, Act::Url(f.path.clone()), 60);
-    h.more = vec![(g::FOLDER, tr("Show in folder"), Act::Reveal(f.path.clone())), (g::COPY, tr("Copy the path"), Act::Copy(f.path.clone()))];
-    h
+    let kind = if f.folder { tr("Folder") } else { tr("File") };
+    hit(&f.name, &dir, IconRef::File(f.path.clone()), (kind, Scope::Files), Act::Url(f.path.clone()), 60)
 }
 
 /// Everything that can be answered at once. Files arrive later, from `file_hit`.
@@ -103,12 +103,12 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
     let mut v = vec![];
     if let Some(x) = calc::eval(q) {
         let s = calc::show(x);
-        v.push(hit(&s, q, IconRef::Glyph(g::CALC), tr("Result"), Act::Copy(s.replace(' ', "")), 1000));
+        v.push(hit(&s, q, IconRef::Glyph(g::CALC), (tr("Result"), Scope::All), Act::Copy(s.replace(' ', "")), 1000));
     }
     let words: Vec<&str> = q.split_whitespace().collect();
     if words.len() > 1 && ["timer", "minutnik"].contains(&words[0].to_lowercase().as_str()) {
         if let Some(s) = quickadd::duration(&words[1..].join(" ")) {
-            v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::date::exact(s)), "", IconRef::Glyph(g::TIMER), tr("Command"), Act::Timer(s), 990));
+            v.push(hit(&format!("{} {}", tr("Timer"), smooth_core::date::exact(s)), "", IconRef::Glyph(g::TIMER), (tr("Command"), Scope::All), Act::Timer(s), 990));
         }
     }
     for a in &st.apps {
@@ -137,34 +137,41 @@ pub fn results(st: &State, query: &str) -> Vec<Hit> {
             continue;
         }
         if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
-            v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), tr("Command"), act, s - 30));
+            v.push(hit(tr(name), smooth_core::APP, IconRef::Glyph(glyph), (tr("Command"), Scope::Settings), act, s - 30));
         }
     }
     for (name, url, glyph) in PAGES {
         if let Some(s) = search::score(q, tr(name)).max(search::score(q, name)) {
-            v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), tr("Settings"), Act::Url(url.to_string()), s - 45));
+            v.push(hit(tr(name), tr("Windows settings"), IconRef::Glyph(*glyph), (tr("Settings"), Scope::Settings), Act::Url(url.to_string()), s - 45));
         }
     }
     for w in &st.wins {
         if q.chars().count() >= 3 {
             if let Some(s) = search::score(q, &w.title).filter(|s| *s > 100) {
                 let id = st.owner.get(&w.hwnd).cloned().unwrap_or_default();
-                v.push(hit(&w.title, &st.app_name(&id), IconRef::App(id), tr("Open window"), Act::Window(w.hwnd), s - 70));
+                v.push(hit(&w.title, &st.app_name(&id), IconRef::App(id), (tr("Open window"), Scope::Apps), Act::Window(w.hwnd), s - 70));
             }
         }
     }
-    sort(&mut v);
+    arrange(&mut v, st.scope);
     v
 }
-pub fn sort(v: &mut [Hit]) {
+/// Only what is in the scope, the best answer first. Of what fits on the panel, things of a kind are together.
+pub fn arrange(v: &mut Vec<Hit>, scope: Scope) {
+    v.retain(|h| scope == Scope::All || h.scope == scope);
     v.sort_by(|a, b| b.score.cmp(&a.score).then(a.title.len().cmp(&b.title.len())));
+    let shown = v.len().min(ROWS);
+    if shown > 2 {
+        let order: Vec<Scope> = v[1..shown].iter().map(|h| h.scope).collect();
+        v[1..shown].sort_by_key(|h| order.iter().position(|s| *s == h.scope));
+    }
 }
 /// Recompute search results after the app list changed, keeping file hits that arrived earlier.
 pub fn refresh(st: &State, query: &str, previous: &[Hit]) -> Vec<Hit> {
     let mut v = results(st, query);
     if !query.trim().is_empty() {
         v.extend(previous.iter().filter(|h| matches!(h.icon, IconRef::File(_))).cloned());
-        sort(&mut v);
+        arrange(&mut v, st.scope);
     }
     v
 }
@@ -194,15 +201,31 @@ mod tests {
         assert!(results(&st, "  ").is_empty());
     }
     #[test]
-    fn pinning_from_the_results_can_be_taken_back() {
+    fn pinning_can_be_taken_back() {
         let mut st = state();
-        st.results = results(&st, "notep");
-        let can = |st: &State, on: bool| st.results[0].more.iter().any(|m| matches!(&m.2, Act::StartPin(id, x) if id == "notepad" && *x == on));
+        let can = |st: &State, on: bool| with_app(st, "notepad").concat().iter().any(|m| matches!(&m.2, Act::StartPin(id, x) if id == "notepad" && *x == on));
         assert!(can(&st, true) && !can(&st, false));
         st.cfg.bar.start_pins = Some(vec!["notepad".into()]);
-        pins_changed(&mut st);
         assert!(can(&st, false) && !can(&st, true));
-        assert!(st.results.iter().filter(|h| !matches!(h.act, Act::Launch(_))).all(|h| h.more.is_empty()));
+    }
+    #[test]
+    fn things_of_a_kind_are_together_below_the_best_answer() {
+        let mut v: Vec<Hit> = [(90, Scope::Apps), (80, Scope::Settings), (70, Scope::Apps), (60, Scope::Files), (50, Scope::Settings), (40, Scope::Apps)]
+            .into_iter()
+            .map(|(score, scope)| hit("x", "", IconRef::Glyph(g::APPS), ("", scope), Act::None, score))
+            .collect();
+        arrange(&mut v, Scope::All);
+        assert_eq!(v.iter().map(|h| h.score).collect::<Vec<_>>(), [90, 80, 50, 70, 40, 60]);
+        arrange(&mut v, Scope::Apps);
+        assert_eq!(v.iter().map(|h| h.score).collect::<Vec<_>>(), [90, 70, 40]);
+    }
+    #[test]
+    fn apps_and_files_have_a_menu() {
+        let st = state();
+        assert!(matches!(menu(&results(&st, "notep")[0]), Some(Menu::StartApp(id)) if id == "notepad"));
+        let file = file_hit(&smooth_platform::files::Hit { name: "a.txt".into(), path: r"C:\a.txt".into(), folder: false });
+        assert!(matches!(menu(&file), Some(Menu::File(p)) if p == r"C:\a.txt"));
+        assert!(menu(&results(&st, "2+2")[0]).is_none());
     }
     #[test]
     fn an_app_can_be_found_and_removed() {

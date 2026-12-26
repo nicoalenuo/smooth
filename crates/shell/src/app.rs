@@ -445,7 +445,7 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        let measured = |i: &Island| matches!(i, Island::Memory | Island::Cpu | Island::Disk | Island::Network);
+        let measured = |i: &Island| matches!(i, Island::System | Island::Network);
         let stats = widget.is_some_and(|i| measured(&i)) || bar && self.st.cfg.bar.order.iter().any(measured);
         if stats && !self.waiting(Tick::Stats) {
             // Real numbers as soon as possible: the processor's load needs two looks.
@@ -509,8 +509,7 @@ impl App {
             }
             Tick::Stats => {
                 let top = match self.shown.panel.as_ref().map(|p| &p.what) {
-                    Some(What::Widget(Island::Memory)) => Some(true),
-                    Some(What::Widget(Island::Cpu)) => Some(false),
+                    Some(What::Widget(Island::System)) => Some(self.st.top_memory),
                     _ => None,
                 };
                 let _ = self.to.stats.send(top);
@@ -969,7 +968,7 @@ impl App {
                 if st.draft(Field::Search).trim() == q {
                     st.results.retain(|h| !matches!(h.icon, IconRef::File(_)));
                     st.results.extend(v.iter().map(crate::search::file_hit));
-                    crate::search::sort(&mut st.results);
+                    crate::search::arrange(&mut st.results, st.scope);
                     self.dirty |= topic::SEARCH;
                 }
             }
@@ -1520,7 +1519,7 @@ impl App {
         match w {
             What::Start => {
                 self.st.drafts.insert(Field::Search, TextBox::default());
-                (self.st.results, self.st.selected) = (vec![], 0);
+                (self.st.results, self.st.selected, self.st.scope) = (vec![], 0, Scope::All);
                 self.set_field(Some(Field::Search));
                 self.refresh_apps();
                 if self.st.cfg.search.recent {
@@ -1554,7 +1553,7 @@ impl App {
                 self.st.screen_day = 0;
                 self.screen_time();
             }
-            What::Widget(Island::Memory | Island::Cpu | Island::Disk | Island::Network) => {
+            What::Widget(Island::System | Island::Network) => {
                 self.st.top.clear();
                 self.later(Tick::Stats, 0);
             }
@@ -1942,9 +1941,6 @@ impl App {
         }
         if was.bar.pins != now.bar.pins || was.bar.hidden_apps != now.bar.hidden_apps {
             self.windows();
-        }
-        if was.bar.pins != now.bar.pins || was.bar.start_pins != now.bar.start_pins {
-            crate::search::pins_changed(&mut self.st);
         }
         if was.bar.icons != now.bar.icons || was.bar.magnify != now.bar.magnify || was.bar.icon_size != now.bar.icon_size {
             self.after(Tick::Restyle, 0);

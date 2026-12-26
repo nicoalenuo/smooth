@@ -207,9 +207,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Tray => tr("Tray icons"),
         Island::Pill => tr("Pill"),
         Island::Apps => tr("Apps"),
-        Island::Memory => tr("Memory"),
-        Island::Cpu => tr("Processor"),
-        Island::Disk => tr("Disks"),
+        Island::System => tr("System"),
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
         Island::ScreenTime => tr("Screen time"),
@@ -285,8 +283,8 @@ fn rows(l: &mut List, p: Page) {
                 l.island(*i, order.contains(i));
             }
             l.toggle(tr("Show all tray icons on the bar"), tr("They leave quick settings; only what does not fit stays there"), cfg.bar.all_tray, |c| c.bar.all_tray ^= true);
-            if cfg.bar.order.contains(&Island::Disk) {
-                l.pick(tr("On the disk island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
+            if cfg.bar.order.contains(&Island::System) {
+                l.pick(tr("Disk on the system island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
             l.toggle(tr("Middle-click to close an app"), tr("Closes all its windows instead of opening a new one"), cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);

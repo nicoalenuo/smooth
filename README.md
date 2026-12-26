@@ -12,7 +12,7 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 
 ## What it does
 
-**The bar** has one island per thing: apps, date and weather, memory, processor, disks, network, AI plan limits,
+**The bar** has one island per thing: apps, date and weather, the system (processor, memory and disks), network, AI plan limits,
 screen time, wallpaper. Drag islands and apps to reorder them, or drag the islands in the list under *Settings → Bar*. Icons grow under the pointer, windows show live
 previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
 screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
@@ -41,7 +41,7 @@ Drag the cards and the tabs to arrange them. The tiles of the quick settings and
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the stash if you need it later.
 
 **Start and search** open with the Windows key: apps, Steam games, settings, files (from the index Windows already keeps), sums
-and timers (`timer 10`). A right click on an app pins it, runs it as administrator, shows where
+and timers (`timer 10`). The buttons above the results narrow them down to apps, files or settings. A right click on an app, or the three dots next to it, pins it, runs it as administrator, shows where
 its file is, or uninstalls it.
 
 **Alt+Tab** shows live windows. Type to filter, press a number to jump, Delete to close.
@@ -126,7 +126,7 @@ Release build, Ryzen 7 9800X3D, Radeon RX 7900 XTX, Windows 11 build 26300, Dece
 | From starting it to seeing the bar | 120–150 ms |
 | Private memory, one 1080p screen | 25 MB; 36 MB after Start has shown its apps |
 | Private memory, three screens | 37 MB |
-| Processor while nothing is touched | 0.4–0.9 % of one core (of sixteen), with the memory, processor and disk islands on |
+| Processor while nothing is touched | 0.4–0.9 % of one core (of sixteen), with processor, memory and disk on the bar |
 | The guard process | under 1 MB |
 
 The interface sleeps between events, and the compositor moves things at the refresh rate of each screen without it. Processor

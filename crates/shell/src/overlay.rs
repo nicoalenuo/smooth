@@ -951,7 +951,7 @@ mod tests {
                 assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
             }
             assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));
-            assert_eq!(grows_from(&st, &What::Widget(Island::Cpu)), None);
+            assert_eq!(grows_from(&st, &What::Widget(Island::System)), None);
         }
     }
     #[test]

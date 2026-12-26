@@ -8,10 +8,13 @@ const PAD: f32 = 18.0;
 const COLS: usize = 6;
 const TILE: f32 = 92.0;
 pub const ROWS: usize = 7;
-const ROW: f32 = 50.0;
-/// The card next to the results: its picture, names and button, and a line for everything else that can be done.
-const CARD: f32 = 198.0;
-const LINE: f32 = 34.0;
+const ROW: f32 = 42.0;
+/// The first result is larger than the others.
+const BEST: f32 = 62.0;
+const HEAD: f32 = 26.0;
+const CHIPS: f32 = 30.0;
+/// Room for the most there can be: the chips, the best answer, and the others in three groups.
+const FOUND: f32 = CHIPS + 8.0 + HEAD + BEST + 3.0 * HEAD + (ROWS - 1) as f32 * ROW;
 
 /// What is pinned in Start: the user's choice, or else the taskbar's pins.
 pub fn pinned(st: &State) -> Vec<String> {
@@ -33,18 +36,15 @@ fn searching(st: &State) -> bool {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    if searching(st) {
-        let list = (st.results.len().min(ROWS) as f32 * ROW).max(CARD + 3.0 * LINE);
-        // Enough for any of them, so that it stays as it is while going through the list.
-        let list = st.results.iter().take(ROWS).map(|h| CARD + h.more.len() as f32 * LINE).fold(list, f32::max);
-        return (800.0f32.min(ctx.w - 24.0), PAD + 48.0 + 12.0 + list + PAD);
-    }
     let pins = pinned(st).len().div_ceil(COLS).clamp(1, 3) as f32;
     let recent = if st.cfg.search.recent { st.recent.len().min(6).div_ceil(2) as f32 } else { 0.0 };
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
     let apps = if listed(st).is_empty() { 0.0 } else { 34.0 + 2.4 * TILE };
     let list = 30.0 + pins * TILE + if recent > 0.0 { 34.0 + recent * 48.0 } else { 0.0 } + apps;
-    (640.0, (PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD).min(ctx.h - 24.0))
+    let whole = PAD + 48.0 + 12.0 + list + 10.0 + 40.0 + PAD;
+    // Typing turns one into the other in place, so neither the results nor their number change the size.
+    let whole = if searching(st) { whole.max(PAD + 48.0 + 12.0 + FOUND + PAD) } else { whole };
+    (640.0f32.min(ctx.w - 24.0), whole.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
@@ -140,63 +140,64 @@ pub fn body(ui: &mut Ui) {
 
 fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let mut side = a.cut_right(a.w * 0.4);
-    a.cut_right(14.0);
+    let mut chips = a.cut_top(CHIPS);
+    a.cut_top(8.0);
+    for (scope, name) in [(Scope::All, tr("All")), (Scope::Apps, tr("Apps")), (Scope::Files, tr("Files")), (Scope::Settings, tr("Settings"))] {
+        if scope == Scope::Files && !st.cfg.search.files {
+            continue;
+        }
+        let r = chips.cut_left(ui.p.measure(name, 12.5, 600).ceil() + 28.0);
+        chips.cut_left(6.0);
+        let on = st.scope == scope;
+        ui.p.fill(r, CHIPS / 2.0, if on { c.accent } else { c.track });
+        ui.center(name, r, 12.5, 600, if on { c.on_accent } else { c.text });
+        ui.spot(r, name, CHIPS / 2.0, Act::Scope(scope)).role = Role::Radio(on);
+    }
     if st.results.is_empty() {
         ui.empty(a, g::SEARCH, tr("Nothing found"), st.draft(Field::Search));
         return;
     }
+    let mut group = None;
     for (i, h) in st.results.iter().take(ROWS).enumerate() {
-        let r = a.cut_top(ROW);
-        let q = r.inset(0.0, 1.5);
+        let best = i == 0;
+        if best || group != Some(h.scope) {
+            let name = match h.scope {
+                _ if best => tr("Best match"),
+                Scope::All => tr("Result"),
+                Scope::Apps => tr("Apps"),
+                Scope::Files => tr("Files"),
+                Scope::Settings => tr("Settings"),
+            };
+            ui.text(name, a.cut_top(HEAD).inset(10.0, 0.0), 12.5, 600, c.dim);
+        }
+        group = (!best).then_some(h.scope);
+        let q = a.cut_top(if best { BEST } else { ROW }).inset(0.0, 1.0);
         if i == st.selected {
             ui.out.ring = Some((q, 13.0));
         }
+        let menu = crate::search::menu(h).map(|m| Act::Open(What::Menu(m)));
         let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), 13.0, Act::Result(i));
         s.role = Role::Radio(i == st.selected);
-        s.alt = match (&h.act, &h.icon) {
-            (Act::Launch(id), _) => Act::Open(What::Menu(Menu::StartApp(id.clone()))),
-            (_, IconRef::File(p)) => Act::Open(What::Menu(Menu::File(p.clone()))),
-            _ => Act::None,
-        };
+        s.alt = menu.clone().unwrap_or(Act::None);
         let mut r = q.inset(10.0, 0.0);
-        ui.picture(&h.icon, r.cut_left(30.0).center(28.0, 28.0));
+        let size = if best { 38.0 } else { 26.0 };
+        ui.picture(&h.icon, r.cut_left(size).center(size, size));
         r.cut_left(12.0);
-        let w = ui.p.measure(h.kind, 11.5, 400) + 4.0;
-        ui.right(h.kind, r.cut_right(w), 11.5, 400, c.faint);
-        r.cut_right(8.0);
-        if h.sub.is_empty() {
-            ui.text(&h.title, r, 13.5, 600, c.text);
+        if let Some(act) = menu {
+            ui.icon_button(r.cut_right(30.0).center(30.0, 30.0), g::MORE, tr("More options"), act);
+            r.cut_right(8.0);
+        }
+        let sub = match h.sub.as_str() {
+            "" if best => h.kind.to_string(),
+            s if best => format!("{} · {s}", h.kind),
+            s => s.to_string(),
+        };
+        let (big, small) = if best { (15.0, 12.0) } else { (13.0, 11.5) };
+        if sub.is_empty() {
+            ui.text(&h.title, r, big, 600, c.text);
         } else {
-            ui.text(&h.title, rect(r.x, r.y + 5.0, r.w, 20.0), 13.5, 600, c.text);
-            ui.text(&h.sub, rect(r.x, r.y + 24.0, r.w, 17.0), 11.5, 400, c.dim);
+            ui.text(&h.title, rect(r.x, r.cy() - 19.0, r.w, 20.0), big, 600, c.text);
+            ui.text(&sub, rect(r.x, r.cy() + 1.0, r.w, 17.0), small, 400, c.dim);
         }
-    }
-    let Some(h) = st.results.get(st.selected) else { return };
-    ui.card(side);
-    side = side.inset(14.0, 16.0);
-    let file = matches!(h.icon, IconRef::File(_));
-    let pic = side.cut_top(if file { 76.0 } else { 62.0 });
-    match &h.icon {
-        IconRef::File(p) => ui.picture(&IconRef::File(format!("preview:{p}")), pic.center(110.0, 72.0)),
-        i => ui.picture(i, pic.center(58.0, 58.0)),
-    }
-    side.cut_top(10.0);
-    ui.center(&h.title, side.cut_top(24.0), 16.0, 600, c.text);
-    ui.center(if h.sub.is_empty() { h.kind } else { &h.sub }, side.cut_top(20.0), 12.0, 400, c.dim);
-    side.cut_top(12.0);
-    ui.button(side.cut_top(36.0), None, tr("Open"), Kind::Primary, Act::Result(st.selected));
-    for (gl, l, act) in &h.more {
-        if side.h < LINE {
-            break;
-        }
-        side.cut_top(2.0);
-        let mut r = side.cut_top(32.0);
-        let bad = *gl == g::DELETE;
-        ui.spot(r, l, 10.0, act.clone());
-        r.cut_left(10.0);
-        ui.p.icon(*gl, r.cut_left(18.0), 14.0, if bad { c.bad } else { c.dim });
-        r.cut_left(10.0);
-        ui.text(l, r, 13.0, 400, if bad { c.bad } else { c.text });
     }
 }

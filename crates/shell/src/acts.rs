@@ -232,6 +232,16 @@ impl App {
                 }
             }
 
+            Act::Scope(s) => {
+                self.st.scope = s;
+                self.edited(Field::Search);
+            }
+            Act::TopBy(memory) => {
+                self.st.top_memory = memory;
+                self.later(Tick::Stats, 0);
+                self.dirty |= topic::STATS;
+            }
+
             Act::Session(s) => {
                 self.close(false);
                 self.save();

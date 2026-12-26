@@ -42,6 +42,7 @@ const PACKAGE_NAME: PROPERTYKEY = package(21);
 
 /// Shortcuts that hand something to a common program, such as a prepared command prompt, must
 /// not claim every window of that program. The flag says whether the shortcut has arguments.
+/// Where the program is stays known.
 fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
     let windows = std::env::var("SystemRoot").unwrap_or_default().to_lowercase();
     let plain: std::collections::HashSet<String> = v.iter().filter(|a| !a.1).map(|a| a.0.target.to_lowercase()).collect();
@@ -49,6 +50,7 @@ fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
         .map(|(mut a, args)| {
             let t = a.target.to_lowercase();
             if args && (t.starts_with(&windows) || plain.contains(&t)) {
+                a.place = Path::new(&a.target).parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
                 a.target.clear();
             }
             a
@@ -515,6 +517,7 @@ mod tests {
         let cmd = format!("{}\\system32\\cmd.exe", std::env::var("SystemRoot").unwrap());
         let v = own_targets(vec![(a("Build prompt", &cmd), true), (a("Mail", r"C:\B\brave.exe"), true), (a("Brave", r"C:\B\brave.exe"), false), (a("Discord", r"C:\D\Update.exe"), true)]);
         assert_eq!(v.iter().map(|a| a.target.is_empty()).collect::<Vec<_>>(), [true, true, false, false]);
+        assert_eq!((v[1].place.as_str(), v[2].place.as_str()), (r"C:\B", ""));
     }
     #[test]
     fn dir_watcher_hears_added_and_removed_shortcuts() {

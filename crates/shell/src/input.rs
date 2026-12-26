@@ -459,7 +459,7 @@ impl App {
                 match button {
                     Button::Left => self.act(spot.act, at),
                     Button::Right => {
-                        // The menu is about this one, so the card next to the results should be too.
+                        // The menu is about this one, so it should be the chosen one too.
                         if let Act::Result(i) = spot.act {
                             self.st.selected = i;
                             self.dirty |= topic::SEARCH;
@@ -850,7 +850,10 @@ impl App {
                 if searching {
                     let hit = self.st.results.get(self.st.selected).cloned();
                     if let Some(h) = hit {
-                        let admin = h.more.iter().find(|m| ctrl && matches!(m.2, Act::Admin(_))).map(|m| m.2.clone());
+                        let admin = match &h.act {
+                            Act::Launch(id) if ctrl && !id.starts_with("steam:") => Some(Act::Admin(id.clone())),
+                            _ => None,
+                        };
                         self.act(admin.unwrap_or(h.act), self.keyboard());
                     }
                 } else if let Some(f) = self.st.field {

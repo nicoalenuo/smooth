@@ -42,7 +42,7 @@ choice!(
     Seat { Bar, Panel, Hidden }
 );
 choice!(
-    /// What the disk island tells: the space that is left, or how busy the drive is.
+    /// What the system island tells of the disk: the space that is left, or how busy the drive is.
     DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
@@ -87,9 +87,9 @@ pub enum Island {
     Status,
     Pill,
     Apps,
-    Memory,
-    Cpu,
-    Disk,
+    /// Processor, memory and disks, which used to have an island each.
+    #[serde(alias = "memory", alias = "cpu", alias = "disk")]
+    System,
     Network,
     Ai,
     ScreenTime,
@@ -99,7 +99,7 @@ pub enum Island {
 
 impl Island {
     pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Pill, Island::Apps, Island::Memory, Island::Cpu, Island::Disk, Island::Network, Island::Ai, Island::ScreenTime, Island::Wallpaper, Island::Tray];
+        &[Island::Status, Island::Pill, Island::Apps, Island::System, Island::Network, Island::Ai, Island::ScreenTime, Island::Wallpaper, Island::Tray];
     /// The pill and the apps are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Apps | Island::Status)
@@ -322,7 +322,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![Disk, Memory, Cpu, Status, Pill, Apps, Ai],
+            order: vec![System, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -546,7 +546,13 @@ mod tests {
         assert_eq!((c.home.calendar, c.home.timer, c.search.recent, c.search.files), (false, true, false, true));
         // An island that is gone does not take the arrangement of the others with it.
         let c = Config::parse("[bar]\norder = [\"github\", \"cpu\", \"apps\", \"pill\", \"status\"]\n[alerts]\nagents = \"all\"\nseconds = 9\n[feeds]\ngithub = \"ada\"\n");
-        assert_eq!((c.bar.order, c.alerts.seconds), (vec![Island::Cpu, Island::Apps, Island::Pill, Island::Status], 9));
+        assert_eq!((c.bar.order, c.alerts.seconds), (vec![Island::System, Island::Apps, Island::Pill, Island::Status], 9));
+    }
+    #[test]
+    fn three_islands_became_one() {
+        let c = Config::parse("[bar]\norder = [\"disk\", \"memory\", \"cpu\", \"apps\", \"pill\", \"tray\", \"status\"]\n");
+        assert_eq!(c.bar.order, [Island::System, Island::Apps, Island::Pill, Island::Tray, Island::Status]);
+        assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]
     fn limits_count_down_unless_told_otherwise() {

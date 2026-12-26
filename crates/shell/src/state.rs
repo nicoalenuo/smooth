@@ -199,6 +199,10 @@ pub enum Act {
     Submit(Field),
     Slide(Slide),
     Result(usize),
+    /// Find only things of this kind.
+    Scope(Scope),
+    /// Whether the programs in the system panel are listed by memory, or else by processor.
+    TopBy(bool),
     Session(Session),
     Wifi(bool),
     Bluetooth(bool),
@@ -236,6 +240,16 @@ pub enum IconRef {
     File(String),
 }
 
+/// What the search looks for, and what kind of thing a result is. `All`: neither of the others, such as a sum.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Scope {
+    #[default]
+    All,
+    Apps,
+    Files,
+    Settings,
+}
+
 #[derive(Clone)]
 pub struct Hit {
     pub title: String,
@@ -243,8 +257,7 @@ pub struct Hit {
     pub icon: IconRef,
     pub act: Act,
     pub kind: &'static str,
-    /// Further things to do: glyph, name, action.
-    pub more: Vec<(char, &'static str, Act)>,
+    pub scope: Scope,
     pub score: i32,
 }
 
@@ -379,6 +392,7 @@ pub struct State {
     pub cpu: VecDeque<f32>,
     pub traffic: VecDeque<(f32, f32)>,
     pub top: Vec<os::stats::Process>,
+    pub top_memory: bool,
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
@@ -410,6 +424,7 @@ pub struct State {
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
+    pub scope: Scope,
     /// The tile that is being dragged.
     pub moving: Option<Tile>,
     /// Which of them is chosen, in search and in the switcher.
@@ -473,6 +488,7 @@ impl State {
             cpu: Default::default(),
             traffic: Default::default(),
             top: vec![],
+            top_memory: false,
             notes: vec![],
             notes_denied: false,
             unfolded: Default::default(),
@@ -499,6 +515,7 @@ impl State {
             drafts: Default::default(),
             field: None,
             results: vec![],
+            scope: Scope::All,
             moving: None,
             selected: 0,
             screen_day: 0,

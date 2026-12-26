@@ -84,12 +84,13 @@ pub fn draw(ui: &mut Ui, i: Island) {
 fn detail(st: &State, i: Island) -> String {
     let s = &st.stats;
     match i {
-        Island::Memory if s.mem_total > 0 => format!("{}, {}", percent(s.mem_used as f32 / s.mem_total as f32), bytes(s.mem_used)),
-        Island::Cpu => percent(s.cpu),
-        Island::Disk => s.disks.first().map_or(String::new(), |d| match st.cfg.bar.disk {
-            DiskShows::Free => format!("{}: {} {}", d.letter, bytes(d.free), tr("free")),
-            DiskShows::Activity => format!("{}: {} {}", d.letter, percent(d.busy), tr("active")),
-        }),
+        Island::System => {
+            let disk = s.disks.first().map(|d| match st.cfg.bar.disk {
+                DiskShows::Free => format!(", {}: {} {}", d.letter, bytes(d.free), tr("free")),
+                DiskShows::Activity => format!(", {}: {} {}", d.letter, percent(d.busy), tr("active")),
+            });
+            format!("{} {}, {} {}{}", tr("Processor"), percent(s.cpu), tr("Memory"), percent(memory(s)), disk.unwrap_or_default())
+        }
         Island::Network => format!("{} {}, {} {}", tr("Download"), speed(s.down), tr("Upload"), speed(s.up)),
         Island::Ai => {
             let all: Vec<_> = on_bar(st).map(|(p, w)| format!("{} {}", p.name, percent(st.cfg.ai.shown(w.used / 100.0)))).collect();
@@ -122,9 +123,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
             Pill::Idle => (tr("Music").to_string(), Act::Toggle(What::Music)),
             _ => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
-        Island::Memory => w("Memory"),
-        Island::Cpu => w("Processor"),
-        Island::Disk => w("Disks"),
+        Island::System => w("System"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::ScreenTime => w("Screen time"),
@@ -139,6 +138,10 @@ fn on_bar(st: &State) -> impl Iterator<Item = (&smooth_core::usage::Plan, smooth
     st.accounts.iter().zip(seats).filter(|x| x.1 == smooth_core::config::Seat::Bar).filter_map(|(p, _)| Some((p, p.main(st.cfg.ai.number, utc(st))?)))
 }
 
+/// How much of the memory is in use, 0–1.
+pub fn memory(s: &smooth_platform::stats::Stats) -> f32 {
+    s.mem_used as f32 / s.mem_total.max(1) as f32
+}
 pub fn percent(v: f32) -> String {
     format!("{}%", (v.clamp(0.0, 1.0) * 100.0).round() as u32)
 }
@@ -322,43 +325,27 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     }
     f.gap(10.0);
     match i {
-        Island::Memory => {
+        Island::System => {
             let s = &st.stats;
-            let v = if s.mem_total > 0 { s.mem_used as f32 / s.mem_total as f32 } else { 0.0 };
-            gauge(f, v, g::MEMORY);
-            f.gap(8.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            f.gap(6.0);
-            f.sized(&bytes(s.mem_used), &bytes(s.mem_total), 12.5, 400, c.dim);
-        }
-        Island::Cpu => {
-            let v = st.stats.cpu;
-            f.icon(g::CPU, 15.0, c.dim);
-            f.gap(7.0);
-            f.sized(&percent(v), "88%", 13.0, 600, c.text);
-            f.gap(8.0);
-            f.add(52.0, |ui, r| {
-                let mut h: Vec<f32> = st.cpu.iter().copied().collect();
-                while h.len() < 30 {
-                    h.insert(0, 0.0);
-                }
-                ui.p.chart(rect(r.x, 11.0, r.w, r.h - 22.0), &h[h.len() - 30..], 1.6, load_color(&c, v), true);
-            });
-        }
-        Island::Disk => {
+            for (glyph, v) in [(g::CPU, s.cpu), (g::MEMORY, memory(s))] {
+                gauge(f, v, glyph);
+                f.gap(7.0);
+                f.sized(&percent(v), "88%", 13.0, 600, c.text);
+                f.gap(9.0);
+            }
             let d = st.stats.disks.first().cloned().unwrap_or_default();
             match st.cfg.bar.disk {
                 DiskShows::Free => {
                     let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
                     gauge(f, v, g::DISK);
-                    f.gap(8.0);
+                    f.gap(7.0);
                     f.text(&bytes(d.free), 13.0, 600, c.text);
                     f.gap(5.0);
                     f.text(tr("free"), 12.5, 400, c.dim);
                 }
                 DiskShows::Activity => {
                     gauge(f, d.busy, g::DISK);
-                    f.gap(8.0);
+                    f.gap(7.0);
                     f.sized(&percent(d.busy), "88%", 13.0, 600, c.text);
                 }
             }
