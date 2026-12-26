@@ -316,10 +316,16 @@ pub fn weather(link: &Link, t: &Town) {
 }
 pub fn towns(link: &Link, name: &str) {
     let lang = smooth_core::i18n::lang().code();
-    let url = format!("https://geocoding-api.open-meteo.com/v1/search?count=6&language={lang}&name={}", smooth_core::search::encode(name));
+    let ask = move |name: &str, count: u32| {
+        let url = format!("https://geocoding-api.open-meteo.com/v1/search?count={count}&language={lang}&name={}", smooth_core::search::encode(name));
+        os::web::get(&url).ok().map(|j| feeds::towns(&j))
+    };
     let link = link.clone();
     let name = name.to_string();
-    thread("towns", move || link.send(Msg::Towns(name, os::web::get(&url).ok().map(|j| feeds::towns(&j)))));
+    thread("towns", move || {
+        let found = feeds::find_towns(&name, ask);
+        link.send(Msg::Towns(name, found))
+    });
 }
 /// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
 pub fn calendars(link: &Link, urls: Vec<String>) {

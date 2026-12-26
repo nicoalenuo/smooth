@@ -26,6 +26,26 @@ pub fn towns(json: &str) -> Vec<Town> {
         .collect()
 }
 
+/// The towns meant by `text`. Open-Meteo knows names only, so if nothing is called that, the last words may say where
+/// the town is: "Minas Lavalleja". `ask` takes a name and how many answers are wanted.
+pub fn find_towns(text: &str, ask: impl Fn(&str, u32) -> Option<Vec<Town>>) -> Option<Vec<Town>> {
+    let found = ask(text, 6)?;
+    if !found.is_empty() {
+        return Some(found);
+    }
+    let plain = |s: &str| s.chars().map(crate::search::fold).collect::<String>().to_lowercase();
+    let words: Vec<&str> = text.split([' ', ',']).filter(|w| !w.is_empty()).collect();
+    for n in (1..words.len()).rev().take(3) {
+        let place: Vec<_> = words[n..].iter().map(|w| plain(w)).collect();
+        let mut all = ask(&words[..n].join(" "), 100)?;
+        all.retain(|t| place.iter().all(|w| plain(&t.region).contains(w)));
+        if !all.is_empty() {
+            return Some(all);
+        }
+    }
+    Some(vec![])
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sky {
     Clear,
@@ -106,6 +126,21 @@ mod tests {
         );
         assert_eq!(t[1].region, "Ontario, Canada");
         assert!(towns("{}").is_empty() && towns("x").is_empty());
+    }
+    #[test]
+    fn a_town_may_be_followed_by_where_it_is() {
+        let town = |name: &str, region: &str| Town { name: name.into(), region: region.into(), lat: 0.0, lon: 0.0 };
+        let all = [town("Minas", "Departamento de Lavalleja, Uruguay"), town("Minas", "Provincia de Camagüey, Cuba"), town("San José", "Costa Rica")];
+        let ask = |name: &str, _: u32| Some(all.iter().filter(|t| t.name == name).cloned().collect::<Vec<_>>());
+        let find = |s: &str| find_towns(s, ask).unwrap();
+        assert_eq!(find("Minas").len(), 2);
+        for s in ["Minas Lavalleja", "Minas, lavalleja", "Minas Lavalleja Uruguay", "Minas uru"] {
+            assert_eq!(find(s), all[..1], "{s}");
+        }
+        assert_eq!(find("Minas camaguey"), all[1..2]);
+        assert_eq!(find("San José Costa Rica"), all[2..]);
+        assert!(find("Minas Francia").is_empty() && find("").is_empty());
+        assert!(find_towns("Minas Lavalleja", |_, _| None).is_none(), "no network is not the same as no town");
     }
     #[test]
     fn reads_weather() {
