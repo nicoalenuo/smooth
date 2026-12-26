@@ -798,6 +798,10 @@ impl App {
         let Some(n) = self.index(h) else { return };
         let (x, y) = self.screens[n].point(x, y);
         let Some((slot, place)) = self.screens[n].hit(&self.st, x, y) else { return };
+        // What a menu belongs to stays where it is.
+        if self.shown.menu.is_some() && slot != Slot::Menu {
+            return;
+        }
         let app = match place.and_then(|p| self.screens[n].spot(slot, p)).map(|s| &s.0.act) {
             Some(Act::App(id)) if slot == Slot::Bar(Island::Apps) => Some(id.clone()),
             _ => None,
