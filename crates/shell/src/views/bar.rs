@@ -8,11 +8,15 @@ use smooth_core::config::{Ai, Count, Detail, DiskShows, Island};
 use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
+use smooth_core::tasks::Progress;
 use smooth_core::{rect, Rect};
+use std::rc::Rc;
 
 /// Every island is as tall as the others, the pill included.
 pub const H: f32 = 40.0;
 pub const SLOT: f32 = 42.0;
+/// How wide the bar below an app is that shows how far something is.
+const FAR: f32 = 28.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -508,13 +512,32 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             s.tip = Some(name.clone());
             s.drag = Some(t.id.clone());
             s.pic = s.drag.clone();
+            let far = Progress::of(t.windows.iter().filter_map(|w| st.progress.get(w).copied()));
+            s.detail = far.and_then(Progress::value).map_or(String::new(), |v| format!("{:.0}%", v * 100.0));
             let icon = rect(r.cx() - icon / 2.0, r.cy() - icon / 2.0 - 1.0, icon, icon);
             let draw = match ui.st.icon(&t.id) {
                 Some(b) => Drawn::Icon(b, 1.0),
                 None => Drawn::Letter(name),
             };
+            // Of several windows the one that spoke last.
+            let sign = st.signs.iter().rev().find(|s| t.windows.contains(&s.0));
+            let draw = sign.map_or(draw.clone(), |s| Drawn::Signed(Rc::new(draw), s.1.clone()));
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
-            if !t.windows.is_empty() {
+            if let Some(p) = far {
+                let (v, col) = match p {
+                    Progress::Busy => (1.0, c.accent.alpha(0.5)),
+                    Progress::Going(v) => (v, c.accent),
+                    Progress::Paused(v) => (v, c.warn),
+                    Progress::Failed(v) => (v, c.bad),
+                };
+                let all = rect(r.cx() - FAR / 2.0, r.bottom() - 6.0, FAR, 3.4);
+                let done = (all.w * v).max(all.h);
+                ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(all.x, all.y, done, all.h), draw: Drawn::Dot(col), magnify: false });
+                let rest = all.w - done - 1.5;
+                if rest >= all.h {
+                    ui.out.sprites.push(Sprite { key: format!("rest:{}", t.id), r: rect(all.right() - rest, all.y, rest, all.h), draw: Drawn::Dot(c.track), magnify: false });
+                }
+            } else if !t.windows.is_empty() {
                 let w = if on {
                     16.0
                 } else if t.windows.len() > 1 {

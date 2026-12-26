@@ -37,6 +37,55 @@ pub fn arrange(order: &mut Vec<String>, pins: &[String], windows: &[(isize, Stri
     order.iter().map(|id| Task { id: id.clone(), windows: windows.iter().filter(|w| w.1 == *id).map(|w| w.0).collect(), pinned: pins.contains(id) }).collect()
 }
 
+/// How far something is that a window does, as its program tells the taskbar.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Progress {
+    /// Nobody knows how long it takes.
+    Busy,
+    Going(f32),
+    Paused(f32),
+    Failed(f32),
+}
+impl Progress {
+    /// It is this far now. Something that is paused or has failed stays so.
+    pub fn at(was: Option<Progress>, v: f32) -> Progress {
+        // No finer than can be seen.
+        let v = (v.clamp(0.0, 1.0) * 100.0).round() / 100.0;
+        match was {
+            Some(Progress::Paused(_)) => Progress::Paused(v),
+            Some(Progress::Failed(_)) => Progress::Failed(v),
+            _ => Progress::Going(v),
+        }
+    }
+    /// It is in this state now, one of the `TBPFLAG` of Windows. What fails without having said how far it was fills the bar.
+    pub fn turned(was: Option<Progress>, flag: i32) -> Option<Progress> {
+        let v = was.and_then(Progress::value);
+        match flag {
+            0 => None,
+            1 => Some(Progress::Busy),
+            4 => Some(Progress::Failed(v.unwrap_or(1.0))),
+            8 => Some(Progress::Paused(v.unwrap_or(1.0))),
+            _ => Some(Progress::Going(v.unwrap_or(0.0))),
+        }
+    }
+    pub fn value(self) -> Option<f32> {
+        match self {
+            Progress::Busy => None,
+            Progress::Going(v) | Progress::Paused(v) | Progress::Failed(v) => Some(v),
+        }
+    }
+    /// One for all windows of an app: the worst, and of those the one that has the longest way to go.
+    pub fn of(all: impl Iterator<Item = Progress>) -> Option<Progress> {
+        let rank = |p: &Progress| match p {
+            Progress::Failed(_) => 0,
+            Progress::Paused(_) => 1,
+            Progress::Going(_) => 2,
+            Progress::Busy => 3,
+        };
+        all.min_by(|a, b| rank(a).cmp(&rank(b)).then(a.value().unwrap_or(0.0).total_cmp(&b.value().unwrap_or(0.0))))
+    }
+}
+
 /// The window of an app to bring forward when one of its messages is clicked: the one in use, or else the
 /// one that was used last. `windows` are front to back.
 pub fn to_show(windows: &[isize], active: isize) -> Option<isize> {
@@ -305,5 +354,17 @@ mod tests {
         assert_eq!(match_app("", r"C:\L\Discord\app-1.0\Tool.exe", &apps), None);
         assert_eq!(match_app("Unknown", r"C:\L\tool.exe", &apps), None);
         assert_eq!(match_app("", "", &[("a", "")]), None);
+    }
+
+    #[test]
+    fn progress_is_what_windows_would_show() {
+        use Progress::*;
+        assert_eq!((Progress::at(None, 0.301), Progress::at(Some(Busy), 2.0)), (Going(0.3), Going(1.0)));
+        assert_eq!(Progress::at(Some(Paused(0.2)), 0.4), Paused(0.4));
+        assert_eq!([0, 1, 2, 4, 8].map(|f| Progress::turned(Some(Going(0.5)), f)), [None, Some(Busy), Some(Going(0.5)), Some(Failed(0.5)), Some(Paused(0.5))]);
+        assert_eq!((Progress::turned(None, 4), Progress::turned(None, 2)), (Some(Failed(1.0)), Some(Going(0.0))));
+        assert_eq!(Progress::of([Going(0.2), Failed(0.9), Busy].into_iter()), Some(Failed(0.9)));
+        assert_eq!(Progress::of([Busy, Going(0.7), Going(0.4)].into_iter()), Some(Going(0.4)));
+        assert_eq!(Progress::of(std::iter::empty()), None);
     }
 }

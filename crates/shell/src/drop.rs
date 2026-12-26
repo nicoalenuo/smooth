@@ -3,7 +3,7 @@ use crate::win::{push, Ev};
 use smooth_platform::clipboard;
 use smooth_platform::util::hwnd;
 use std::cell::Cell;
-use std::sync::atomic::Ordering::Relaxed;
+use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::ScreenToClient;
@@ -11,6 +11,9 @@ use windows::Win32::System::Com::*;
 use windows::Win32::System::Ole::*;
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Shell::*;
+
+/// It is over an app, which only opens the way to the windows behind: nothing can be dropped there.
+pub static PASSING: AtomicBool = AtomicBool::new(false);
 
 #[implement(IDropTarget)]
 struct Target {
@@ -50,7 +53,7 @@ impl Target {
         (p.x, p.y)
     }
     fn effect(&self) -> DROPEFFECT {
-        if self.good.get() {
+        if self.good.get() && !PASSING.load(Relaxed) {
             DROPEFFECT_COPY
         } else {
             DROPEFFECT_NONE
@@ -67,9 +70,7 @@ impl IDropTarget_Impl for Target_Impl {
                 let _ = h.DragEnter(hwnd(self.win), d, &POINT { x: pt.x, y: pt.y }, self.effect());
             }
         }
-        if self.good.get() {
-            push(Ev::Drag(self.win, Some(self.over(pt))));
-        }
+        push(Ev::Drag(self.win, Some(self.over(pt)), self.good.get()));
         Ok(())
     }
     fn DragOver(&self, _: MODIFIERKEYS_FLAGS, pt: &POINTL, out: *mut DROPEFFECT) -> Result<()> {
@@ -79,9 +80,7 @@ impl IDropTarget_Impl for Target_Impl {
                 let _ = h.DragOver(&POINT { x: pt.x, y: pt.y }, self.effect());
             }
         }
-        if self.good.get() {
-            push(Ev::Drag(self.win, Some(self.over(pt))));
-        }
+        push(Ev::Drag(self.win, Some(self.over(pt)), self.good.get()));
         Ok(())
     }
     fn DragLeave(&self) -> Result<()> {
@@ -90,9 +89,7 @@ impl IDropTarget_Impl for Target_Impl {
                 let _ = h.DragLeave();
             }
         }
-        if self.good.get() {
-            push(Ev::Drag(self.win, None));
-        }
+        push(Ev::Drag(self.win, None, self.good.get()));
         Ok(())
     }
     fn Drop(&self, d: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, pt: &POINTL, out: *mut DROPEFFECT) -> Result<()> {

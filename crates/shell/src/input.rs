@@ -14,6 +14,7 @@ use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item, move_to};
 use smooth_core::Rect;
 use smooth_platform::{audio, clipboard, keys, util, wins};
+use std::sync::atomic::Ordering::Relaxed;
 use std::time::Instant;
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 
@@ -54,6 +55,15 @@ pub enum Grab {
     /// A window hanging on the pointer by its picture.
     Window,
 }
+
+/// What something from another program is dragged over: an app, the screen and its place there, or a window of one.
+#[derive(Clone, PartialEq)]
+pub enum Over {
+    App(String, isize, Rect),
+    Window(isize),
+}
+/// How long it has to rest there, in milliseconds.
+const SPRING: u64 = 400;
 
 /// Pointer travel that turns a click into a drag.
 const APP_DRAG: f32 = 5.0;
@@ -1231,23 +1241,65 @@ impl App {
 
     // Dragging from other programs.
 
-    pub fn dragged(&mut self, h: isize, at: Option<(i32, i32)>) {
+    pub fn dragged(&mut self, h: isize, at: Option<(i32, i32)>, good: bool) {
         let Some(n) = self.index(h) else { return };
-        match at {
-            Some((x, y)) => {
-                self.at_the_edge(n);
-                let (x, y) = self.screens[n].point(x, y);
-                let on_pill = matches!(self.screens[n].hit(&self.st, x, y), Some((Slot::Bar(Island::Pill), _)));
-                if on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
-                    (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
-                    if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
-                        self.open_soft(What::Home, m, r);
-                    }
-                }
-                self.cancel(Tick::Unhover);
+        // What comes from the stash is not wanted back, and the panel it was in looks after itself.
+        let ours = crate::take::OURS.load(Relaxed);
+        let Some((x, y)) = at else {
+            self.over(None);
+            if !ours || matches!(self.panel(), Some(What::Windows(_))) {
+                self.after(Tick::Unhover, 350);
             }
-            None => self.after(Tick::Unhover, 350),
+            return;
+        };
+        if !ours {
+            self.last = (self.screens[n].m.x + x, self.screens[n].m.y + y);
+            self.at_the_edge(n);
         }
+        let (x, y) = self.screens[n].point(x, y);
+        let hit = self.screens[n].hit(&self.st, x, y);
+        let on_pill = matches!(hit, Some((Slot::Bar(Island::Pill), _)));
+        if good && on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
+            (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
+            if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
+                self.open_soft(What::Home, m, r);
+            }
+        }
+        self.cancel(Tick::Unhover);
+        let spot = hit.and_then(|(slot, p)| self.screens[n].spot(slot, p?));
+        self.over(spot.and_then(|(s, r)| match &s.act {
+            Act::App(id) => Some(Over::App(id.clone(), self.screens[n].m.id, r)),
+            Act::Window(w) => Some(Over::Window(*w)),
+            _ => None,
+        }));
+    }
+    /// Windows tells where it is again and again, also when it rests.
+    fn over(&mut self, o: Option<Over>) {
+        if self.spring == o {
+            return;
+        }
+        crate::drop::PASSING.store(o.is_some(), Relaxed);
+        self.cancel(Tick::Spring);
+        if o.is_some() {
+            self.after(Tick::Spring, SPRING);
+        }
+        self.spring = o;
+    }
+    /// It has rested there: bring the window forward, so that it can be dropped in it. Several are shown to choose from.
+    pub fn sprung(&mut self) {
+        match self.spring.clone() {
+            Some(Over::App(id, monitor, r)) => match self.windows_of(&id, monitor)[..] {
+                [] => {}
+                [w] => self.bring(w),
+                _ => self.open_soft(What::Windows(id), monitor, r),
+            },
+            Some(Over::Window(w)) => self.bring(w),
+            None => {}
+        }
+    }
+    fn bring(&mut self, w: isize) {
+        self.close(false);
+        wins::activate(w);
     }
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;

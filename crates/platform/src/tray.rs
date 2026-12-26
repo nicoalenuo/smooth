@@ -65,6 +65,8 @@ fn pin_key(r: &Request, by_guid: bool) -> String {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     Icons(Vec<Icon>),
+    /// A program says something about one of its windows.
+    Task(crate::band::Sign),
     /// An old-style balloon: icon owner, title, text.
     Balloon {
         hwnd: isize,
@@ -270,7 +272,7 @@ struct Host {
 thread_local!(static HOST: RefCell<Option<Host>> = const { RefCell::new(None) });
 static WINDOW: AtomicIsize = AtomicIsize::new(0);
 
-fn explorer() -> Option<HWND> {
+pub(crate) fn explorer() -> Option<HWND> {
     crate::taskbar::explorer_bars().into_iter().next()
 }
 fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
@@ -280,19 +282,6 @@ fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
         SendMessageTimeoutW(h, m, w, l, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 1500, Some(&mut out));
     }
     LRESULT(out as isize)
-}
-
-/// Programs look on the first taskbar for the window that keeps the list of tasks. Without it `ITaskbarList` refuses to
-/// work at all, which some programs do not survive. Explorer still has one, and a new one whenever it starts again.
-unsafe fn lend_tasks(h: HWND) {
-    const NAME: PCWSTR = w!("TaskbandHWND");
-    unsafe {
-        let real = explorer().map(|e| GetPropW(e, NAME)).unwrap_or_default();
-        if real == GetPropW(h, NAME) {
-            return;
-        }
-        let _ = if real.is_invalid() { RemovePropW(h, NAME).map(|_| ()) } else { SetPropW(h, NAME, Some(real)) };
-    }
 }
 
 /// What the timer message is for: the timer itself, or a look right now.
@@ -379,7 +368,6 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let _ = KillTimer(Some(h), RAISE);
                     return LRESULT(0);
                 }
-                lend_tasks(h);
                 // Explorer raises its own window now and then; whoever is in front gets the icons.
                 if FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|f| f != h) {
                     let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
@@ -423,7 +411,7 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 LRESULT(0)
             }
             WM_DESTROY => {
-                let _ = RemovePropW(h, w!("TaskbandHWND"));
+                crate::band::take_back(h);
                 PostQuitMessage(0);
                 LRESULT(0)
             }
@@ -443,13 +431,13 @@ pub fn start(post: Post<Event>) {
         let Ok(hi) = GetModuleHandleW(None) else { return };
         let wc = WNDCLASSW { lpfnWndProc: Some(proc), hInstance: hi.into(), lpszClassName: w!("Shell_TrayWnd"), ..Default::default() };
         RegisterClassW(&wc);
-        HOST.set(Some(Host { icons: vec![], noted: HashSet::new(), post, since: Instant::now(), turns: 0 }));
+        HOST.set(Some(Host { icons: vec![], noted: HashSet::new(), post: post.clone(), since: Instant::now(), turns: 0 }));
         let Ok(h) = CreateWindowExW(WS_EX_TOPMOST | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE, w!("Shell_TrayWnd"), None, WS_POPUP, 0, 0, 0, 0, None, None, Some(hi.into()), None) else { return };
         // Programs look for the notification area inside.
         let _ = CreateWindowExW(Default::default(), w!("Static"), None, WS_CHILD, 0, 0, 0, 0, Some(h), None, Some(hi.into()), None);
         // Programs running as administrator are allowed to talk to us, and so are the ones below.
         let _ = ChangeWindowMessageFilterEx(h, WM_COPYDATA, MSGFLT_ALLOW, None);
-        lend_tasks(h);
+        crate::band::lend(h, hi.into(), post);
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         WINDOW.store(id(h), Relaxed);
         SetTimer(Some(h), RAISE, 2000, None);

@@ -190,6 +190,8 @@ pub enum Drawn {
     /// Name to take a letter from while there is no icon.
     Letter(String),
     Dot(Color),
+    /// The first with a small picture on its corner.
+    Signed(Rc<Drawn>, Rc<Bitmap>),
     /// The mark of Start.
     Mark,
 }
@@ -199,6 +201,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
+            (Drawn::Signed(a, x), Drawn::Signed(b, y)) => a == b && Rc::ptr_eq(x, y),
             (Drawn::Mark, Drawn::Mark) => true,
             _ => false,
         }
@@ -491,6 +494,11 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::Signed(d, b) => {
+            draw_sprite(p, c, d, r);
+            let s = r.h * 0.62;
+            p.image_fit(b, rect(r.right() - s, r.bottom() - s, s, s), 1.0);
+        }
         // Four drops around a point.
         Drawn::Mark => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

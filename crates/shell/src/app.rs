@@ -13,12 +13,13 @@ use smooth_core::config::{Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, 
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::store;
+use smooth_core::tasks::Progress;
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
-use smooth_platform::{audio, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, band, keys, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -60,6 +61,8 @@ pub enum Tick {
     /// What is being dragged hangs straight again.
     Level,
     Reveal,
+    /// What is dragged from another program has rested on an app.
+    Spring,
     Dropped,
     /// Is the window on the pointer still wanted there?
     Haul,
@@ -188,6 +191,8 @@ pub struct App {
     pub held: bool,
     /// It was let go of at the edge, so the pointer is there for that and not to call the bar. Until it has been elsewhere.
     pub dropped: bool,
+    /// The app or window that something is being dragged over.
+    pub spring: Option<crate::input::Over>,
     visible: bool,
     listening: bool,
     /// The last notification shown, and when.
@@ -290,6 +295,7 @@ impl App {
             claude: None,
             held: false,
             dropped: false,
+            spring: None,
             visible: true,
             listening: false,
             said: (String::new(), Instant::now()),
@@ -612,6 +618,7 @@ impl App {
                 }
             }
             Tick::Hop => self.hop(),
+            Tick::Spring => self.sprung(),
             Tick::Apps => {
                 self.apps_at = None;
                 self.refresh_apps();
@@ -752,7 +759,7 @@ impl App {
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
-            Ev::Drag(h, at) => self.dragged(h, at),
+            Ev::Drag(h, at, good) => self.dragged(h, at, good),
             Ev::Ask(h, n, a) => self.asked(h, n, a),
             e => self.input(e),
         }
@@ -1252,6 +1259,8 @@ impl App {
             tray::stop();
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
+            self.st.progress.clear();
+            self.st.signs.clear();
         }
         self.reserve();
     }
@@ -1347,6 +1356,9 @@ impl App {
             self.dirty |= topic::APPS;
         }
         st.attention.retain(|h| owner.contains_key(h));
+        // These may come before the window is in the list.
+        st.progress.retain(|h, _| wins::exists(*h));
+        st.signs.retain(|s| wins::exists(s.0));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.activated();
         if let Some(p) = &self.passing {
@@ -1806,8 +1818,34 @@ impl App {
         }
     }
 
+    /// A program tells the taskbar about one of its windows.
+    fn sign(&mut self, s: band::Sign) {
+        let st = &mut self.st;
+        match s {
+            band::Sign::Value(h, v) => {
+                let new = Progress::at(st.progress.get(&h).copied(), v);
+                if st.progress.insert(h, new) == Some(new) {
+                    return;
+                }
+            }
+            band::Sign::State(h, flag) => {
+                let old = st.progress.remove(&h);
+                let new = Progress::turned(old, flag);
+                st.progress.extend(new.map(|p| (h, p)));
+                if old == new {
+                    return;
+                }
+            }
+            band::Sign::Picture(h, p) => {
+                st.signs.retain(|s| s.0 != h);
+                st.signs.extend(p.map(|p| (h, Bitmap::new(p.w, p.h, p.bgra.clone()))));
+            }
+        }
+        self.dirty |= topic::APPS;
+    }
     fn tray(&mut self, e: tray::Event) {
         match e {
+            tray::Event::Task(s) => self.sign(s),
             tray::Event::Icons(v) => {
                 let mut icons = self.st.icons.borrow_mut();
                 // Most of the time only the words of one of them are new.

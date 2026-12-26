@@ -13,7 +13,7 @@ use smooth_core::i18n::tr;
 use smooth_core::ics::Event;
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, StashKind};
-use smooth_core::tasks::Task;
+use smooth_core::tasks::{Progress, Task};
 use smooth_core::usage::{Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform as os;
@@ -87,6 +87,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "busy" => {
+            st.progress = [(1, Progress::Going(0.6)), (21, Progress::Paused(0.3)), (41, Progress::Failed(1.0)), (61, Progress::Busy)].into();
+            let dot = |x: i32, y: i32| if (x - 16).pow(2) + (y - 16).pow(2) < 240 { [70, 60, 235, 255] } else { [0; 4] };
+            let red = (0..1024).flat_map(|i| dot(i % 32, i / 32)).collect();
+            st.signs = vec![(41, Bitmap::new(32, 32, red))];
+            return Some(vec![]);
+        }
         "home" => What::Home,
         "month" => {
             st.month = true;

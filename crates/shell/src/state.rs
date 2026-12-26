@@ -7,7 +7,7 @@ use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
 use smooth_core::ics::Event;
 use smooth_core::stash::Stash;
-use smooth_core::tasks::Task;
+use smooth_core::tasks::{Progress, Task};
 use smooth_core::usage::Plan;
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
@@ -340,6 +340,9 @@ pub struct State {
     pub names: HashMap<String, String>,
     pub active: isize,
     pub attention: HashSet<isize>,
+    /// What windows are busy with, and the small pictures programs put on their icons, the newest last.
+    pub progress: HashMap<isize, Progress>,
+    pub signs: Vec<(isize, Rc<Bitmap>)>,
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
     pub taskbar_pins: Vec<String>,
@@ -446,6 +449,8 @@ impl State {
             names: Default::default(),
             active: 0,
             attention: Default::default(),
+            progress: Default::default(),
+            signs: vec![],
             tasks: vec![],
             order: vec![],
             taskbar_pins: vec![],
