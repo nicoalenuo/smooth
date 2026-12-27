@@ -126,7 +126,7 @@ pub fn note_size(st: &State, sh: &Shared, t: &Toast) -> (f32, f32) {
 pub fn draw_note(ui: &mut Ui, key: u32) {
     let Some(t) = ui.st.told_by(key) else { return };
     let (a, c, (label, act)) = (ui.p.area(), ui.c, note_opens(t));
-    ui.spot(a, &label, super::radius(&What::Note(key), a.h), act);
+    ui.spot(a, &label, super::radius(ui.st, &What::Note(key), a.h), act);
     let sh = ui.p.shared();
     note(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h: TOAST, last: 0.0 }, t);
 }
@@ -138,7 +138,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
     let sh = ui.p.shared();
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, super::radius(&What::Island(i), a.h), whole.1);
+        let s = ui.spot(a, &whole.0, super::radius(st, &What::Island(i), a.h), whole.1);
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, or without all of them, it says them when pointed at.

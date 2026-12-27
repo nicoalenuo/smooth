@@ -1,6 +1,6 @@
 //! Doing what was asked for.
 use super::{App, Tick};
-use crate::overlay::{grows_from, Panel, Slot};
+use crate::overlay::{grows_from, panel_owner, Panel, Slot};
 use crate::state::*;
 use crate::views::topic;
 use smooth_core::edit::TextBox;
@@ -31,8 +31,12 @@ impl App {
             Act::Open(w) => self.open_at(w, at),
             Act::Toggle(w) if self.is_open(&w, at.monitor) && !self.soft => self.close(true),
             Act::Toggle(w) => {
-                let from = grows_from(&self.st, &w).is_none().then_some(at.from);
-                self.open(w, Some(at.monitor), from)
+                let floats = self.st.cfg.bar.floating_panels || panel_owner(&w).is_none();
+                self.open(w, Some(at.monitor), floats.then_some(at.from));
+                // It comes out of what was clicked, whichever island has the button.
+                if let (Some(p), Slot::Bar(i)) = (&mut self.shown.panel, at.slot) {
+                    p.island = p.island.map(|_| i);
+                }
             }
             Act::Close => self.close(true),
 
@@ -197,7 +201,7 @@ impl App {
         match w {
             What::Menu(m) => {
                 // A menu of the bar has nothing to do with the panel that is open next to it.
-                if matches!(at.slot, Slot::Bar(i) if self.panel().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
+                if matches!(at.slot, Slot::Bar(i) if self.shown.panel.as_ref().is_some_and(|p| grows_from(&self.st, p) != Some(i))) {
                     self.close(false);
                 }
                 self.open_menu(What::Menu(m), at.monitor, at.x, at.y)
@@ -207,11 +211,11 @@ impl App {
             w => {
                 // A page of the panel that is open stays where that is, and with the button that opened it.
                 let page = |p: &&Panel| p.monitor == at.monitor && matches!((&p.what, &w), (What::Quick(_), What::Quick(_)));
-                let old = self.shown.panel.as_ref().filter(page).map(|p| (p.by.clone(), p.from));
+                let old = self.shown.panel.as_ref().filter(page).map(|p| (p.by.clone(), p.from, p.island));
                 let from = matches!(w, What::Windows(_)).then_some(at.from).or(old.as_ref().map(|o| o.1));
                 self.open(w, Some(at.monitor), from);
-                if let (Some(p), Some((by, _))) = (&mut self.shown.panel, old) {
-                    p.by = by;
+                if let (Some(p), Some((by, _, island))) = (&mut self.shown.panel, old) {
+                    (p.by, p.island) = (by, island);
                 }
             }
         }

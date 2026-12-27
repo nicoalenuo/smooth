@@ -31,10 +31,12 @@ pub struct Panel {
     pub monitor: isize,
     /// What it belongs to: an island, a button, the point of a click.
     pub from: Rect,
+    /// The island that turns into it: the one that was clicked, or else the one it usually belongs to.
+    pub island: Option<Island>,
 }
 impl Panel {
     pub fn new(what: What, monitor: isize, from: Rect) -> Panel {
-        Panel { by: what.clone(), what, monitor, from }
+        Panel { by: what.clone(), island: panel_owner(&what), what, monitor, from }
     }
     /// Is this what a button for `w` opens? Then that button closes it.
     pub fn answers(&self, w: &What) -> bool {
@@ -56,20 +58,20 @@ pub struct Cargo {
 }
 
 /// Which island a panel grows out of, if it does.
-pub fn grows_from(st: &State, w: &What) -> Option<Island> {
-    if st.cfg.bar.floating_panels {
-        None
-    } else {
-        panel_owner(w)
-    }
+pub fn grows_from(st: &State, p: &Panel) -> Option<Island> {
+    let i = p.island.filter(|_| !st.cfg.bar.floating_panels)?;
+    // One that the user has taken off the bar can be opened in other ways. The clock is always there.
+    Some(if st.cfg.bar.order.contains(&i) { i } else { Island::Status })
 }
 
-/// The island that normally expands, even when the panel is set to float.
+/// The island a panel belongs to, which has the button for it.
 pub fn panel_owner(w: &What) -> Option<Island> {
     match w {
         What::Music => Some(Island::Music),
-        What::Home | What::Start | What::Shot => Some(Island::Pill),
-        What::Quick(_) => Some(Island::Status),
+        What::Shot => Some(Island::Pill),
+        What::Start => Some(Island::Apps),
+        What::Home | What::Weather | What::Quick(_) => Some(Island::Status),
+        What::Widget(i) => Some(*i),
         _ => None,
     }
 }
@@ -373,7 +375,7 @@ impl Overlay {
         let dirty = dirty | std::mem::take(&mut self.missed);
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.tip));
-        let grown = panel.as_ref().and_then(|p| Some((grows_from(st, &p.what)?, views::size(st, &sh, self.ctx, &p.what))));
+        let grown = panel.as_ref().and_then(|p| Some((grows_from(st, p)?, views::size(st, &sh, self.ctx, &p.what))));
         let said = !st.pill_rests();
         if said != std::mem::replace(&mut self.said, said) {
             self.still = shown.over.filter(|o| said && o.0 == self.input).map(|o| o.1);
@@ -389,7 +391,7 @@ impl Overlay {
         let ctx = self.ctx;
         let float = |p: &Panel| {
             let s = views::size(st, &sh, ctx, &p.what);
-            if st.cfg.bar.floating_panels && panel_owner(&p.what).is_some() {
+            if st.cfg.bar.floating_panels && p.island.is_some() {
                 layout::popover(st, ctx, p.from, s)
             } else {
                 layout::above(st, ctx, p.from, s, 10.0)
@@ -710,7 +712,7 @@ impl Overlay {
         }
         for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain(self.notes.iter().map(|n| &n.1)).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
-            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
+            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(st, &s.what, s.rect.h) * k) as i32));
         }
         if let Some(r) = self.pill().filter(|_| st.catching.is_some()) {
             // What is dragged is felt from further away than a click, or the pill could not see it come.
@@ -1091,13 +1093,19 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
-            for what in [What::Start, What::Home, What::Shot] {
-                assert_eq!(grows_from(&st, &what), (!floating).then_some(Island::Pill));
+            let from = |st: &State, w: What| grows_from(st, &Panel::new(w, 1, Rect::default()));
+            for (what, i) in [(What::Start, Island::Apps), (What::Home, Island::Status), (What::Weather, Island::Status), (What::Music, Island::Music), (What::Widget(Island::System), Island::System)]
+            {
+                assert_eq!(from(&st, what), (!floating).then_some(i));
             }
-            assert_eq!(grows_from(&st, &What::Music), (!floating).then_some(Island::Music));
-            assert_eq!(grows_from(&st, &What::Quick(Quick::Main)), (!floating).then_some(Island::Status));
-            assert_eq!(grows_from(&st, &What::Widget(Island::System)), None);
+            assert_eq!(from(&st, What::Settings(Page::Look)), None);
         }
+        let mut p = Panel::new(What::Quick(Quick::Bluetooth), 1, Rect::default());
+        p.island = Some(Island::Batteries);
+        st.cfg.bar.order.push(Island::Batteries);
+        assert_eq!(grows_from(&st, &p), Some(Island::Batteries), "the one that was clicked");
+        st.cfg.bar.order.retain(|i| *i != Island::Batteries);
+        assert_eq!(grows_from(&st, &p), Some(Island::Status), "it is not on the bar");
     }
     #[test]
     fn the_bar_leaves_only_when_nobody_needs_it() {

@@ -6,7 +6,6 @@ use smooth_compose::painter::Shared;
 use smooth_core::config::{Edge, Island};
 use smooth_core::layout::{fit_apps, grow, join, row, Item, Placed};
 use smooth_core::{rect, Rect};
-use std::cmp::Ordering;
 
 pub const GAP: f32 = 8.0;
 pub const MARGIN: f32 = 8.0;
@@ -45,7 +44,7 @@ pub fn around(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f3
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
         let far = |i: &Item<Island>| order.iter().position(|o| *o == i.kind).unwrap_or(mid).abs_diff(mid);
-        let Some(out) = items.iter().filter(|i| !i.kind.fixed()).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
+        let Some(out) = items.iter().filter(|i| !i.kind.fixed() && grown.is_none_or(|g| g.0 != i.kind)).max_by_key(|i| far(i)).map(|i| i.kind) else { break };
         items.retain(|i| i.kind != out);
     }
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
@@ -61,14 +60,8 @@ pub fn around(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f3
         _ => (line(&items), None),
     };
     if let Some((i, s)) = grown {
-        // A panel stays over its island, and one from the side opens away from the pill.
-        let at = order.iter().position(|o| *o == i).unwrap_or(mid);
-        let hold = match at.cmp(&mid) {
-            Ordering::Less => 1.0,
-            Ordering::Equal => 0.5,
-            Ordering::Greater => 0.0,
-        };
-        placed = grow(&placed, i, s.0, hold, ctx.w, GAP, MARGIN);
+        // It opens to both sides of where it was, and the others make room.
+        placed = grow(&placed, i, s.0, 0.5, ctx.w, GAP, MARGIN);
     }
     // Like everything next to a panel, it leaves when there is no room for both.
     let corner = corner.filter(|c| fits(&placed, c));
@@ -421,7 +414,14 @@ mod tests {
     fn neighbours_make_room_for_an_open_panel() {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0), (1080.0, 1920.0)] {
-            for grown in [None, Some((Island::Pill, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
+            for grown in [
+                None,
+                Some((Island::Pill, (456.0, 700.0))),
+                Some((Island::Status, (384.0, 500.0))),
+                Some((Island::Apps, (420.0, 640.0))),
+                Some((Island::Timer, (420.0, 200.0))),
+                Some((Island::System, (420.0, 600.0))),
+            ] {
                 let (mut ctx, mut st) = screen(w, h);
                 st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
                 let v = islands(&st, &sh, &mut ctx, grown);

@@ -1276,17 +1276,11 @@ impl App {
             // It opens from a button, which has to be where it will be seen.
             self.catch_up(n);
         }
-        let island = match &what {
-            What::Widget(i) => *i,
-            What::Weather | What::Quick(_) => Island::Status,
-            What::Start if self.st.cfg.bar.floating_panels => Island::Apps,
-            What::Windows(_) => Island::Apps,
-            What::Music => Island::Music,
-            _ => Island::Pill,
-        };
+        let owner = crate::overlay::panel_owner(&what);
+        let island = owner.unwrap_or(if matches!(what, What::Windows(_)) { Island::Apps } else { Island::Pill });
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            if crate::overlay::grows_from(&self.st, &what).is_some() {
+            if owner.is_some() && !self.st.cfg.bar.floating_panels {
                 return s.island(island).or_else(|| s.island(Island::Pill)).or_else(|| s.island(Island::Status));
             }
             // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
