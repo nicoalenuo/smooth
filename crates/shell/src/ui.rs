@@ -49,6 +49,10 @@ pub mod space {
     pub const KEY: f32 = 32.0;
     /// How tall small buttons are, and those signs where there is less room.
     pub const SMALL: f32 = 28.0;
+    /// The three sizes signs have: the usual one, one for what only goes with something, and one for what stands alone.
+    pub const GLYPH: f32 = 16.0;
+    pub const MINOR: f32 = 12.0;
+    pub const MAJOR: f32 = 20.0;
     /// How thick the rings around a sign are.
     pub const RING: f32 = 2.4;
     /// The corners of all glass: as round as an island, whatever it grows into.
@@ -387,8 +391,8 @@ impl<'a, 'p> Ui<'a, 'p> {
             r.cut_left(space::AFTER);
         }
         match sign {
-            Sign::Glyph(glyph, c) => self.p.icon(glyph, first, 16.0, c),
-            Sign::Picture(IconRef::Glyph(glyph)) => self.p.icon(*glyph, first, 16.0, self.c.text),
+            Sign::Glyph(glyph, c) => self.glyph(glyph, first, space::GLYPH, c),
+            Sign::Picture(IconRef::Glyph(glyph)) => self.glyph(*glyph, first, space::GLYPH, self.c.text),
             Sign::Picture(i) => self.picture(i, first.center(space::SIGN, space::SIGN)),
             Sign::None | Sign::Room(_) => {}
         }
@@ -456,7 +460,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// A button that is only a sign, so pointing at it says what it does.
     pub fn icon_button(&mut self, r: Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
-        self.p.icon(glyph, r, 15.0, self.c.dim);
+        self.glyph(glyph, r, space::GLYPH, self.c.dim);
         let s = self.spot(r, label, space::ROUND, act);
         s.tip = Some(label.into());
         s
@@ -471,11 +475,11 @@ impl<'a, 'p> Ui<'a, 'p> {
         let weight = if kind == Kind::Primary { 600 } else { 400 };
         self.p.fill(r, q, bg);
         match glyph {
-            Some(gl) if label.is_empty() => self.p.icon(gl, r, 14.0, fg),
+            Some(gl) if label.is_empty() => self.glyph(gl, r, space::GLYPH, fg),
             Some(gl) => {
                 let w = self.p.measure(label, font::BODY, weight) + 22.0;
                 let mut row = r.center(w.min(r.w - 12.0), r.h);
-                self.p.icon(gl, row.cut_left(16.0), 14.0, fg);
+                self.glyph(gl, row.cut_left(space::GLYPH), space::GLYPH, fg);
                 row.cut_left(6.0);
                 self.text(label, row, font::BODY, weight, fg);
             }
@@ -556,7 +560,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         let mut a = r.inset(space::ROW, 0.0);
         if let Some(gl) = glyph {
             // As far from the side as from above and below.
-            self.p.icon(gl, rect(r.x, r.y, r.h, r.h), 15.0, self.c.dim);
+            self.glyph(gl, rect(r.x, r.y, r.h, r.h), space::GLYPH, self.c.dim);
             a.cut_left(26.0);
         }
         let s = self.spot(r, placeholder, space::ROUND, Act::Field(f));
@@ -594,6 +598,26 @@ impl<'a, 'p> Ui<'a, 'p> {
             self.out.caret = Some(rect(a.x + caret - shift, a.cy() - size * 0.7, 1.6, size * 1.4));
         }
     }
+    /// A sign in the middle of `r`. Those that are drawn wide and low get a little more, so that all look equally large. How
+    /// strong or loud something is shows on a faint sign of the most there could be, or it would shrink with it.
+    pub fn glyph(&self, glyph: char, r: Rect, size: f32, color: Color) {
+        let of = |all: &[char]| all.contains(&glyph);
+        let (more, whole) = if of(&g::WIFI[1..]) {
+            (1.12, Some(g::WIFI[4]))
+        } else if of(&g::VOLUME) {
+            (1.06, Some(g::VOLUME[3]))
+        } else if glyph == g::MUTE {
+            (1.06, None)
+        } else if of(&g::BATTERY) || of(&g::CHARGING) {
+            (1.12, None)
+        } else {
+            (1.0, None)
+        };
+        if let Some(w) = whole.filter(|w| *w != glyph) {
+            self.p.icon(w, r, size * more, color.alpha(color.a * 0.3));
+        }
+        self.p.icon(glyph, r, size * more, color);
+    }
     /// Draw an app or file picture, or its first letter until it arrives.
     pub fn picture(&self, i: &IconRef, r: Rect) {
         // Out of sight there is no need to load anything either.
@@ -601,7 +625,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             return;
         }
         match i {
-            IconRef::Glyph(gl) => self.p.icon(*gl, r, r.h * 0.56, self.c.text),
+            IconRef::Glyph(gl) => self.glyph(*gl, r, r.h * 0.56, self.c.text),
             IconRef::App(k) | IconRef::File(k) => match self.st.icon(k) {
                 Some(b) => self.p.image_fit(&b, r, 1.0),
                 None => letter(self.p, &self.c, &self.st.app_name(k), r),
@@ -624,7 +648,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn empty(&self, r: Rect, glyph: char, title: &str, sub: &str) {
         let a = r.center(r.w - 40.0, if sub.is_empty() { 52.0 } else { 78.0 });
-        self.p.icon(glyph, rect(a.x, a.y, a.w, 26.0), 22.0, self.c.faint);
+        self.glyph(glyph, rect(a.x, a.y, a.w, 26.0), space::MAJOR, self.c.faint);
         self.center(title, rect(a.x, a.y + 32.0, a.w, 20.0), font::BODY, 400, self.c.dim);
         self.center(sub, rect(a.x, a.y + 52.0, a.w, 18.0), font::SMALL, 400, self.c.faint);
     }

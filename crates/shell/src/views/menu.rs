@@ -274,7 +274,7 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         ui.spot(r.inset(0.0, space::APART / 2.0), &i.label, space::ROUND, i.act);
         let mut q = r.inset(space::ROW, 0.0);
         let col = if i.bad { c.bad } else { c.text };
-        ui.p.icon(i.glyph, q.cut_left(16.0), 14.0, if i.bad { c.bad } else { c.dim });
+        ui.glyph(i.glyph, q.cut_left(space::GLYPH), space::GLYPH, if i.bad { c.bad } else { c.dim });
         q.cut_left(12.0);
         ui.text(&i.label, q, font::BODY, 400, col);
     }

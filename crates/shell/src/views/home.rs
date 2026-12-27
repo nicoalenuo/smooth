@@ -151,7 +151,7 @@ fn in_use(ui: &mut Ui, a: &mut Rect) {
         let r = Ui::next_row(a);
         ui.ground(r, &format!("{what}: {names}"), menu);
         let sign = ui.row(r, Sign::Room(FACE), &names, (what, ui.c.dim), 0.0).0;
-        ui.p.icon(glyph, sign, 18.0, color);
+        ui.glyph(glyph, sign, space::GLYPH, color);
     }
 }
 
@@ -323,7 +323,7 @@ pub fn body(ui: &mut Ui) {
                 since(ui, &mut end, i.at, st.pointed.as_ref() == Some(&menu), tr("Delete"), Act::StashDelete(i.id));
                 ui.about(from, menu);
                 if i.pinned {
-                    ui.p.icon(g::PIN, end.cut_right(20.0), 12.0, c.dim);
+                    ui.glyph(g::PIN, end.cut_right(20.0), space::MINOR, c.dim);
                 }
             }
         }
@@ -379,7 +379,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let w = ui.p.measure(&title, font::TITLE, 600) + 34.0;
     let mut t = head.cut_left(w);
     ui.spot(t.inset(-ROW, 3.0), tr("Whole month"), space::ROUND, Act::Month).role = Role::Toggle(st.month);
-    ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
+    ui.glyph(g::DOWN, t.cut_right(20.0), space::MINOR, c.dim);
     ui.text(&title, t, font::TITLE, 600, c.text);
 
     let first = if st.month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);

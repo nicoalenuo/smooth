@@ -115,7 +115,7 @@ pub(super) fn transport_keys(ui: &mut Ui, keys: Rect, p: &Player) {
     }
     if p.can_play_pause {
         let (gl, l, b) = if p.playing { (g::PAUSE, tr("Pause"), Button::Pause) } else { (g::PLAY, tr("Play"), Button::Play) };
-        ui.p.icon(gl, k, 18.0, c.text);
+        ui.glyph(gl, k, space::MAJOR, c.text);
         ui.spot(k, l, space::ROUND, press(b)).tip = Some(l.into());
     }
     if p.can_next {

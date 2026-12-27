@@ -31,7 +31,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
                 (g::RESTART, tr("Quit at any time and your taskbar comes back")),
             ] {
                 let mut r = a.cut_top(30.0);
-                ui.p.icon(gl, r.cut_left(20.0), 15.0, c.accent);
+                ui.glyph(gl, r.cut_left(20.0), space::GLYPH, c.accent);
                 r.cut_left(12.0);
                 ui.text(t, r, font::BODY, 400, c.text);
             }

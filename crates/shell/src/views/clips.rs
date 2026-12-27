@@ -59,7 +59,7 @@ pub fn tile(ui: &Ui, i: &StashItem, r: Rect) {
         StashKind::Image(_) => g::PICTURE,
     };
     ui.p.fill(r, radius, c.track);
-    ui.p.icon(sign, r, (r.h * 0.4).min(22.0), c.dim);
+    ui.glyph(sign, r, (r.h * 0.5).min(space::MAJOR), c.dim);
 }
 
 const SHOT_W: f32 = 396.0;

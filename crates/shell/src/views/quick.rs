@@ -29,7 +29,7 @@ const NOTHING: f32 = 72.0;
 const NAME: f32 = 130.0;
 const LOUD: f32 = 44.0;
 /// The sign of what is in use.
-const CHECK: f32 = 13.0;
+const CHECK: f32 = space::GLYPH;
 /// The password of a network, below it.
 const ASK: f32 = 46.0;
 
@@ -283,12 +283,12 @@ fn tile(ui: &mut Ui, r: Rect, t: Switch) {
     if let Some(m) = f.more {
         let arrow = b.cut_right(40.0);
         ui.p.fill(rect(arrow.x, arrow.y + 12.0, 1.0, arrow.h - 24.0), 0.0, ink.alpha(0.2));
-        ui.p.icon(g::RIGHT, arrow, 11.0, ink);
+        ui.glyph(g::RIGHT, arrow, space::MINOR, ink);
         let label = format!("{}: {}", f.title, tr("more"));
         let s = ui.spot(arrow, &label, space::ROUND, m);
         s.tip = Some(label);
     }
-    ui.p.icon(f.glyph, b, 18.0, ink);
+    ui.glyph(f.glyph, b, space::MAJOR, ink);
     ui.center(f.label, rect(r.x, r.y + BUTTON + 4.0, r.w, 16.0), font::SMALL, 400, c.text);
 }
 
@@ -312,7 +312,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     };
     if let Some(s) = brightness(st, ui.ctx) {
         let (sign, r, _) = split(a.cut_top(SLIDER));
-        ui.p.icon(g::SUN, sign, 16.0, c.dim);
+        ui.glyph(g::SUN, sign, space::GLYPH, c.dim);
         let from = ui.out.spots.len();
         ui.slider(r, s.level, tr("Brightness"), Slide::Brightness(s.monitor));
         ui.about(from, Menu::display());
@@ -327,7 +327,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     if let Some((glyph, text)) = foot(st) {
         a.cut_top(GAP);
         let mut line = a.cut_top(LINE).inset(ROW, 0.0);
-        ui.p.icon(glyph, line.cut_left(space::SIGN), 16.0, c.text);
+        ui.glyph(glyph, line.cut_left(space::SIGN), space::GLYPH, c.text);
         line.cut_left(space::AFTER);
         ui.text(&text, line, font::SMALL, 400, c.dim);
     }
@@ -427,7 +427,7 @@ fn item(ui: &Ui, r: Rect, sign: Sign, name: &str, sub: (&str, smooth_core::color
     }
     let apart = if end > 0.0 { space::NEXT } else { 0.0 };
     let mut last = ui.row_in((600, ui.c.text), r, sign, name, sub, end + apart + CHECK).1;
-    ui.p.icon(g::CHECK, last.cut_right(CHECK), CHECK, ui.c.text);
+    ui.glyph(g::CHECK, last.cut_right(CHECK), CHECK, ui.c.text);
     last.cut_right(apart);
     last
 }
@@ -480,7 +480,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let sub = (network_sub(st, w), if w.connected { c.dim } else { c.warn });
                 let end = item(ui, r, Sign::Glyph(g::WIFI[bars], if w.connected { c.text } else { c.dim }), &w.ssid, sub, w.connected, if w.secure { 12.0 } else { 0.0 });
                 if w.secure {
-                    ui.p.icon(g::LOCK, end, 11.0, c.dim);
+                    ui.glyph(g::LOCK, end, space::MINOR, c.dim);
                 }
                 if st.wifi_ask.as_deref() == Some(&w.ssid) {
                     let mut f = a.cut_top(ASK).inset(space::ROW, (ASK - space::BUTTON) / 2.0);
@@ -567,7 +567,7 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
         // The number also mutes it, and then a sign stands there.
         let loud = r.cut_right(LOUD);
         if s.muted {
-            ui.p.icon(g::MUTE, rect(loud.right() - 16.0, loud.y, 16.0, loud.h), 14.0, c.dim);
+            ui.glyph(g::MUTE, rect(loud.right() - 16.0, loud.y, 16.0, loud.h), space::GLYPH, c.dim);
         } else {
             ui.right(&percent(s.volume), loud, font::SMALL, 400, c.dim);
         }

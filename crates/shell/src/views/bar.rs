@@ -24,7 +24,7 @@ const END: f32 = 6.0;
 /// and the words there is `space::GAP`.
 const EDGE: f32 = 15.0;
 /// How large the sign is with which the pill begins.
-const SIGN: f32 = 16.0;
+const SIGN: f32 = space::GLYPH;
 /// How far the buttons of a notification are from its edge.
 const AROUND: f32 = 14.0;
 /// How wide it is at least when it can be answered.
@@ -76,7 +76,7 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
     fn icon(&mut self, glyph: char, size: f32, col: Color) {
-        self.add(size + 2.0, |ui, r| ui.p.icon(glyph, r, size, col));
+        self.add(size + 2.0, |ui, r| ui.glyph(glyph, r, size, col));
     }
 }
 
@@ -436,7 +436,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Apps => return apps(f, st, ctx),
         Island::Timer => return timer(f, st),
-        Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 17.0, c.text)),
+        Island::ShowDesktop => return f.add(H, |ui, r| ui.glyph(g::SCREEN, r, SIGN, c.text)),
         Island::Batteries => {
             for (n, (d, b)) in charged(st).enumerate() {
                 if n == 0 {
@@ -453,7 +453,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                         c.good
                     };
                     ui.p.ring(r.cx(), r.cy(), 13.0, space::RING, b as f32 / 100.0, col, c.track);
-                    ui.p.icon(device_glyph(d), r, 13.0, c.text);
+                    ui.glyph(device_glyph(d), r, space::MINOR, c.text);
                 });
             }
             if f.x > 0.0 {
@@ -500,16 +500,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 .chain([(battery_says(st), Menu::power())])
                 .collect();
             chunk(f, tr("Quick settings"), now, says, Act::Toggle(What::Quick(Quick::Main)), &mut |f, cuts| {
-                f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
-                between(f, cuts, 8.0);
-                f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+                f.icon(net_glyph(st), SIGN, if st.net.online { c.text } else { c.dim });
+                between(f, cuts, space::GAP);
+                f.icon(volume_glyph(st), SIGN, if st.sound.muted { c.dim } else { c.text });
                 for (glyph, ..) in &on {
-                    between(f, cuts, 8.0);
-                    f.icon(*glyph, 15.0, c.text);
+                    between(f, cuts, space::GAP);
+                    f.icon(*glyph, SIGN, c.text);
                 }
                 if let Some(b) = &st.battery {
-                    between(f, cuts, 8.0);
-                    f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+                    between(f, cuts, space::GAP);
+                    f.icon(battery_glyph(b), SIGN, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
                     f.gap(3.0);
                     f.sized(&format!("{}%", b.percent), "88%", font::SMALL, 400, c.dim);
                 }
@@ -520,7 +520,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let says = uses.iter().map(|u| (format!("{}: {}", u.2, u.3), u.4.clone())).chain([(date, Menu::Clock)]).collect();
             chunk(f, tr("Home"), now, says, Act::Toggle(What::Home), &mut |f, cuts| {
                 for (glyph, color, ..) in &uses {
-                    f.icon(*glyph, 13.0, *color);
+                    f.icon(*glyph, SIGN, *color);
                     between(f, cuts, 7.0);
                 }
                 // As wide as its digits can be, but no wider in the hours that have only one.
@@ -604,7 +604,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.sized(&percent(shown), "88%", font::BODY, 600, c.text);
             }
             if !any {
-                f.icon(g::BOLT, 14.0, c.dim);
+                f.icon(g::BOLT, SIGN, c.dim);
                 f.gap(7.0);
                 f.text(tr("AI limits"), font::SMALL, 400, c.dim);
             }
@@ -690,7 +690,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
     if n < tasks.len() {
         f.add(SLOT, |ui, r| {
             let alert = tasks[n..].iter().any(|t| st.alert(t));
-            ui.p.icon(g::MORE, r, 16.0, if alert { c.warn } else { c.dim });
+            ui.glyph(g::MORE, r, SIGN, if alert { c.warn } else { c.dim });
             ui.spot(r.center(36.0, 32.0), tr("More apps"), space::ROUND, Act::Toggle(What::Widget(Island::Apps)));
         });
     }
@@ -737,7 +737,7 @@ fn timer(f: &mut Flow, st: &State) {
     f.lead(28.0);
     f.add(28.0, |ui, r| {
         ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, left / t.total.max(1) as f32, if t.paused.is_some() { c.dim } else { c.accent }, c.track);
-        ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
+        ui.glyph(if t.focus { g::FOCUS } else { g::TIMER }, r, space::MINOR, c.dim);
     });
     f.gap(7.0);
     // The room of as many digits as there are now, so that what follows stays close.
@@ -889,7 +889,7 @@ fn note(f: &mut Flow, t: &Toast) {
         _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
         Some(picked) => ui.p.fill(r.center(30.0, 30.0), 30.0 * space::ICON, picked),
         None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
-        None => ui.p.icon(g::BELL, r, 20.0, c.dim),
+        None => ui.glyph(g::BELL, r, space::MAJOR, c.dim),
     });
     f.gap(space::GAP);
     let body = n.body.replace('\n', " · ");
