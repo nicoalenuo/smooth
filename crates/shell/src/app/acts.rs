@@ -136,6 +136,7 @@ impl App {
             Act::Link(id, on) => self.link_device(id, on),
             Act::Connect(ssid, ask) => self.connect(ssid, ask),
             Act::Disconnect => self.disconnect(),
+            Act::Forget(profile) => self.forget_network(profile),
 
             Act::Session(s) => self.session(s),
             Act::Mode(m) => {

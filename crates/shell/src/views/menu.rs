@@ -3,10 +3,12 @@ use crate::search;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
+use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
 use smooth_core::removal::{self, Remove};
 use smooth_core::stash::StashKind;
+use std::rc::Rc;
 
 struct Item {
     glyph: char,
@@ -21,6 +23,38 @@ const EDGE: f32 = 5.0;
 /// Marks a line that only says something.
 const QUESTION: char = ' ';
 
+impl Menu {
+    /// The menu of whatever has none of its own there: it is about what that piece of glass is about.
+    pub fn of(st: &State, w: &What) -> Option<Menu> {
+        Some(match w {
+            What::Island(Island::Pill) if st.pill() == Pill::Volume => Menu::Sound,
+            What::Island(Island::Music) => super::music::on_bar(st).map_or(Menu::Bar, |p| Menu::Player(p.key)),
+            What::Island(Island::Timer) => Menu::Timer(st.timer()?.id),
+            What::Island(Island::System) | What::Widget(Island::System) => Menu::System,
+            What::Island(Island::Network) | What::Widget(Island::Network) | What::Quick(Quick::Wifi) => Menu::Network,
+            What::Island(Island::Batteries) | What::Quick(Quick::Bluetooth) => Menu::Bluetooth,
+            What::Island(Island::Ai) | What::Widget(Island::Ai) => Menu::Ai,
+            What::Island(_) => Menu::Bar,
+            What::Quick(Quick::Sound) => Menu::Sound,
+            What::Quick(Quick::Power) => Menu::power(),
+            What::Home => Menu::Clock,
+            What::Weather => Menu::Weather,
+            What::Windows(id) => Menu::App(id.clone()),
+            What::Note(key) => Menu::Told(st.told_by(*key)?.note.id),
+            _ => return None,
+        })
+    }
+    pub fn power() -> Menu {
+        Menu::Page(tr("Power settings"), "ms-settings:powersleep")
+    }
+    pub fn display() -> Menu {
+        Menu::Page(tr("Display settings"), "ms-settings:display")
+    }
+    pub fn notifications() -> Menu {
+        Menu::Page(tr("Notification settings"), "ms-settings:notifications")
+    }
+}
+
 /// Names what the uninstaller belongs to, which may be more than the app that was clicked.
 pub fn question(st: &State, id: &str) -> String {
     let name = match st.app(id).map(|a| &a.remove) {
@@ -32,7 +66,137 @@ pub fn question(st: &State, id: &str) -> String {
 fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
+    let page = |label: &str, to: &str| i(g::SETTINGS, label, Act::Url(to.into()));
+    let switch = |glyph, on: bool, name: &str, act| i(glyph, &if on { tr("Turn off {}") } else { tr("Turn on {}") }.replace("{}", name), act);
     match m {
+        Menu::OnBar(m) => {
+            let mut v = items(st, monitor, m);
+            v.extend([None, i(g::SETTINGS, tr("Smooth settings"), Act::Open(What::Settings(Page::General)))]);
+            v
+        }
+        Menu::Page(label, to) => vec![page(label, to)],
+        Menu::Network => {
+            let mut v = vec![];
+            if let Some(on) = st.net.wifi {
+                v.push(switch(g::WIFI[4], on, "Wi-Fi", Act::Wifi(!on)));
+                if on {
+                    v.push(i(g::WIFI[4], tr("Choose a network"), Act::Open(What::Quick(Quick::Wifi))));
+                }
+                v.push(None);
+            }
+            v.push(page(tr("Network settings"), if st.net.wireless { "ms-settings:network-wifi" } else { "ms-settings:network" }));
+            v
+        }
+        Menu::Wifi(ssid) => {
+            let Some(w) = st.net.networks.iter().find(|w| w.ssid == *ssid) else { return vec![] };
+            let join = if w.connected { i(g::CLOSE, tr("Disconnect"), Act::Disconnect) } else { i(g::WIFI[4], tr("Connect"), Act::Connect(ssid.clone(), w.secure && !w.known)) };
+            let mut v = vec![join];
+            if w.known {
+                v.push(bad(g::DELETE, tr("Forget this network"), Act::Forget(w.profile.clone())));
+            }
+            v.extend([None, page(tr("Known networks"), "ms-settings:network-wifisettings")]);
+            v
+        }
+        Menu::Bluetooth => {
+            let on = st.net.bluetooth.map(|on| switch(g::BLUETOOTH, on, "Bluetooth", Act::Bluetooth(!on)));
+            on.into_iter().chain([page(tr("Bluetooth settings"), "ms-settings:bluetooth")]).collect()
+        }
+        Menu::Device(id) => {
+            let d = st.net.devices.iter().find(|d| d.id == *id && d.sounds());
+            let link = d.map(|d| i(g::BLUETOOTH, if d.connected { tr("Disconnect") } else { tr("Connect") }, Act::Link(*id, !d.connected)));
+            link.into_iter().chain([page(tr("Bluetooth settings"), "ms-settings:bluetooth")]).collect()
+        }
+        Menu::Sound => {
+            let (muted, silent) = (st.sound.muted, st.sound.input_muted);
+            let mut v = vec![i(if muted { g::VOLUME[3] } else { g::MUTE }, if muted { tr("Unmute") } else { tr("Mute") }, Act::Mute)];
+            if !st.sound.input.is_empty() {
+                let label = if silent { tr("Unmute microphone") } else { tr("Mute microphone") };
+                v.push(i(if silent { g::MIC } else { g::MIC_OFF }, label, Act::MuteMicrophone(!silent)));
+            }
+            v.extend([None, i(g::SPEAKER, tr("Volume mixer"), Act::Open(What::Quick(Quick::Sound))), page(tr("Sound settings"), "ms-settings:sound")]);
+            v
+        }
+        Menu::SoundOf(exe) => {
+            let muted = st.sound.sessions.iter().any(|s| s.exe == *exe && s.muted);
+            let mute = i(if muted { g::VOLUME[3] } else { g::MUTE }, if muted { tr("Unmute") } else { tr("Mute") }, Act::MuteApp(exe.clone(), !muted));
+            vec![mute, page(tr("Sound settings"), "ms-settings:apps-volume")]
+        }
+        Menu::Clock => {
+            let mut v = vec![switch(g::BELL, st.quiet, tr("Do not disturb"), Act::Quiet(!st.quiet))];
+            if st.unread() > 0 {
+                v.push(i(g::CLOSE, tr("Clear notifications"), Act::NotesClear));
+            }
+            v.extend([None, page(tr("Date and time settings"), "ms-settings:dateandtime"), page(tr("Notification settings"), "ms-settings:notifications")]);
+            v
+        }
+        Menu::Timer(id) => {
+            let Some(t) = st.timers.iter().find(|t| t.id == *id) else { return vec![] };
+            let (glyph, label) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
+            vec![i(glyph, label, Act::TimerPause(*id)), i(g::CLOSE, tr("End"), Act::TimerStop(*id))]
+        }
+        Menu::Player(key) => {
+            use smooth_platform::media::{Button, Cmd};
+            let Some(p) = st.players.iter().find(|p| p.key == *key) else { return vec![] };
+            let press = |b| Act::Media(Cmd::Preview(*key, b));
+            let mut v = vec![];
+            if p.can_play_pause {
+                v.push(if p.playing { i(g::PAUSE, tr("Pause"), press(Button::Pause)) } else { i(g::PLAY, tr("Play"), press(Button::Play)) });
+            }
+            if p.can_next {
+                v.push(i(g::NEXT, tr("Next"), press(Button::Next)));
+            }
+            if p.can_prev {
+                v.push(i(g::PREV, tr("Previous"), press(Button::Previous)));
+            }
+            if !v.is_empty() {
+                v.push(None);
+            }
+            v.push(i(g::WINDOW, &format!("{} {}", tr("Open"), st.app_name(st.player_owner(p).unwrap_or(&p.app))), Act::Player(*key)));
+            if let Some(t) = p.track.as_ref().filter(|t| !t.title.is_empty()) {
+                let text = if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) };
+                v.push(i(g::COPY, tr("Copy the title"), Act::Copy(text)));
+            }
+            v
+        }
+        Menu::Weather => vec![i(g::PLACE, tr("Change the town"), Act::Open(What::Settings(Page::Menus)))],
+        Menu::System => vec![
+            i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
+            i(g::DISK, tr("Storage"), Act::Url("ms-settings:storagesense".into())),
+            i(g::INFO, tr("About this PC"), Act::Url("ms-settings:about".into())),
+        ],
+        Menu::Disk(letter) => vec![i(g::FOLDER, tr("Open"), Act::Url(format!("{letter}:\\"))), i(g::DISK, tr("Storage"), Act::Url("ms-settings:storagesense".into()))],
+        Menu::Program(exe) => {
+            let mut v = vec![i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into()))];
+            if exe.contains(":\\") {
+                v.push(i(g::FOLDER, tr("Open file location"), Act::Reveal(exe.clone())));
+            }
+            // Only what has a window: the others may be parts of Windows.
+            let app = st.wins.iter().find(|w| w.exe.eq_ignore_ascii_case(exe)).and_then(|w| st.owner.get(&w.hwnd));
+            if let Some(id) = app.filter(|id| !id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER)) {
+                v.push(bad(g::STOP, tr("End task"), Act::EndTask(id.clone())));
+            }
+            v
+        }
+        Menu::Ai => vec![i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)))],
+        Menu::Told(id) => {
+            let Some(n) = st.notes.iter().chain(st.toasts.iter().map(|t| &t.note)).find(|n| n.id == *id) else { return vec![] };
+            let mut v = vec![];
+            if !n.aumid.is_empty() {
+                v.push(i(g::WINDOW, tr("Open"), Act::NoteOpen(*id)));
+            }
+            v.push(i(g::CLOSE, tr("Dismiss"), Act::NoteDismiss(*id)));
+            if st.notes.iter().filter(|o| sent_by(o) == sent_by(n)).count() > 1 {
+                v.push(i(g::CLOSE, tr("Dismiss all"), Act::NotesDismiss(sent_by(n).into())));
+            }
+            v.push(None);
+            if !n.aumid.is_empty() && !st.cfg.alerts.muted.contains(&n.aumid) {
+                // The settings have a list of them, with a button to undo it.
+                let from = n.aumid.clone();
+                v.push(i(g::BELL, &tr("Do not show those of {}").replace("{}", &n.app), Act::Set(Rc::new(move |c| c.alerts.muted.push(from.clone())))));
+            }
+            v.push(page(tr("Notification settings"), "ms-settings:notifications"));
+            v
+        }
         Menu::App(id) => {
             let t = st.tasks.iter().find(|t| t.id == *id);
             let windows = st.windows_on(id, monitor).len();
@@ -161,5 +325,31 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
         ui.p.icon(i.glyph, q.cut_left(16.0), 14.0, if i.bad { c.bad } else { c.dim });
         q.cut_left(12.0);
         ui.text(&i.label, q, font::BODY, 400, col);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn everything_on_the_bar_has_a_menu() {
+        let mut st = State::new(Default::default(), smooth_platform::util::SystemLook::default());
+        for w in Island::ALL.iter().filter(|i| **i != Island::Timer).map(|i| What::Island(*i)).chain([What::Home, What::Weather, What::Quick(Quick::Wifi), What::Quick(Quick::Sound)]) {
+            let m = Menu::of(&st, &w).unwrap_or_else(|| panic!("{w:?}"));
+            assert!(!items(&st, 0, &m).is_empty(), "{w:?}");
+        }
+        // Without music there is no player to do anything with, and a menu has none of its own.
+        assert_eq!(Menu::of(&st, &What::Island(Island::Music)), Some(Menu::Bar));
+        assert_eq!(Menu::of(&st, &What::Menu(Menu::Bar)), None);
+        assert_eq!(Menu::of(&st, &What::Settings(Page::General)), None);
+        // On the bar the way to our own settings is always there.
+        let last = |st: &State| items(st, 0, &Menu::OnBar(Box::new(Menu::Clock))).pop().flatten().map(|i| i.act);
+        assert!(matches!(last(&st), Some(Act::Open(What::Settings(_)))));
+        // What may be a part of Windows is not ended from here.
+        let ends = |st: &State| items(st, 0, &Menu::Program(r"C:\a.exe".into())).iter().flatten().any(|i| matches!(i.act, Act::EndTask(_)));
+        assert!(!ends(&st));
+        st.wins.push(smooth_platform::wins::Win { hwnd: 1, exe: r"C:\A.exe".into(), ..Default::default() });
+        st.owner.insert(1, "a".into());
+        assert!(ends(&st));
     }
 }

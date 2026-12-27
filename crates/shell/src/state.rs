@@ -68,6 +68,30 @@ pub enum Menu {
     Stash(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
+    /// One of those below, opened on the bar: the way to our own settings comes after it.
+    OnBar(Box<Menu>),
+    /// Nothing but the page of the Windows settings with this name and address.
+    Page(&'static str, &'static str),
+    Network,
+    /// One network, by its name.
+    Wifi(String),
+    Bluetooth,
+    Device(windows::core::GUID),
+    Sound,
+    /// How loud a program is.
+    SoundOf(String),
+    Clock,
+    Timer(u64),
+    Player(u64),
+    Weather,
+    System,
+    /// By its letter.
+    Disk(char),
+    /// Something that runs, by its path.
+    Program(String),
+    Ai,
+    /// A notification, by its number.
+    Told(u32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,6 +230,8 @@ pub enum Act {
     Airplane(bool),
     Connect(String, bool),
     Disconnect,
+    /// Windows no longer knows this network, by the name of its profile.
+    Forget(String),
     Output(String),
     Input(String),
     Mute,

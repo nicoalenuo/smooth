@@ -108,6 +108,8 @@ pub enum Cmd {
     /// See whether joining this network has worked; so many looks are left. The flag: with a new password.
     Check(String, u8, bool),
     Disconnect,
+    /// Remove what Windows has saved about a network, by the name of its profile.
+    Forget(String),
     /// Connect or disconnect a Bluetooth device that plays sound.
     Link(GUID, bool),
     /// See whether that has worked; so many looks are left.
@@ -436,6 +438,12 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
                         WlanDisconnect(w.handle, &w.interface, None);
                     }
                 },
+                Cmd::Forget(profile) => {
+                    if let Some(w) = Wlan::open() {
+                        w.forget(&profile);
+                    }
+                    later(&own, 0, Cmd::Scan);
+                }
                 Cmd::Link(id, on) => {
                     if net.linking != Some(id) {
                         (net.linking, net.unreached) = (Some(id), None);

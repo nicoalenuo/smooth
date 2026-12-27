@@ -213,6 +213,18 @@ fn face(st: &State, t: Switch) -> Face<'_> {
         }
     }
 }
+/// What the right button brings on a tile.
+fn menu(t: Switch) -> Menu {
+    match t {
+        Switch::Network => Menu::Network,
+        Switch::Bluetooth => Menu::Bluetooth,
+        Switch::Airplane => Menu::Page(tr("Network settings"), "ms-settings:network-airplanemode"),
+        Switch::Project | Switch::Cast => Menu::display(),
+        Switch::Power => Menu::power(),
+        Switch::Microphone => Menu::Sound,
+        Switch::Quiet => Menu::notifications(),
+    }
+}
 /// The button switches, its arrow leads further.
 fn tile(ui: &mut Ui, r: Rect, t: Switch) {
     let (c, f) = (ui.c, face(ui.st, t));
@@ -240,6 +252,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
         for (t, r) in row.iter().zip(a.cut_top(TILE).inset(ROW, 0.0).columns(COLS, GAP)) {
             let from = ui.out.spots.len();
             tile(ui, r, *t);
+            ui.about(from, menu(*t));
             ui.tile(from, r, space::ROUND, Tile::Switch(*t));
         }
         a.cut_top(GAP);
@@ -252,8 +265,11 @@ fn main(ui: &mut Ui, mut a: Rect) {
     if let Some(s) = brightness(st, ui.ctx) {
         let (sign, r, _) = split(a.cut_top(SLIDER));
         ui.p.icon(g::SUN, sign, 16.0, c.dim);
+        let from = ui.out.spots.len();
         ui.slider(r, s.level, tr("Brightness"), Slide::Brightness(s.monitor));
+        ui.about(from, Menu::display());
     }
+    let from = ui.out.spots.len();
     let (sign, r, button) = split(a.cut_top(SLIDER));
     ui.slider(r, if st.sound.muted { 0.0 } else { st.sound.volume }, tr("Volume"), Slide::Volume);
     let label = if st.sound.muted { tr("Unmute") } else { tr("Mute") };
@@ -262,6 +278,7 @@ fn main(ui: &mut Ui, mut a: Rect) {
     mute.tip = Some(label.into());
     let label = tr("Sound");
     ui.icon_button(button, g::RIGHT, label, Act::Open(What::Quick(Quick::Sound))).tip = Some(label.into());
+    ui.about(from, Menu::Sound);
     if let Some((glyph, text)) = foot(st) {
         a.cut_top(GAP);
         let mut line = a.cut_top(LINE).inset(ROW, 0.0);
@@ -420,7 +437,8 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 if w.connected {
                     ui.chosen(r);
                 }
-                ui.spot(r, &w.ssid, space::ROW_ROUND, if w.connected { Act::Disconnect } else { Act::Connect(w.ssid.clone(), ask) }).role = Role::Radio(w.connected);
+                let s = ui.spot(r, &w.ssid, space::ROW_ROUND, if w.connected { Act::Disconnect } else { Act::Connect(w.ssid.clone(), ask) });
+                (s.role, s.alt) = (Role::Radio(w.connected), Act::Open(What::Menu(Menu::Wifi(w.ssid.clone()))));
                 // How strong a saved network is stays unknown.
                 let bars = if st.net.blocked { 4 } else { (w.signal as usize / 25).clamp(1, 4) };
                 let sign = Sign::Glyph(g::WIFI[bars], if w.connected { c.accent } else { c.text });
@@ -444,9 +462,11 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 }
                 let busy = st.net.linking == Some(d.id);
                 let sounds = d.sounds();
-
                 if sounds && !busy {
-                    ui.spot(r, &d.name, space::ROW_ROUND, Act::Link(d.id, !d.connected)).role = Role::Radio(d.connected);
+                    let s = ui.spot(r, &d.name, space::ROW_ROUND, Act::Link(d.id, !d.connected));
+                    (s.role, s.alt) = (Role::Radio(d.connected), Act::Open(What::Menu(Menu::Device(d.id))));
+                } else {
+                    ui.ground(r, &d.name, Menu::Device(d.id));
                 }
                 let (sub, col) = match d.connected {
                     true if busy => (tr("Disconnecting…"), c.dim),
@@ -500,8 +520,11 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
         ui.text(tr("Nothing is playing"), a.inset(space::ROW, 0.0), font::BODY, 400, c.faint);
     }
     for s in &st.sound.sessions {
-        let mut r = a.cut_top(space::LINE).inset(space::ROW, 4.0);
+        let all = a.cut_top(space::LINE);
+        let mut r = all.inset(space::ROW, 4.0);
         let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
+        let from = ui.out.spots.len();
+        ui.ground(all, &name, Menu::SoundOf(s.exe.clone()));
         let i = r.cut_left(space::SIGN).center(space::SIGN, space::SIGN);
         if s.exe.is_empty() {
             ui.p.icon(g::SPEAKER, i, 16.0, c.dim);
@@ -514,6 +537,7 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
         ui.right(&if s.muted { tr("Muted").to_string() } else { percent(s.volume) }, top.cut_right(64.0), font::SMALL, 400, c.dim);
         ui.text(&name, top, font::BODY, 400, c.text);
         ui.slider(r.cut_top(18.0), if s.muted { 0.0 } else { s.volume }, &name, Slide::App(s.exe.clone()));
+        ui.about(from, Menu::SoundOf(s.exe.clone()));
     }
 }
 

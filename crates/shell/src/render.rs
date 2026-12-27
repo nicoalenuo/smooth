@@ -123,6 +123,9 @@ const VIEWS: &[&str] = &[
     "menu",
     "menu-start",
     "menu-uninstall",
+    "menu-clock",
+    "menu-network",
+    "menu-player",
     "tip",
     "welcome0",
     "welcome1",
@@ -327,6 +330,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
+        "menu-clock" => What::Menu(Menu::OnBar(Box::new(Menu::Clock))),
+        "menu-network" => What::Menu(Menu::Network),
+        "menu-player" => {
+            players(st)?;
+            What::Menu(Menu::Player(st.players.first()?.key))
+        }
         "tip" => What::Tip("Visual Studio Code".into()),
         "welcome0" => What::Welcome(0),
         "welcome1" => What::Welcome(1),

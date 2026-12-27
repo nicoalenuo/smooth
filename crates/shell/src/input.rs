@@ -4,7 +4,7 @@ use crate::app::{App, Tick};
 use crate::overlay::{Cargo, Panel, Side, Slot};
 use crate::state::*;
 use crate::surface::{Place, Poke};
-use crate::ui::Role;
+use crate::ui::{Role, Spot};
 use crate::uia::Ask;
 use crate::views::topic;
 use crate::win::{self, Button, Ev};
@@ -17,6 +17,11 @@ use smooth_platform::{audio, clipboard, keys, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
+
+/// Which of the things on a button is at `x`, for a button with several; `r` is where it is.
+fn part_of(s: &Spot, r: Rect, x: f32) -> Option<usize> {
+    s.parts.iter().position(|p| x - r.x + s.r.x < p.r.right())
+}
 
 /// What the held mouse button is doing. Screens are given by their input window.
 pub enum Grab {
@@ -394,14 +399,14 @@ impl App {
     fn part_at(&self, n: usize) -> Option<usize> {
         let ((_, slot, place), (_, x, _)) = (self.hover?, self.pointer?);
         let (s, r) = self.screens[n].spot(slot, place?)?;
-        s.parts.iter().position(|p| x - r.x + s.r.x < p.0.right())
+        part_of(s, r, x)
     }
     /// What there is to say about the thing under the pointer, and where that is.
     fn words(&self, n: usize) -> Option<(String, Rect)> {
         let (_, slot, place) = self.hover?;
         let (s, r) = self.screens[n].spot(slot, place?)?;
         let (text, at) = match self.part_at(n) {
-            Some(i) => (&s.parts[i].1, s.parts[i].0.offset(r.x - s.r.x, r.y - s.r.y)),
+            Some(i) => (&s.parts[i].says, s.parts[i].r.offset(r.x - s.r.x, r.y - s.r.y)),
             None => (s.tip.as_ref()?, r),
         };
         (!text.is_empty()).then(|| (text.clone(), at))
@@ -532,12 +537,13 @@ impl App {
             return self.grab_scroll(n, slot, y);
         }
         let Some((spot, r)) = place.and_then(|p| self.screens[n].spot(slot, p)).map(|(s, r)| (s.clone(), r)) else {
-            // On an empty part of the bar the right button still means the bar's menu.
-            if self.is_island(n, slot) && button == Button::Right {
-                self.open_menu(What::Menu(Menu::Bar), self.screens[n].m.id, x, y);
-                self.kept = Some(Kept { at: (h, slot, None), tray: None });
-            } else {
-                self.set_field(self.home_field());
+            // Between two things the right button is about all of it.
+            match self.menu_at(n, slot, None, x) {
+                Act::Open(m) if button == Button::Right => {
+                    self.open_menu(m, self.screens[n].m.id, x, y);
+                    self.kept = Some(Kept { at: (h, slot, None), tray: None });
+                }
+                _ => self.set_field(self.home_field()),
             }
             return;
         };
@@ -588,6 +594,19 @@ impl App {
     fn is_island(&self, n: usize, slot: Slot) -> bool {
         matches!(slot, Slot::Bar(_)) && matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(_)))
     }
+    /// What the right button brings at `x`: the menu of the thing itself, or else of what this piece of glass is about.
+    fn menu_at(&self, n: usize, slot: Slot, spot: Option<(&Spot, Rect)>, x: f32) -> Act {
+        let part = spot.and_then(|(s, r)| Some(&s.parts[part_of(s, r, x)?]));
+        let menu = match (part, spot) {
+            (Some(p), _) => Some(p.menu.clone()),
+            (_, Some((s, _))) if !matches!(s.alt, Act::None) => return s.alt.clone(),
+            // Text is not what is around it.
+            (_, Some((s, _))) if s.role == Role::Field => None,
+            _ => self.screens[n].surface(slot).and_then(|s| Menu::of(&self.st, &s.what)),
+        };
+        let on_bar = |m| if m == Menu::Bar || !self.is_island(n, slot) { m } else { Menu::OnBar(Box::new(m)) };
+        menu.map_or(Act::None, |m| Act::Open(What::Menu(on_bar(m))))
+    }
     /// The glass gives way a little under the finger.
     fn squeeze(&mut self, n: usize, slot: Slot, down: bool) {
         let on = if down { self.motion.feedback() } else { self.motion.bounce() };
@@ -626,9 +645,8 @@ impl App {
                             self.st.selected = i;
                             self.dirty |= topic::SEARCH;
                         }
-                        let act = match (&spot.alt, slot) {
-                            (Act::None, _) if self.is_island(n, slot) => Act::Open(What::Menu(Menu::Bar)),
-                            (Act::TrayMenu(i), _) if win::held(VK_SHIFT) => {
+                        let act = match &spot.alt {
+                            Act::TrayMenu(i) if win::held(VK_SHIFT) => {
                                 let Some(icon) = self.st.tray.get(*i) else { return };
                                 let pid = smooth_platform::tray::owner_pid(icon);
                                 let end = (pid != 0 && !wins::is_shell(pid)).then_some(pid);
@@ -639,7 +657,7 @@ impl App {
                                     Act::Open(What::Menu(Menu::Tray(end, icon.pin_key.clone())))
                                 }
                             }
-                            _ => spot.alt,
+                            _ => self.menu_at(n, slot, Some((&spot, from)), x),
                         };
                         self.act(act, at);
                     }
@@ -1197,7 +1215,7 @@ impl App {
         let Some(n) = self.index(w) else { return };
         let Some((s, r)) = self.screens[n].spot(slot, p).map(|(s, r)| (s.clone(), r)) else { return };
         // Shift+F10 opens the normal menu, never the Shift+right click action (End task).
-        let act = if menu { s.alt } else { s.act };
+        let act = if menu { self.menu_at(n, slot, Some((&s, r)), r.cx()) } else { s.act };
         let (x, y) = if matches!(act, Act::Tray(_) | Act::TrayMenu(_)) { r.center_point() } else { (r.x, r.bottom()) };
         self.act(act, At { monitor: self.screens[n].m.id, slot, from: r, x, y });
     }

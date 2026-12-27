@@ -49,6 +49,9 @@ impl App {
     pub(super) fn disconnect(&mut self) {
         self.network(net::Cmd::Disconnect);
     }
+    pub(super) fn forget_network(&mut self, profile: String) {
+        self.network(net::Cmd::Forget(profile));
+    }
     pub(super) fn net_heard(&mut self, n: net::Net) {
         self.net_changes(&n);
         if self.st.net.bluetooth != n.bluetooth {

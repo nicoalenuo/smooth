@@ -160,6 +160,15 @@ pub enum Role {
     Field,
 }
 
+/// One of several things on a button.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Part {
+    pub r: Rect,
+    pub says: String,
+    /// Right click.
+    pub menu: Menu,
+}
+
 #[derive(Clone)]
 pub struct Spot {
     pub r: Rect,
@@ -178,7 +187,7 @@ pub struct Spot {
     /// Shown in a bubble while hovering.
     pub tip: Option<String>,
     /// The same for something with several things on it: where each of them is, from left to right.
-    pub parts: Vec<(Rect, String)>,
+    pub parts: Vec<Part>,
     /// Can be dragged along the bar.
     pub drag: Option<String>,
     /// Dragging this moves a tile.
@@ -384,6 +393,17 @@ impl<'a, 'p> Ui<'a, 'p> {
             pic: None,
         });
         self.out.spots.last_mut().unwrap()
+    }
+    /// An area with a menu and nothing to click on, below what comes after it.
+    pub fn ground(&mut self, r: Rect, label: &str, m: Menu) {
+        let s = self.spot(r, label, 0.0, Act::None);
+        (s.glow, s.alt) = (None, Act::Open(What::Menu(m)));
+    }
+    /// Whatever can be clicked after the first `from` spots has this menu, unless it has one of its own.
+    pub fn about(&mut self, from: usize, m: Menu) {
+        for s in self.out.spots[from..].iter_mut().filter(|s| matches!(s.alt, Act::None)) {
+            s.alt = Act::Open(What::Menu(m.clone()));
+        }
     }
     /// Whatever can be clicked in `r`, which is all there is after the first `from` spots, also moves that
     /// tile. The first of them has to cover it.

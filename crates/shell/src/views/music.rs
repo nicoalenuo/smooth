@@ -17,16 +17,17 @@ const PLAYER: f32 = COVER + 2.0 * ROW;
 fn players(st: &State) -> impl Iterator<Item = (&Player, &Track)> {
     st.players_shown().into_iter().filter_map(|p| Some((p, p.track.as_ref()?))).filter(|(p, t)| p.playing || !t.title.is_empty())
 }
-/// The players besides the one on the bar, those that are playing first.
+/// The player on the bar.
+pub(super) fn on_bar(st: &State) -> Option<&Player> {
+    let main = st.track.as_ref()?;
+    // Another tab of the same browser is another player. Titles tell them apart, but may be a moment apart too.
+    let mine = || players(st).filter(|(_, t)| t.app == main.app);
+    mine().find(|(_, t)| t.title == main.title).or_else(|| mine().next()).map(|p| p.0)
+}
+/// The players besides that one, those that are playing first.
 pub(super) fn others(st: &State) -> Vec<(&Player, &Track)> {
-    let mut v: Vec<_> = players(st).collect();
-    if let Some(main) = &st.track {
-        // Another tab of the same browser is another player. Titles tell them apart, but may be a moment apart too.
-        let app = |t: &Track| t.app == main.app;
-        if let Some(i) = v.iter().position(|(_, t)| app(t) && t.title == main.title).or_else(|| v.iter().position(|(_, t)| app(t))) {
-            v.remove(i);
-        }
-    }
+    let main = on_bar(st).map(|p| p.key);
+    let mut v: Vec<_> = players(st).filter(|(p, _)| Some(p.key) != main).collect();
     v.sort_by_key(|(p, _)| !p.playing);
     v
 }
@@ -61,6 +62,7 @@ fn player(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
     let (st, c) = (ui.st, ui.c);
     let app = st.player_owner(p).unwrap_or(&p.app);
     let art = st.covers.get(&p.key);
+    let from = ui.out.spots.len();
     // Under the buttons, which come later.
     ui.spot(r.inset(0.0, space::APART), &format!("{}: {}", tr("Open"), st.app_name(app)), space::ROW_ROUND, Act::Player(p.key));
     let mut a = r.inset(ROW, ROW);
@@ -100,6 +102,7 @@ fn player(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
         ui.right(&countdown(t.duration as i64), keys.cut_right(w), font::SMALL, 400, c.dim);
     }
     transport_keys(ui, keys, p);
+    ui.about(from, Menu::Player(p.key));
 }
 
 /// The buttons a player offers, here and under the previews of its windows.

@@ -70,7 +70,7 @@ and values for screen readers, and no movement when Windows is told to show no a
 | click on an app | open it, bring it forward or put it away; with several windows, small pictures of them to choose from |
 | middle click on an app | new window by default. Turn on *Settings → Bar → Apps → Middle-click to close an app* to close all its windows instead |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
-| right click | menu; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
+| right click | menu of what is under the pointer, or of the panel it is on: its settings in Windows and what can be done with it; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
 
 Each of these can be handed back to Windows in the settings.
 

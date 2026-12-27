@@ -84,7 +84,7 @@ pub fn note_size(st: &State, sh: &Shared, t: &Toast) -> (f32, f32) {
 pub fn draw_note(ui: &mut Ui, key: u32) {
     let Some(t) = ui.st.told_by(key) else { return };
     let (a, c, (label, act)) = (ui.p.area(), ui.c, note_opens(t));
-    ui.spot(a, &label, super::radius(&What::Note(key), a.h), act).alt = Act::Open(What::Menu(Menu::Bar));
+    ui.spot(a, &label, super::radius(&What::Note(key), a.h), act);
     let sh = ui.p.shared();
     note(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h: TOAST }, t);
 }
@@ -97,7 +97,6 @@ pub fn draw(ui: &mut Ui, i: Island) {
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, super::radius(&What::Island(i), a.h), whole.1);
-        s.alt = Act::Open(What::Menu(Menu::Bar));
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, or without all of them, it says them when pointed at.
@@ -144,12 +143,12 @@ fn weather_says(st: &State, w: &smooth_core::feeds::Weather) -> String {
     format!("{town}{} · {} {}", super::widgets::sky_name(w.sky), tr("Feels like"), degrees(st, w.feels))
 }
 /// Shares a button out among the things on it, which end at `cuts`; the last one has the rest.
-fn parts(r: Rect, cuts: &[f32], says: Vec<String>) -> Vec<(Rect, String)> {
+fn parts(r: Rect, cuts: &[f32], says: Vec<(String, Menu)>) -> Vec<Part> {
     let mut x = r.x;
     let ends = cuts.iter().copied().chain([r.right()]);
-    let place = |(end, s)| {
+    let place = |(end, (says, menu))| {
         let from = std::mem::replace(&mut x, end);
-        (rect(from, r.y, end - from, r.h), s)
+        Part { r: rect(from, r.y, end - from, r.h), says, menu }
     };
     ends.zip(says).map(place).collect()
 }
@@ -372,7 +371,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             f.gap(6.0);
             // What comes and goes is at the end, and what is always there stays together.
             tray(f, st, ctx);
-            let chunk = |f: &mut Flow, label: &str, detail: String, says: Vec<String>, act: Act, draw: &mut dyn FnMut(&mut Flow, &mut Vec<f32>)| {
+            let chunk = |f: &mut Flow, label: &str, detail: String, says: Vec<(String, Menu)>, act: Act, draw: &mut dyn FnMut(&mut Flow, &mut Vec<f32>)| {
                 let from = f.x;
                 let mut cuts = vec![];
                 // The clickable area goes under what is drawn, so reserve it first.
@@ -382,7 +381,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 let r = rect(from, 4.0, f.x - from, f.h - 8.0).inset(space::APART / 2.0, 0.0);
                 if let Some(ui) = &mut f.ui {
                     let s = ui.spot(r, label, 16.0, act);
-                    s.alt = Act::Open(What::Menu(Menu::Bar));
                     s.detail = detail;
                     s.parts = parts(r, &cuts, says);
                 }
@@ -393,14 +391,14 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(w);
             };
             if let Some(w) = &st.weather {
-                chunk(f, tr("Weather"), degrees(st, w.temp), vec![weather_says(st, w)], Act::Toggle(What::Weather), &mut |f, _| {
+                chunk(f, tr("Weather"), degrees(st, w.temp), vec![(weather_says(st, w), Menu::Weather)], Act::Toggle(What::Weather), &mut |f, _| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
                     f.gap(5.0);
                     f.text(&degrees(st, w.temp), font::BODY, 600, c.text);
                 });
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
-            let says = vec![net_says(st), sound_says(st), battery_says(st)];
+            let says = vec![(net_says(st), Menu::Network), (sound_says(st), Menu::Sound), (battery_says(st), Menu::power())];
             chunk(f, tr("Quick settings"), now, says, Act::Toggle(What::Quick(Quick::Main)), &mut |f, cuts| {
                 f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
                 between(f, cuts, 8.0);
@@ -414,7 +412,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             let uses = super::home::uses(st);
-            let says = uses.iter().map(|u| format!("{}: {}", u.2, u.3)).chain([smooth_core::i18n::capital(&smooth_core::i18n::long_date(day))]).collect();
+            let date = smooth_core::i18n::capital(&smooth_core::i18n::long_date(day));
+            let says = uses.iter().map(|u| (format!("{}: {}", u.2, u.3), u.4.clone())).chain([(date, Menu::Clock)]).collect();
             chunk(f, tr("Home"), now, says, Act::Toggle(What::Home), &mut |f, cuts| {
                 for (glyph, color, ..) in &uses {
                     f.icon(*glyph, 13.0, *color);
@@ -869,7 +868,8 @@ fn pill(f: &mut Flow, st: &State) {
 #[test]
 fn every_icon_on_a_button_speaks_for_itself() {
     let r = rect(10.0, 4.0, 60.0, 32.0);
-    let v = parts(r, &[30.0], vec!["net".into(), "sound".into(), "no battery".into()]);
-    assert_eq!(v, [(rect(10.0, 4.0, 20.0, 32.0), "net".to_string()), (rect(30.0, 4.0, 40.0, 32.0), "sound".to_string())]);
-    assert_eq!(parts(r, &[], vec!["all of it".into()]), [(r, "all of it".to_string())]);
+    let part = |r, says: &str, menu| Part { r, says: says.into(), menu };
+    let v = parts(r, &[30.0], vec![("net".into(), Menu::Network), ("sound".into(), Menu::Sound), ("no battery".into(), Menu::power())]);
+    assert_eq!(v, [part(rect(10.0, 4.0, 20.0, 32.0), "net", Menu::Network), part(rect(30.0, 4.0, 40.0, 32.0), "sound", Menu::Sound)]);
+    assert_eq!(parts(r, &[], vec![("all of it".into(), Menu::Clock)]), [part(r, "all of it", Menu::Clock)]);
 }

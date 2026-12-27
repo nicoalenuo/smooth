@@ -156,7 +156,7 @@ fn system(ui: &mut Ui, mut a: Rect) {
         ui.right(&format!("{} {} · {} {}", percent(d.busy), tr("active"), bytes(d.free), tr("free")), t.cut_right(190.0), font::SMALL, 400, c.dim);
         ui.text(&name, t, font::BODY, 400, c.text);
         meter(ui, rect(q.x, q.bottom() - 9.0, q.w, 6.0), 1.0 - d.free as f32 / d.total.max(1) as f32);
-        ui.spot(r.inset(0.0, space::APART), &name, ROW_ROUND, Act::Url(format!("{}:\\", d.letter)));
+        ui.spot(r.inset(0.0, space::APART), &name, ROW_ROUND, Act::Url(format!("{}:\\", d.letter))).alt = Act::Open(What::Menu(Menu::Disk(d.letter)));
     }
     a.cut_top(GAP);
     let by = [(tr("Works the hardest").to_string(), !st.top_memory, Act::TopBy(false)), (tr("Takes the most memory").to_string(), st.top_memory, Act::TopBy(true))];
@@ -164,8 +164,9 @@ fn system(ui: &mut Ui, mut a: Rect) {
     a.cut_top(GAP);
     let mut list = a.cut_top(TOP as f32 * space::LINE);
     for p in st.top.iter().take(TOP) {
-        let mut r = ui.row(Ui::next_row(&mut list), Sign::Picture(&IconRef::App(p.exe.clone())), &st.app_name(&p.exe), ("", c.dim), 128.0).1;
-
+        let (r, name) = (Ui::next_row(&mut list), st.app_name(&p.exe));
+        ui.ground(r, &name, Menu::Program(p.exe.clone()));
+        let mut r = ui.row(r, Sign::Picture(&IconRef::App(p.exe.clone())), &name, ("", c.dim), 128.0).1;
         // What they are sorted by stands out.
         let look = |on: bool| if on { c.text } else { c.dim };
         ui.right(&bytes(p.memory), r.cut_right(70.0), font::SMALL, 400, look(st.top_memory));

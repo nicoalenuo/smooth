@@ -103,21 +103,26 @@ pub fn draw(ui: &mut Ui) {
 }
 
 /// Who is listening or watching right now: what for, and their names.
-pub(super) fn uses(st: &State) -> Vec<(char, Color, &'static str, String)> {
+pub(super) fn uses(st: &State) -> Vec<(char, Color, &'static str, String, Menu)> {
     // Desktop programs are known by their path, the others by the first part of their id.
     let name = |w: &String| st.apps.iter().find(|a| a.id.split('!').next() == Some(w.as_str()) || a.target.eq_ignore_ascii_case(w)).map_or_else(|| st.app_name(w), |a| a.name.clone());
-    let row = |(glyph, color, what, list): (char, Color, &'static str, &Vec<String>)| {
+    let row = |(glyph, color, what, list, menu): (char, Color, &'static str, &Vec<String>, Menu)| {
         let mut names: Vec<String> = list.iter().map(name).collect();
         names.sort();
         names.dedup();
-        (!names.is_empty()).then(|| (glyph, color, what, names.join(", ")))
+        (!names.is_empty()).then(|| (glyph, color, what, names.join(", "), menu))
     };
-    [(g::MIC, st.pal.warn, tr("Using the microphone"), &st.in_use.microphone), (g::CAMERA, st.pal.good, tr("Using the camera"), &st.in_use.camera)].into_iter().filter_map(row).collect()
+    let microphone = Menu::Page(tr("Microphone privacy"), "ms-settings:privacy-microphone");
+    let camera = Menu::Page(tr("Camera privacy"), "ms-settings:privacy-webcam");
+    let all = [(g::MIC, st.pal.warn, tr("Using the microphone"), &st.in_use.microphone, microphone), (g::CAMERA, st.pal.good, tr("Using the camera"), &st.in_use.camera, camera)];
+    all.into_iter().filter_map(row).collect()
 }
 /// They stay above the notifications, which look the same but scroll.
 fn in_use(ui: &mut Ui, a: &mut Rect) {
-    for (glyph, color, what, names) in uses(ui.st) {
-        let sign = ui.row(Ui::next_row(a), Sign::Room(FACE), &names, (what, ui.c.dim), 0.0).0;
+    for (glyph, color, what, names, menu) in uses(ui.st) {
+        let r = Ui::next_row(a);
+        ui.ground(r, &format!("{what}: {names}"), menu);
+        let sign = ui.row(r, Sign::Room(FACE), &names, (what, ui.c.dim), 0.0).0;
         ui.p.icon(glyph, sign, 18.0, color);
     }
 }
@@ -181,6 +186,9 @@ pub(super) fn timers_height(st: &State) -> f32 {
 }
 fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     let c = ui.c;
+    let from = ui.out.spots.len();
+    let name = if t.focus { tr("Do not disturb").to_string() } else { format!("{} {}", tr("Timer"), exact(t.total)) };
+    ui.ground(r, &name, Menu::Timer(t.id));
     let mut a = r.inset(ROW, 0.0);
     a.w += OUT;
     let left = t.left().as_secs_f32();
@@ -192,8 +200,8 @@ fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     a.cut_right(4.0);
     let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
     ui.icon_button(a.cut_right(34.0).center(34.0, 34.0), gl, l, Act::TimerPause(t.id));
-    let name = if t.focus { tr("Do not disturb").to_string() } else { format!("{} {}", tr("Timer"), exact(t.total)) };
     ui.text(&name, a, font::SMALL, 400, c.dim);
+    ui.about(from, Menu::Timer(t.id));
 }
 pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
     let st = ui.st;
@@ -280,6 +288,7 @@ pub fn body(ui: &mut Ui) {
             for (n, more) in st.note_rows() {
                 let (body, tall) = message(ui, n, more, a.w);
                 let q = a.cut_top(tall).inset(0.0, space::APART);
+                let first = ui.out.spots.len();
                 ui.spot(q, &format!("{}: {}. {}", n.app, n.title, n.body), space::ROW_ROUND, Act::NoteOpen(n.id));
                 let mut r = q.inset(ROW, 0.0);
                 r.w += OUT;
@@ -299,6 +308,7 @@ pub fn body(ui: &mut Ui) {
                     let b = ui.button(keys.cut_left(MORE).center(MORE, 26.0), None, &format!("+{more}"), Kind::Normal, Act::NotesFold(from));
                     (b.label, b.role) = (label, Role::Toggle(open));
                 }
+                ui.about(first, Menu::Told(n.id));
                 r.cut_right(GAP);
                 // When it came belongs to what it says, so it comes right after the title.
                 let mut r = r.center(r.w, tall - space::LINE + 36.0);
