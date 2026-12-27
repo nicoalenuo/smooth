@@ -457,7 +457,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), font::BODY, 400, c.dim);
                 f.gap(7.0);
-                f.sized(&st.clock(minutes(st.now)), &st.clock(20 * 60), font::BODY, 600, c.text);
+                // As wide as its digits can be, but no wider in the hours that have only one.
+                let time = st.clock(minutes(st.now));
+                f.sized(&time, &time.replace(|c: char| c.is_ascii_digit(), "0"), font::BODY, 600, c.text);
                 // Only for what the panel behind it shows.
                 let n = st.unread();
                 if st.cfg.home.notifications && n > 0 {
