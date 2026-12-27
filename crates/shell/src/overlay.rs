@@ -840,6 +840,15 @@ impl Overlay {
         let _ = self.lens.follow((x - left) * self.scale);
     }
 
+    pub fn levels(&self, v: &[f32; 5], time: Duration) {
+        for (_, s) in &self.bar {
+            s.page.levels(v, time);
+        }
+    }
+    pub fn has_wave(&self) -> bool {
+        self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
+    }
+
     /// How far away the other side of the edge is.
     fn beyond(&self, st: &State) -> f32 {
         let up = if st.cfg.bar.edge == Edge::Bottom { 76.0 } else { -76.0 };

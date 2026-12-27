@@ -5,9 +5,10 @@ use crate::ui::space::SIDE;
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, shrink, vanish, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee};
+use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
+use smooth_core::color::Color;
 use smooth_core::config::Edge;
 use smooth_core::{rect, Rect};
 use smooth_motion::{Animated, Motion, Spring};
@@ -271,6 +272,7 @@ pub struct Page {
     ring: Option<Frame>,
     focus: Option<Frame>,
     caret: Option<Caret>,
+    wave: Option<(Rect, Color, Wave)>,
     marquee: Option<(Rect, String, Marquee)>,
     sprites: HashMap<String, Live>,
     /// On their way out: from where to take them, and when.
@@ -299,6 +301,7 @@ impl Page {
             ring: None,
             focus: None,
             caret: None,
+            wave: None,
             marquee: None,
             sprites: HashMap::new(),
             gone: vec![],
@@ -403,6 +406,32 @@ impl Page {
             None => {
                 if let Some(f) = self.ring.take() {
                     self.drop_part(&f.visual);
+                }
+            }
+        }
+        match self.out.wave {
+            Some((r, c)) => {
+                let r = px(r, k);
+                match &mut self.wave {
+                    Some((at, col, w)) if *at == r => {
+                        if *col != c {
+                            *col = c;
+                            w.color(cx.gfx, c)?;
+                        }
+                    }
+                    _ => {
+                        if let Some(w) = self.wave.take() {
+                            self.drop_part(&w.2.visual);
+                        }
+                        let w = Wave::new(cx.gfx, r, c)?;
+                        kids.InsertAtTop(&w.visual)?;
+                        self.wave = Some((r, c, w));
+                    }
+                }
+            }
+            None => {
+                if let Some(w) = self.wave.take() {
+                    self.drop_part(&w.2.visual);
                 }
             }
         }
@@ -626,6 +655,15 @@ impl Page {
         host.Children()?.InsertAbove(&v, &above)?;
         self.gone.push((host, v.cast()?, Instant::now() + time));
         Ok(())
+    }
+
+    pub fn levels(&self, v: &[f32; 5], time: Duration) {
+        if let Some(w) = &self.wave {
+            let _ = w.2.set(v, time);
+        }
+    }
+    pub fn has_wave(&self) -> bool {
+        self.wave.is_some()
     }
 
     /// What is at a point of the page. Later spots lie on top of earlier ones.

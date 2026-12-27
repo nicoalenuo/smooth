@@ -35,10 +35,10 @@ const TOAST: f32 = 62.0;
 const BUBBLE: f32 = 18.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
-/// The picture of a screenshot in the pill, which is as round as that.
+/// The picture of a screenshot in the pill.
 const SHOT_H: f32 = 30.0;
 const SHOT_GAP: f32 = 5.0;
-pub const SHOT_ROUND: f32 = SHOT_H / 2.0;
+pub const SHOT_ROUND: f32 = SHOT_H * space::ICON;
 /// How far the cover of another player looks out from behind.
 const PEEK: f32 = 16.0;
 
@@ -692,6 +692,9 @@ pub fn greeting(st: &State) -> String {
 pub fn cover_color(st: &State, cover: Option<&Cover>) -> Color {
     cover.and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent)
 }
+pub fn music_color(st: &State) -> Color {
+    cover_color(st, st.cover.as_ref())
+}
 /// Two lines of text in the pill.
 fn lines(r: Rect) -> (Rect, Rect) {
     (rect(r.x, 3.0, r.w, 18.0), rect(r.x, 20.0, r.w, 16.0))
@@ -741,34 +744,44 @@ fn long(sh: &Shared, t: &smooth_platform::media::Track) -> bool {
     let (title, artist) = song_widths(sh, t);
     title > SONG || artist > ARTIST
 }
+/// How large the covers of the other players are, the nearest first.
+const BEHIND: [f32; 2] = [26.0, 22.0];
+/// A cover hides the one `behind` it, if there is any, though it may be a see-through icon. A dark edge keeps them apart.
+fn on_top(ui: &mut Ui, q: Rect, behind: Option<&f32>) {
+    let Some(h) = behind else { return };
+    let edge = q.inset(-1.5, -1.5);
+    ui.p.clip(rect(q.cx(), q.cy() - h / 2.0, edge.right() - q.cx(), *h));
+    ui.p.fill(edge, edge.h * space::ICON, ui.c.solid);
+    ui.p.unclip();
+}
 /// The music, which has an island of its own so that nothing else ever takes its place.
 fn music(f: &mut Flow, st: &State) {
     let c = f.c;
     let Some(t) = &st.track else { return };
     f.lead(30.0);
-    // The covers of the other players look out from behind, so that one can tell there are more.
+    // The covers of the other players look out from behind this one, so that one can tell there are more.
     let others = super::music::others(st);
-    let more = others.len().min(2);
+    let more = others.len().min(BEHIND.len());
+    let behind = &BEHIND[..more];
     f.add(30.0 + more as f32 * PEEK, |ui, r| {
         let main = rect(r.x, r.cy() - 15.0, 30.0, 30.0);
         for (n, (p, t)) in others[..more].iter().enumerate().rev() {
-            let side = 26.0 - n as f32 * 4.0;
+            let side = behind[n];
             let q = rect(main.right() + (n + 1) as f32 * PEEK - side, main.cy() - side / 2.0, side, side);
-            // Only what is not covered, with a gap before it: icons are see-through.
-            let from = main.right() + n as f32 * PEEK + 2.0;
-            let seen = rect(from, q.y, q.right() - from, q.h);
-            ui.p.clip(seen);
+            on_top(ui, q, behind.get(n + 1));
             match st.covers.get(&p.key) {
-                Some(k) => ui.p.image(&k.1, q, side / 2.0, 1.0),
+                Some(k) => ui.p.image(&k.1, q, q.h * space::ICON, 1.0),
                 None => {
-                    ui.p.fill(q, side / 2.0, c.track);
-                    ui.picture(&IconRef::App(st.player_owner(p).unwrap_or(&t.app).into()), seen.center(12.0, 12.0));
+                    ui.p.fill(q, q.h * space::ICON, c.track);
+                    // In the middle of what the one before it leaves to be seen.
+                    let from = main.right() + n as f32 * PEEK;
+                    ui.picture(&IconRef::App(st.player_owner(p).unwrap_or(&t.app).into()), rect(from, q.y, q.right() - from, q.h).center(12.0, 12.0));
                 }
             }
-            ui.p.unclip();
         }
+        on_top(ui, main, behind.first());
         match &st.cover {
-            Some(k) => ui.p.image(&k.1, main, main.h / 2.0, 1.0),
+            Some(k) => ui.p.image(&k.1, main, main.h * space::ICON, 1.0),
             None => ui.picture(&IconRef::App(t.app.clone()), main),
         }
     });
@@ -794,6 +807,8 @@ fn music(f: &mut Flow, st: &State) {
         f.gap(8.0);
         f.add(artist.min(ARTIST), |ui, r| ui.text(&t.artist, r, font::BODY, 400, c.dim));
     }
+    f.gap(12.0);
+    f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
     f.gap(6.0);
     f.add(space::KEY, |ui, r| {
         let (gl, l) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
@@ -907,7 +922,7 @@ fn pill(f: &mut Flow, st: &State) {
             match st.cover.as_ref().filter(|_| matches!(h.act, Act::Toggle(What::Music))) {
                 Some(cover) => {
                     f.lead(26.0);
-                    f.add(26.0, |ui, r| ui.p.image(&cover.1, r.center(26.0, 26.0), 13.0, 1.0));
+                    f.add(26.0, |ui, r| ui.p.image(&cover.1, r.center(26.0, 26.0), 26.0 * space::ICON, 1.0));
                 }
                 None => {
                     f.lead(SIGN);

@@ -427,6 +427,7 @@ pub struct State {
     pub cover: Option<Cover>,
     /// The covers of all players.
     pub covers: HashMap<u64, Cover>,
+    pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     /// Whether Wi-Fi and Bluetooth were on before airplane mode.
     pub grounded: (Option<bool>, Option<bool>),
@@ -541,6 +542,7 @@ impl State {
             joined: Default::default(),
             cover: None,
             covers: Default::default(),
+            levels: Default::default(),
             sound: Default::default(),
             grounded: (None, None),
             net: Default::default(),

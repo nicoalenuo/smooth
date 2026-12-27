@@ -206,6 +206,8 @@ pub struct App {
     /// A timer keeps things quiet, and whether it was the one that turned do not disturb on.
     hush: Option<bool>,
     visible: bool,
+    /// The player whose sound moves the bars.
+    listening: Option<String>,
     /// The last notification shown, and when.
     said: (String, Instant),
     /// What the pill has said about the computer; see `hints`.
@@ -311,6 +313,7 @@ impl App {
             spring: None,
             hush: None,
             visible: true,
+            listening: None,
             said: (String::new(), Instant::now()),
             told: Default::default(),
             failed: 0,
@@ -571,6 +574,21 @@ impl App {
         if let Some(t) = ends.into_iter().flatten().min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
+        }
+        let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
+        let dance = self.visible && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
+        let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
+        if player != self.listening {
+            self.listening.clone_from(&player);
+            if let Some(app) = player {
+                audio::listen(app, self.link.post(Msg::Levels));
+            } else {
+                audio::stop_listening();
+                self.st.levels = [0.0; audio::BANDS];
+                for s in &self.screens {
+                    s.levels(&self.st.levels, Duration::from_millis(250));
+                }
+            }
         }
     }
 
@@ -842,6 +860,7 @@ impl App {
             Msg::Key(k) => self.key(k),
             Msg::Players(v) => self.players_heard(v),
             Msg::Track(t) => self.track_heard(t),
+            Msg::Levels(v) => self.levels_heard(v),
             Msg::Sound(s) => self.sound_heard(s),
             Msg::AppVolume(of) => self.app_volume(of),
             Msg::Net(n) => self.net_heard(n),
@@ -1538,6 +1557,7 @@ impl App {
             os::quiet::set(false);
         }
         os::banner::hide(false);
+        audio::stop_listening();
         keys::stop();
         tray::stop();
         self.screens.clear();
