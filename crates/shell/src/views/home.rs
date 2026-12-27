@@ -233,16 +233,21 @@ fn rows(st: &State, t: Tab) -> usize {
 }
 /// Who sent a notification, and how many more there are.
 const FACE: f32 = 34.0;
+/// The button that says how many more there are, with one digit.
 const MORE: f32 = 38.0;
+fn more_width(ui: &Ui, more: usize) -> f32 {
+    // As much around the text as a button keeps free.
+    (ui.p.measure(&format!("+{more}"), font::BODY, 400).ceil() + 17.0).max(MORE)
+}
 /// How wide the buttons of a notification are.
-fn keys(more: usize) -> f32 {
-    28.0 + if more > 0 { MORE + NEXT } else { 0.0 }
+fn keys(ui: &Ui, more: usize) -> f32 {
+    28.0 + if more > 0 { more_width(ui, more) + NEXT } else { 0.0 }
 }
 /// What a notification says, and how tall that is: one line or two, with the same room around them. What can be done with
 /// it comes below.
 fn message(ui: &Ui, n: &smooth_platform::notify::Note, more: usize, w: f32) -> (String, f32) {
     let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-    let w = w - 2.0 * ROW + OUT - FACE - space::AFTER - GAP - keys(more);
+    let w = w - 2.0 * ROW + OUT - FACE - space::AFTER - GAP - keys(ui, more);
     let two = ui.p.shared().measure(&body, font::SMALL, 400, Some(w)).1 > 20.0;
     (body, space::LINE + if two { 16.0 } else { 0.0 })
 }
@@ -301,7 +306,7 @@ pub fn body(ui: &mut Ui) {
                 r.w += OUT;
                 ui.sender(n, r.cut_left(FACE).center(32.0, 32.0));
                 r.cut_left(space::AFTER);
-                let mut keys = r.cut_right(keys(more));
+                let mut keys = r.cut_right(keys(ui, more));
                 let (x, from) = (keys.cut_right(28.0).center(28.0, 28.0), sent_by(n).to_string());
                 let open = st.unfolded.contains(&from);
                 if more > 0 && !open {
@@ -310,9 +315,10 @@ pub fn body(ui: &mut Ui) {
                     ui.icon_button(x, g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
                 }
                 if more > 0 {
+                    let wide = more_width(ui, more);
                     // The others of this program wait behind it. It says the same while they are shown.
                     let label = if open { tr("Show less").to_string() } else { format!("{}: +{more}", n.app) };
-                    let b = ui.button(keys.cut_left(MORE).center(MORE, 26.0), None, &format!("+{more}"), Kind::Normal, Act::NotesFold(from));
+                    let b = ui.button(keys.cut_left(wide).center(wide, 26.0), None, &format!("+{more}"), Kind::Normal, Act::NotesFold(from));
                     (b.label, b.role) = (label, Role::Toggle(open));
                 }
                 ui.about(first, Menu::Told(n.id));
