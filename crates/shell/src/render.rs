@@ -342,10 +342,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "menu-clock" => What::Menu(Menu::OnBar(Box::new(Menu::Clock))),
-        "menu-network" => What::Menu(Menu::Network),
+        "menu-network" => What::Menu(Menu::network(st)),
         "menu-player" => {
             players(st)?;
-            What::Menu(Menu::Player(st.players.first()?.key))
+            What::Menu(Menu::Track(st.players.first()?.key))
         }
         "tip" => What::Tip("Visual Studio Code".into()),
         "welcome0" => What::Welcome(0),

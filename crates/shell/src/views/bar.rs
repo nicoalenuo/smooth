@@ -434,7 +434,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 });
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
-            let says = vec![(net_says(st), Menu::Network), (sound_says(st), Menu::Sound), (battery_says(st), Menu::power())];
+            let says = vec![(net_says(st), Menu::network(st)), (sound_says(st), Menu::sound()), (battery_says(st), Menu::power())];
             chunk(f, tr("Quick settings"), now, says, Act::Toggle(What::Quick(Quick::Main)), &mut |f, cuts| {
                 f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
                 between(f, cuts, 8.0);
@@ -889,7 +889,7 @@ fn pill(f: &mut Flow, st: &State) {
 fn every_icon_on_a_button_speaks_for_itself() {
     let r = rect(10.0, 4.0, 60.0, 32.0);
     let part = |r, says: &str, menu| Part { r, says: says.into(), menu };
-    let v = parts(r, &[30.0], vec![("net".into(), Menu::Network), ("sound".into(), Menu::Sound), ("no battery".into(), Menu::power())]);
-    assert_eq!(v, [part(rect(10.0, 4.0, 20.0, 32.0), "net", Menu::Network), part(rect(30.0, 4.0, 40.0, 32.0), "sound", Menu::Sound)]);
+    let v = parts(r, &[30.0], vec![("net".into(), Menu::display()), ("sound".into(), Menu::sound()), ("no battery".into(), Menu::power())]);
+    assert_eq!(v, [part(rect(10.0, 4.0, 20.0, 32.0), "net", Menu::display()), part(rect(30.0, 4.0, 40.0, 32.0), "sound", Menu::sound())]);
     assert_eq!(parts(r, &[], vec![("all of it".into(), Menu::Clock)]), [part(r, "all of it", Menu::Clock)]);
 }

@@ -25,22 +25,19 @@ const QUESTION: char = ' ';
 const TASKS: &str = "taskmgr.exe";
 
 impl Menu {
-    /// The menu of whatever has none of its own there: it is about what that piece of glass is about. In a panel, no menu
-    /// repeats what the panel has a button or a switch for.
+    /// The menu of whatever has none of its own there: it is about what that piece of glass is about. No menu repeats
+    /// what a panel has a button or a switch for, neither there nor on the bar.
     pub fn of(st: &State, w: &What) -> Option<Menu> {
         Some(match w {
-            What::Island(Island::Pill) if st.pill() == Pill::Volume => Menu::Sound,
-            What::Island(Island::Music) => super::music::on_bar(st).map_or(Menu::Bar, |p| Menu::Player(p.key)),
-            What::Island(Island::Timer) => Menu::Timer(st.timer()?.id),
+            What::Island(Island::Pill) if st.pill() == Pill::Volume => Menu::sound(),
+            What::Island(Island::Music) => super::music::on_bar(st).map_or(Menu::Bar, |p| Menu::Track(p.key)),
             What::Island(Island::System) | What::Widget(Island::System) => Menu::System,
-            What::Island(Island::Network) | What::Widget(Island::Network) => Menu::Network,
-            What::Island(Island::Batteries) => Menu::Bluetooth,
+            What::Island(Island::Network) | What::Widget(Island::Network) | What::Quick(Quick::Wifi) => Menu::network(st),
+            What::Island(Island::Batteries) | What::Quick(Quick::Bluetooth) => Menu::bluetooth(),
             What::Island(_) => Menu::Bar,
-            What::Quick(Quick::Wifi) => Menu::network(st),
-            What::Quick(Quick::Bluetooth) => Menu::bluetooth(),
             What::Quick(Quick::Sound) => Menu::sound(),
             What::Quick(Quick::Power) => Menu::power(),
-            What::Home => Menu::Home,
+            What::Home => Menu::Clock,
             What::Windows(id) => Menu::App(id.clone()),
             What::Note(key) => Menu::Told(st.told_by(*key)?.note.id),
             _ => return None,
@@ -78,7 +75,6 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let i = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: false });
     let bad = |glyph, label: &str, act| Some(Item { glyph, label: label.into(), act, bad: true });
     let page = |label: &str, to: &str| i(g::SETTINGS, label, Act::Url(to.into()));
-    let switch = |glyph, on: bool, name: &str, act| i(glyph, &if on { tr("Turn off {}") } else { tr("Turn on {}") }.replace("{}", name), act);
     match m {
         Menu::OnBar(m) => {
             // What the bar itself has comes last, and only there.
@@ -89,18 +85,6 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
         Menu::Page(label, to) => vec![page(label, to)],
-        Menu::Network => {
-            let mut v = vec![];
-            if let Some(on) = st.net.wifi {
-                v.push(switch(g::WIFI[4], on, "Wi-Fi", Act::Wifi(!on)));
-                if on {
-                    v.push(i(g::WIFI[4], tr("Choose a network"), Act::Open(What::Quick(Quick::Wifi))));
-                }
-                v.push(None);
-            }
-            v.extend(items(st, monitor, &Menu::network(st)));
-            v
-        }
         Menu::Wifi(ssid) => {
             let Some(w) = st.net.networks.iter().find(|w| w.ssid == *ssid) else { return vec![] };
             let mut v = vec![];
@@ -110,58 +94,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(page(tr("Known networks"), "ms-settings:network-wifisettings"));
             v
         }
-        Menu::Bluetooth => {
-            let on = st.net.bluetooth.map(|on| switch(g::BLUETOOTH, on, "Bluetooth", Act::Bluetooth(!on)));
-            on.into_iter().chain(items(st, monitor, &Menu::bluetooth())).collect()
-        }
-        Menu::Sound => {
-            let (muted, silent) = (st.sound.muted, st.sound.input_muted);
-            let mut v = vec![i(if muted { g::VOLUME[3] } else { g::MUTE }, if muted { tr("Unmute") } else { tr("Mute") }, Act::Mute)];
-            if !st.sound.input.is_empty() {
-                let label = if silent { tr("Unmute microphone") } else { tr("Mute microphone") };
-                v.push(i(if silent { g::MIC } else { g::MIC_OFF }, label, Act::MuteMicrophone(!silent)));
-            }
-            v.extend([None, i(g::SPEAKER, tr("Volume mixer"), Act::Open(What::Quick(Quick::Sound)))]);
-            v.extend(items(st, monitor, &Menu::sound()));
-            v
-        }
-        Menu::Clock | Menu::Home => {
-            let mut v = vec![switch(g::BELL, st.quiet, tr("Do not disturb"), Act::Quiet(!st.quiet))];
-            if *m == Menu::Clock && st.unread() > 0 {
-                v.push(i(g::CLOSE, tr("Clear notifications"), Act::NotesClear));
-            }
-            v.extend([None, page(tr("Date and time"), "ms-settings:dateandtime"), page(tr("Notifications"), "ms-settings:notifications")]);
-            v
-        }
-        Menu::Timer(id) => {
-            let Some(t) = st.timers.iter().find(|t| t.id == *id) else { return vec![] };
-            let (glyph, label) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
-            vec![i(glyph, label, Act::TimerPause(*id)), i(g::CLOSE, tr("End"), Act::TimerStop(*id))]
-        }
-        Menu::Player(key) => {
-            use smooth_platform::media::{Button, Cmd};
-            let Some(p) = st.players.iter().find(|p| p.key == *key) else { return vec![] };
-            let press = |b| Act::Media(Cmd::Preview(*key, b));
-            let mut v = vec![];
-            if p.can_play_pause {
-                v.push(if p.playing { i(g::PAUSE, tr("Pause"), press(Button::Pause)) } else { i(g::PLAY, tr("Play"), press(Button::Play)) });
-            }
-            if p.can_next {
-                v.push(i(g::NEXT, tr("Next"), press(Button::Next)));
-            }
-            if p.can_prev {
-                v.push(i(g::PREV, tr("Previous"), press(Button::Previous)));
-            }
-            if !v.is_empty() {
-                v.push(None);
-            }
-            v.extend(items(st, monitor, &Menu::Track(*key)));
-            v
-        }
+        Menu::Clock => vec![page(tr("Date and time"), "ms-settings:dateandtime"), page(tr("Notifications"), "ms-settings:notifications")],
         Menu::Track(key) => {
             let Some(p) = st.players.iter().find(|p| p.key == *key) else { return vec![] };
-            let mut v = vec![];
-            v.push(i(g::WINDOW, &format!("{} {}", tr("Open"), st.app_name(st.player_owner(p).unwrap_or(&p.app))), Act::Player(*key)));
+            let mut v = vec![i(g::WINDOW, &format!("{} {}", tr("Open"), st.app_name(st.player_owner(p).unwrap_or(&p.app))), Act::Player(*key))];
             if let Some(t) = p.track.as_ref().filter(|t| !t.title.is_empty()) {
                 let text = if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) };
                 v.push(i(g::COPY, tr("Copy the title"), Act::Copy(text)));

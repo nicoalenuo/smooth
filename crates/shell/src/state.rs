@@ -74,17 +74,10 @@ pub enum Menu {
     OnBar(Box<Menu>),
     /// Nothing but the page of the Windows settings with this name and address.
     Page(&'static str, &'static str),
-    Network,
     /// One network, by its name.
     Wifi(String),
-    Bluetooth,
-    Sound,
     Clock,
-    /// The same in the panel of the clock, which has a button to clear the notifications.
-    Home,
-    Timer(u64),
-    Player(u64),
-    /// A player with its buttons next to it.
+    /// What a player plays, by the key of the player.
     Track(u64),
     System,
     /// By its letter.
