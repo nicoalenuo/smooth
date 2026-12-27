@@ -35,7 +35,6 @@ Close = Zamknij
 Stash = Schowek
 Notifications = Powiadomienia
 Nothing here yet = Jeszcze nic tu nie ma
-Screenshots and what you drop on the clock wait here = Tu czekają zrzuty ekranu i to, co upuścisz na zegar
 Windows is not sharing notifications = Windows nie udostępnia powiadomień
 Open settings = Otwórz ustawienia
 No notifications = Brak powiadomień

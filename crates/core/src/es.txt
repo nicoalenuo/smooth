@@ -35,7 +35,6 @@ Close = Cerrar
 Stash = Estante
 Notifications = Notificaciones
 Nothing here yet = Todavía no hay nada
-Screenshots and what you drop on the clock wait here = Aquí esperan las capturas y lo que se suelta sobre la hora
 Windows is not sharing notifications = Windows no comparte las notificaciones
 Open settings = Abrir configuración
 No notifications = Sin notificaciones

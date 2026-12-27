@@ -56,7 +56,7 @@ fn agenda_height(st: &State) -> f32 {
 fn whole_list(st: &State, sh: &Shared, t: Tab) -> f32 {
     match t {
         Tab::Notes if st.notes_denied => 108.0,
-        _ if rows(st, t) == 0 => 86.0,
+        _ if rows(st, t) == 0 => 72.0,
         Tab::Stash => rows(st, t) as f32 * space::LINE,
         Tab::Notes => st.note_rows().iter().map(|(n, more)| message(sh, n, *more).1 + doing(n)).sum(),
     }
@@ -192,7 +192,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     let list = a;
     if rows == 0 {
         match on {
-            Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("Screenshots and what you drop on the clock wait here")),
+            Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), ""),
             Tab::Notes if st.notes_denied => {
                 ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), "");
                 let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, space::BUTTON);
