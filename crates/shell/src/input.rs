@@ -6,14 +6,14 @@ use crate::state::*;
 use crate::surface::{Place, Poke};
 use crate::ui::{Role, Spot};
 use crate::uia::Ask;
-use crate::views::topic;
+use crate::views::{self, topic};
 use crate::win::{self, Button, Ev};
 use smooth_core::config::{Bar, Card, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item, move_to};
 use smooth_core::Rect;
-use smooth_platform::{audio, clipboard, keys, util, wins};
+use smooth_platform::{audio, clipboard, keys, taskbar, util, wins};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::{Duration, Instant};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
@@ -1306,6 +1306,15 @@ impl App {
             }
             Key::Search => toggle(self, What::Start),
             Key::Quick => toggle(self, What::Quick(Quick::Main)),
+            Key::Sound => toggle(self, What::Quick(Quick::Sound)),
+            Key::Notes => {
+                // From the other list of the same panel it only goes to this one.
+                let other = self.panel() == Some(&What::Home) && views::home::tab(&self.st) != Some(Tab::Notes);
+                self.act(Act::Tab(Tab::Notes), self.keyboard());
+                if !other {
+                    toggle(self, What::Home)
+                }
+            }
             Key::Tray => {
                 self.open(What::Home, Some(self.here()), None);
                 // The icons only have places once the panel has been painted.
@@ -1324,6 +1333,7 @@ impl App {
                 }
             }
             Key::Caps => self.caps_pressed(),
+            Key::Native(k, shift) => self.native(VIRTUAL_KEY(k), shift),
             Key::VolumeUp => self.volume(2),
             Key::VolumeDown => self.volume(-2),
             Key::Mute => {
@@ -1332,6 +1342,25 @@ impl App {
                 self.volume_shown(None);
             }
         }
+    }
+    /// What Windows does with Win and a letter. Only asked for when Windows did not get to see the keys.
+    fn native(&mut self, k: VIRTUAL_KEY, shift: bool) {
+        let program = match k {
+            VK_L => return util::session::lock(),
+            VK_UP | VK_DOWN => return wins::resize(wins::foreground(), k == VK_UP),
+            VK_D | VK_M => return self.show_desktop(),
+            VK_R => {
+                self.close(false);
+                return util::thread("run", taskbar::run_dialog);
+            }
+            VK_S if shift => "ms-screenclip:",
+            VK_G => "ms-gamebar:",
+            VK_I => "ms-settings:",
+            VK_P => "DisplaySwitch.exe",
+            VK_E => "explorer.exe",
+            _ => return,
+        };
+        self.away(Duration::ZERO, move || util::open(program));
     }
     /// Put a panel that opened by itself under the user's control.
     fn keep_open(&mut self, h: isize) {

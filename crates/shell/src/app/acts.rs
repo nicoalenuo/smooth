@@ -6,7 +6,7 @@ use crate::views::topic;
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::{quickadd, Rect};
-use smooth_platform::{clipboard, net, power, tray, util, wins};
+use smooth_platform::{clipboard, net, power, taskbar, tray, util, wins};
 use std::time::Duration;
 
 /// Where an action was started.
@@ -203,8 +203,14 @@ impl App {
             }
         }
     }
+    pub fn show_desktop(&mut self) {
+        self.close(false);
+        if !taskbar::toggle_desktop() {
+            self.say(tr("Show desktop"), tr("That did not work"));
+        }
+    }
     /// Open something outside, once our own panel is gone.
-    fn away<T>(&mut self, wait: Duration, open: impl FnOnce() -> T + Send + 'static) {
+    pub(crate) fn away<T>(&mut self, wait: Duration, open: impl FnOnce() -> T + Send + 'static) {
         self.expect();
         self.close(false);
         util::thread("open", move || {

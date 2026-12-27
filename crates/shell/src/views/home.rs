@@ -26,7 +26,7 @@ fn tabs(st: &State) -> Vec<Tab> {
     h.tabs.iter().copied().filter(on).collect()
 }
 /// The tab on show; the chosen one may have been switched off.
-fn tab(st: &State) -> Option<Tab> {
+pub fn tab(st: &State) -> Option<Tab> {
     let t = tabs(st);
     t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
 }

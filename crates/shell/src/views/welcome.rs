@@ -60,7 +60,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
             type Row<'a> = (&'a str, &'a str, bool, Act);
             let rows: [Row; 3] = [
                 (tr("Replace the taskbar"), tr("The Windows taskbar hides while this runs"), g.replace_taskbar, Act::Set(Rc::new(|c| c.general.replace_taskbar ^= true))),
-                (tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+B, Win+S"), g.win_key, Act::Set(Rc::new(|c| c.general.win_key ^= true))),
+                (tr("Windows key"), tr("Start, Win+1–9, Win+A, Win+N, Win+B, Win+S"), g.win_key, Act::Set(Rc::new(|c| c.general.win_key ^= true))),
                 (tr("Start with Windows"), tr("Be there right after signing in"), st.autostart, Act::Autostart(!st.autostart)),
             ];
             for (n, (t, s, on, act)) in rows.into_iter().enumerate() {

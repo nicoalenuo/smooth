@@ -1023,6 +1023,7 @@ impl App {
         let g = &self.st.cfg.general;
         let (win, volume) = (g.win_key, g.media_keys);
         keys::WIN.store(win, Relaxed);
+        keys::NOTES.store(self.st.cfg.home.notifications, Relaxed);
         keys::VOLUME.store(volume, Relaxed);
         if win || volume {
             keys::start(self.link.post(Msg::Key));
@@ -1432,7 +1433,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.media_keys, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.media_keys, c.home.notifications, c.bar.reserve_space, c.bar.hide)
         };
         if g(&was) != g(&now) {
             self.take_over();

@@ -40,6 +40,44 @@ pub fn explorer_bars() -> Vec<HWND> {
     out
 }
 
+// Commands of Explorer's taskbar. Microsoft does not document the numbers. The official ways look for the first taskbar and
+// may find ours, or end in a message that no program can open this.
+const RUN: usize = 401;
+const SHOW_DESKTOP: usize = 407;
+
+fn command(bar: HWND, id: usize) -> bool {
+    unsafe { PostMessageW(Some(bar), WM_COMMAND, WPARAM(id), LPARAM(0)).is_ok() }
+}
+/// Hide all windows, or bring back those that were hidden. Explorer keeps track of them.
+pub fn toggle_desktop() -> bool {
+    explorer_bars().first().is_some_and(|b| command(*b, SHOW_DESKTOP))
+}
+/// Open the window that runs a command, and bring it to the front. Waits for it, so not for the interface.
+pub fn run_dialog() {
+    let Some(bar) = explorer_bars().first().copied() else { return };
+    let explorer = crate::wins::pid(bar);
+    let dialogs = || {
+        let (mut out, mut after) = (vec![], None);
+        while let Ok(h) = unsafe { FindWindowExW(None, after, w!("#32770"), None) } {
+            if crate::wins::pid(h) == explorer && unsafe { IsWindowVisible(h) }.as_bool() {
+                out.push(h);
+            }
+            after = Some(h);
+        }
+        out
+    };
+    let before = dialogs();
+    if !command(bar, RUN) {
+        return;
+    }
+    for _ in 0..50 {
+        std::thread::sleep(Duration::from_millis(20));
+        if let Some(h) = dialogs().into_iter().find(|h| !before.contains(h)) {
+            return crate::util::foreground(h);
+        }
+    }
+}
+
 fn data(h: HWND) -> APPBARDATA {
     APPBARDATA { cbSize: size_of::<APPBARDATA>() as u32, hWnd: h, ..Default::default() }
 }

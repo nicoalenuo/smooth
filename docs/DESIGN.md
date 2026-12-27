@@ -121,6 +121,10 @@ not return within the time Windows allows, it would be removed without notice, s
 its idea of the held keys with the real one, since key releases disappear behind the lock screen and administrator prompts. And a release always
 goes where its press went: if Windows saw Ctrl go down and not come up, it would stay down for every program.
 
+Windows opens its own Start when Win is let go and it saw no other key meanwhile, so a key without a meaning is slipped in. Some games have Windows
+refuse such keys, even while they are minimised. That is tried out at the press of Win, and if it is so, Windows does not get to see Win at all: Smooth
+then does what the common shortcuts of Windows do.
+
 ## Handing on the keyboard
 
 Start needs the keyboard, so its window is the one in front when something is launched from it. Windows lets a program we start take over from there,
