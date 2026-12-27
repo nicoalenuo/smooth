@@ -499,7 +499,7 @@ impl App {
             if self.soft {
                 self.close(false);
             }
-            self.shown.tip = Some(Panel { what: What::Tip(t), monitor: mon, from: r });
+            self.shown.tip = Some(Panel::new(What::Tip(t), mon, r));
             self.dirty |= topic::VIEW;
         }
     }
@@ -522,9 +522,10 @@ impl App {
         let hit = self.screens[n].hit(&self.st, x, y);
         if self.shown.menu.is_some() && !matches!(hit, Some((Slot::Menu, _))) {
             self.close_menu();
-            // The menu was in the way of whatever is under it: this click only closed it. The right button asks for
-            // the menu of something else.
-            if button != Button::Right {
+            // The menu was in the way of whatever is under it: this click only closed it. But the bar goes from one thing
+            // to the next, and the right button asks for the menu of something else.
+            let on_bar = button == Button::Left && hit.is_some_and(|h| self.is_island(n, h.0));
+            if !on_bar && button != Button::Right {
                 return;
             }
             self.point(n, Some((x, y)));

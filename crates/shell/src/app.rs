@@ -1295,7 +1295,7 @@ impl App {
         });
         let fresh = self.panel() != Some(&what);
         let was = std::mem::take(&mut self.soft);
-        self.shown.panel = Some(Panel { what: what.clone(), monitor, from: from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0)) });
+        self.shown.panel = Some(Panel::new(what.clone(), monitor, from.unwrap_or(rect(0.0, 0.0, 0.0, 0.0))));
         self.passing = None;
         self.shown.tip = None;
         self.st.monitor = monitor;
@@ -1326,7 +1326,7 @@ impl App {
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
-        self.shown.panel = Some(Panel { what, monitor, from });
+        self.shown.panel = Some(Panel::new(what, monitor, from));
         self.shown.tip = None;
         self.soft = true;
         self.dirty |= topic::VIEW;
@@ -1424,15 +1424,15 @@ impl App {
         self.shown.tip = None;
         self.cancel(Tick::Tip);
         self.focus = None;
-        self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
+        self.shown.menu = Some(Panel::new(what, monitor, rect(x, y, 0.0, 0.0)));
         self.dirty |= topic::VIEW;
         if let Some(h) = self.screen(monitor).map(|s| s.input) {
             self.take_keyboard(h);
         }
     }
-    /// Whether this is already open, in any of its variants.
+    /// Whether the button for this has opened what is open.
     pub fn is_open(&self, w: &What, monitor: isize) -> bool {
-        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && (p.what == *w || matches!((&p.what, w), (What::Quick(_), What::Quick(_)))))
+        self.shown.panel.as_ref().is_some_and(|p| p.monitor == monitor && p.answers(w))
     }
 
     // Things that happen to the user.

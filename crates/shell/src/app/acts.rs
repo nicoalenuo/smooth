@@ -1,6 +1,6 @@
 //! Doing what was asked for.
 use super::{App, Tick};
-use crate::overlay::{grows_from, Slot};
+use crate::overlay::{grows_from, Panel, Slot};
 use crate::state::*;
 use crate::views::topic;
 use smooth_core::edit::TextBox;
@@ -200,8 +200,14 @@ impl App {
             // It must not take the keyboard from whatever the screenshot is for.
             What::Shot => self.open_soft(What::Shot, at.monitor, at.from),
             w => {
-                let from = matches!(w, What::Windows(_)).then_some(at.from);
-                self.open(w, Some(at.monitor), from)
+                // A page of the panel that is open stays where that is, and with the button that opened it.
+                let page = |p: &&Panel| p.monitor == at.monitor && matches!((&p.what, &w), (What::Quick(_), What::Quick(_)));
+                let old = self.shown.panel.as_ref().filter(page).map(|p| (p.by.clone(), p.from));
+                let from = matches!(w, What::Windows(_)).then_some(at.from).or(old.as_ref().map(|o| o.1));
+                self.open(w, Some(at.monitor), from);
+                if let (Some(p), Some((by, _))) = (&mut self.shown.panel, old) {
+                    p.by = by;
+                }
             }
         }
     }

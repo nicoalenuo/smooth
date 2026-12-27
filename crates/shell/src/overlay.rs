@@ -26,9 +26,20 @@ use windows::UI::Composition::*;
 #[derive(Clone, Debug, PartialEq)]
 pub struct Panel {
     pub what: What,
+    /// What the button that opened it asks for. By now it may be at another of its pages.
+    pub by: What,
     pub monitor: isize,
     /// What it belongs to: an island, a button, the point of a click.
     pub from: Rect,
+}
+impl Panel {
+    pub fn new(what: What, monitor: isize, from: Rect) -> Panel {
+        Panel { by: what.clone(), what, monitor, from }
+    }
+    /// Is this what a button for `w` opens? Then that button closes it.
+    pub fn answers(&self, w: &What) -> bool {
+        self.what == *w || self.by == *w
+    }
 }
 
 /// A window taken from the bar by its picture, on its way to another place.
@@ -1045,6 +1056,14 @@ impl Drop for Overlay {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_button_closes_only_what_it_has_opened() {
+        let (main, devices) = (What::Quick(Quick::Main), What::Quick(Quick::Bluetooth));
+        let mut p = Panel::new(main.clone(), 1, rect(0.0, 0.0, 0.0, 0.0));
+        assert!(p.answers(&main) && !p.answers(&devices), "another button goes on to its own panel");
+        p.what = What::Quick(Quick::Wifi);
+        assert!(p.answers(&main) && !p.answers(&devices), "at another page");
+    }
     #[test]
     fn floating_panels_leave_their_islands_in_place() {
         let look = smooth_platform::util::SystemLook::default();
