@@ -14,6 +14,7 @@ use windows::Win32::Storage::EnhancedStorage::*;
 use windows::Win32::Storage::FileSystem::{FindCloseChangeNotification, FindFirstChangeNotificationW, FindNextChangeNotification, FILE_NOTIFY_CHANGE_DIR_NAME, FILE_NOTIFY_CHANGE_FILE_NAME};
 use windows::Win32::Storage::Packaging::Appx::{GetStagedPackageOrigin, PackageOrigin, PackageOrigin_Inbox};
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
 use windows::Win32::System::Registry::{RegCloseKey, RegNotifyChangeKeyValue, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE, KEY_NOTIFY, KEY_READ, REG_NOTIFY_CHANGE_NAME};
 use windows::Win32::System::Threading::{CreateEventW, WaitForMultipleObjects, INFINITE};
 use windows::Win32::UI::Shell::*;
@@ -205,6 +206,13 @@ fn item(id: &str) -> Result<IShellItem> {
     }
 }
 
+/// The program behind a shortcut, and what it is started with.
+fn behind(id: &str) -> (String, String) {
+    let Some(i) = item(id).ok().and_then(|i| i.cast::<IShellItem2>().ok()) else { return Default::default() };
+    // Windows fills these in for a shortcut, but not for a program.
+    (prop(&i, &PKEY_Link_TargetParsingPath), expand(&prop(&i, &PKEY_Link_Arguments)))
+}
+
 /// The icon of an app id or of any file. `px` is the wanted size in pixels.
 pub fn icon(id: &str, px: i32) -> Option<Pixels> {
     if is_link(id) || id.to_lowercase().ends_with(".url") {
@@ -317,9 +325,9 @@ pub fn launch(id: &str, admin: bool) -> bool {
     let direct = id.contains(":\\");
     if admin && !direct {
         // Only a real program can be started as administrator.
-        let target = item(id).ok().and_then(|i| i.cast::<IShellItem2>().ok()).map(|i| prop(&i, &PKEY_Link_TargetParsingPath)).unwrap_or_default();
+        let (target, args) = behind(id);
         if !target.is_empty() {
-            return crate::util::run(&target, "", true);
+            return crate::util::run(&target, &args, true);
         }
         return crate::util::run(&format!("shell:AppsFolder\\{id}"), "", true);
     }
@@ -382,10 +390,11 @@ unsafe trait IStartLayoutCmdlet: IUnknown {
 }
 const START_LAYOUT: GUID = GUID::from_u128(0x75ab852c_0441_46d4_a205_ef0a33f98255);
 
-/// Such as `%APPDATA%\a.lnk`.
+/// Fills in `%APPDATA%` and the like.
 fn expand(path: &str) -> String {
-    let known = path.strip_prefix('%').and_then(|p| p.split_once('%')).and_then(|(name, rest)| Some(std::env::var(name).ok()? + rest));
-    known.unwrap_or_else(|| path.into())
+    let mut out = vec![0u16; 32_768];
+    unsafe { ExpandEnvironmentStringsW(&HSTRING::from(path), Some(&mut out)) };
+    crate::util::text(&out)
 }
 /// When the pins of the Start menu of Windows were last written.
 pub fn start_changed() -> Option<std::time::SystemTime> {
@@ -565,6 +574,17 @@ mod tests {
     fn programs_with_and_without_an_icon() {
         assert!(has_icon(&format!("{}\\explorer.exe", std::env::var("SystemRoot").unwrap())));
         assert!(!has_icon(&std::env::current_exe().unwrap().to_string_lossy()), "tests are built without one");
+    }
+    #[test]
+    fn a_shortcut_keeps_its_arguments() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let windows = std::env::var("SystemRoot").unwrap();
+        let at = std::env::temp_dir().join(format!("smooth-arguments-{}.lnk", std::process::id()));
+        write_link(&at, &format!(r"{windows}\System32\cmd.exe"), r#"/k dir "%SystemRoot%\Fonts""#, "").unwrap();
+        let (target, args) = behind(&at.to_string_lossy());
+        std::fs::remove_file(&at).unwrap();
+        assert_eq!(target.to_lowercase(), format!(r"{windows}\System32\cmd.exe").to_lowercase());
+        assert_eq!(args, format!(r#"/k dir "{windows}\Fonts""#));
     }
     #[test]
     fn a_link_shows_its_own_icon() {
