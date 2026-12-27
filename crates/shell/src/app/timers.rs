@@ -27,7 +27,7 @@ impl App {
     /// Turn do not disturb of Windows on or off.
     pub fn set_quiet(&mut self, on: bool) {
         self.st.quiet = on;
-        self.dirty |= topic::VIEW;
+        self.dirty |= topic::VIEW | topic::CLOCK;
         util::thread("quiet", move || os::quiet::set(on));
     }
     /// Do not disturb for as long as its timer runs. What was on before stays on.
@@ -68,6 +68,6 @@ impl App {
             // Turned off by hand while the timer runs: then that is how it stays.
             self.hush = self.hush.map(|_| false);
         }
-        self.dirty |= topic::VIEW;
+        self.dirty |= topic::VIEW | topic::CLOCK;
     }
 }

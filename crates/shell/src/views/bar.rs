@@ -206,6 +206,17 @@ fn sound_says(st: &State) -> String {
         format!("{name}: {}", percent(s.volume))
     }
 }
+/// What has a sign on the bar only while it is on: the sign, what it stands for, and its menu.
+fn switched(st: &State) -> Vec<(char, String, Menu)> {
+    let devices: Vec<&str> = st.net.devices.iter().filter(|d| d.connected).map(|d| d.name.as_str()).collect();
+    let bluetooth = if devices.is_empty() { "Bluetooth".to_string() } else { devices.join(", ") };
+    let all = [
+        (st.net.bluetooth == Some(true), g::BLUETOOTH, bluetooth, Menu::bluetooth()),
+        (!st.sound.input.is_empty() && st.sound.input_muted, g::MIC_OFF, tr("Microphone muted").to_string(), Menu::sound()),
+        (st.quiet, g::FOCUS, tr("Do not disturb").to_string(), Menu::notifications()),
+    ];
+    all.into_iter().filter(|s| s.0).map(|(_, glyph, says, menu)| (glyph, says, menu)).collect()
+}
 fn battery_says(st: &State) -> String {
     let text = super::quick::foot(st).map_or(String::new(), |f| f.1);
     if st.battery.as_ref().is_some_and(|b| b.charging) {
@@ -479,11 +490,20 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 });
             }
             let now = format!("{}, {}", if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, percent(st.sound.volume));
-            let says = vec![(net_says(st), Menu::network(st)), (sound_says(st), Menu::sound()), (battery_says(st), Menu::power())];
+            let on = switched(st);
+            let says = [(net_says(st), Menu::network(st)), (sound_says(st), Menu::sound())]
+                .into_iter()
+                .chain(on.iter().map(|s| (s.1.clone(), s.2.clone())))
+                .chain([(battery_says(st), Menu::power())])
+                .collect();
             chunk(f, tr("Quick settings"), now, says, Act::Toggle(What::Quick(Quick::Main)), &mut |f, cuts| {
                 f.icon(net_glyph(st), 15.0, if st.net.online { c.text } else { c.dim });
                 between(f, cuts, 8.0);
                 f.icon(volume_glyph(st), 15.0, if st.sound.muted { c.dim } else { c.text });
+                for (glyph, ..) in &on {
+                    between(f, cuts, 8.0);
+                    f.icon(*glyph, 15.0, c.text);
+                }
                 if let Some(b) = &st.battery {
                     between(f, cuts, 8.0);
                     f.icon(battery_glyph(b), 17.0, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
