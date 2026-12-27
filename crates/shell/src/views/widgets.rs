@@ -275,9 +275,10 @@ fn plans_height(st: &State) -> f32 {
 fn limits(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let what = if st.cfg.ai.count == Count::Left { tr("what is left") } else { tr("what is used") };
-    let h = ui.head(&mut a, tr("AI limits"), None);
-    ui.text(what, h, font::SMALL, 400, ui.c.faint);
-    ui.icon_button(rect(h.right() - 24.0, h.y, h.h, h.h), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
+    let mut h = ui.head(&mut a, tr("AI limits"), None);
+    let sign = h.cut_right(space::SIGN);
+    ui.right(what, h, font::SMALL, 400, ui.c.dim);
+    ui.icon_button(rect(sign.x, h.y, h.h, h.h), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
     if plans(st).next().is_none() {
         let foot = a.cut_bottom(space::BUTTON).inset(ROW, 0.0);
         ui.empty(a, g::BOLT, tr("No numbers yet"), "");

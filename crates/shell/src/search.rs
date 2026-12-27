@@ -263,7 +263,7 @@ mod tests {
         let first = |q: &str| results(&st, q)[0].title.clone();
         assert_eq!(first("notep"), "Notepad");
         assert_eq!(first("2+2*3"), "8");
-        assert_eq!(first("timer 10"), "Timer 10m");
+        assert_eq!(first("timer 10"), "Timer 10 min");
         assert_eq!(first("shut"), "Shut down");
         assert!(results(&st, "  ").is_empty());
     }

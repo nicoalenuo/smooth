@@ -433,9 +433,12 @@ impl<'a, 'p> Ui<'a, 'p> {
             s.tile = Some(t.clone());
         }
     }
+    /// A button that is only a sign, so pointing at it says what it does.
     pub fn icon_button(&mut self, r: Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
         self.p.icon(glyph, r, 15.0, self.c.dim);
-        self.spot(r, label, space::ROW_ROUND, act)
+        let s = self.spot(r, label, space::ROW_ROUND, act);
+        s.tip = Some(label.into());
+        s
     }
     pub fn button(&mut self, r: Rect, glyph: Option<char>, label: &str, kind: Kind, act: Act) -> &mut Spot {
         let (bg, fg) = match kind {

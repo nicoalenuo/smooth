@@ -116,7 +116,7 @@ pub(super) fn transport_keys(ui: &mut Ui, keys: Rect, p: &Player) {
     if p.can_play_pause {
         let (gl, l, b) = if p.playing { (g::PAUSE, tr("Pause"), Button::Pause) } else { (g::PLAY, tr("Play"), Button::Play) };
         ui.p.icon(gl, k, 18.0, c.text);
-        ui.spot(k, l, space::ROW_ROUND, press(b));
+        ui.spot(k, l, space::ROW_ROUND, press(b)).tip = Some(l.into());
     }
     if p.can_next {
         ui.icon_button(on, g::NEXT, tr("Next"), press(Button::Next));

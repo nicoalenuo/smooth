@@ -496,7 +496,8 @@ impl App {
             return;
         }
         if let Some((t, r)) = self.words(n) {
-            if self.soft {
+            // What is said about something in it leaves it open.
+            if self.soft && slot != Slot::Pop {
                 self.close(false);
             }
             self.shown.tip = Some(Panel::new(What::Tip(t), mon, r));

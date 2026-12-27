@@ -103,25 +103,29 @@ pub fn countdown(secs: i64) -> String {
     }
 }
 
-/// `4h 13m`, `8m`, `20s`.
+/// `4 h 13 min`, `8 min`, `20 s`, the way it is written in every language here.
 pub fn span(secs: i64) -> String {
     if (1..60).contains(&secs) {
-        return format!("{secs}s");
+        return format!("{secs} s");
     }
     let m = (secs.max(0) + 30) / 60;
-    if m >= 1440 {
-        format!("{}d {}h", m / 1440, m / 60 % 24)
-    } else if m >= 60 {
-        format!("{}h {}m", m / 60, m % 60)
+    let (much, less) = match m {
+        1440.. => ((m / 1440, "d"), (m / 60 % 24, "h")),
+        60.. => ((m / 60, "h"), (m % 60, "min")),
+        _ => ((m, "min"), (0, "")),
+    };
+    let first = format!("{} {}", much.0, much.1);
+    if less.0 > 0 {
+        format!("{first} {} {}", less.0, less.1)
     } else {
-        format!("{m}m")
+        first
     }
 }
 
-/// The same without rounding, for what somebody has asked for: `1m 30s`.
+/// The same without rounding, for what somebody has asked for: `1 min 30 s`.
 pub fn exact(secs: i64) -> String {
     match secs {
-        61..3600 if secs % 60 != 0 => format!("{}m {}s", secs / 60, secs % 60),
+        61..3600 if secs % 60 != 0 => format!("{} min {} s", secs / 60, secs % 60),
         _ => span(secs),
     }
 }
@@ -147,8 +151,9 @@ mod tests {
         assert_eq!(clock(13 * 60 + 5, false), "1:05 PM");
         assert_eq!(clock(13 * 60 + 5, true), "13:05");
         assert_eq!(countdown(3723), "1:02:03");
-        assert_eq!(span(4 * 3600 + 13 * 60), "4h 13m");
-        assert_eq!((span(0), span(4), span(59), span(61), exact(90)), ("0m".into(), "4s".into(), "59s".into(), "1m".into(), "1m 30s".into()));
+        assert_eq!(span(4 * 3600 + 13 * 60), "4 h 13 min");
+        assert_eq!((span(7200), span(2 * 86400), span(86400 + 7200)), ("2 h".into(), "2 d".into(), "1 d 2 h".into()));
+        assert_eq!((span(0), span(4), span(59), span(61), exact(90)), ("0 min".into(), "4 s".into(), "59 s".into(), "1 min".into(), "1 min 30 s".into()));
         assert!(Date::parse("2026-02-30").is_none());
     }
 }

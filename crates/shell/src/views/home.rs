@@ -240,7 +240,7 @@ pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
         ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} min"), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} min", tr("Timer"));
         a.cut_right(NEXT);
     }
-    ui.field(a, Field::Timer, tr("Timer: 1h 30…"), Some(g::TIMER), font::BODY);
+    ui.field(a, Field::Timer, tr("Timer: 10 min"), Some(g::TIMER), font::BODY);
     if let Some(s) = ui.out.spots.last_mut() {
         s.label = tr("Set a timer").into();
     }

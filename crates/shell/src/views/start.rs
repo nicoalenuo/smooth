@@ -84,7 +84,7 @@ pub fn draw(ui: &mut Ui) {
         // Their signs, not the invisible buttons, end where the line does.
         let b = foot.cut_right(36.0);
         foot.cut_right(4.0);
-        ui.icon_button(b.center(space::KEY, space::KEY), gl, l, act).tip = Some(l.into());
+        ui.icon_button(b.center(space::KEY, space::KEY), gl, l, act);
     }
 }
 fn recent(st: &State) -> usize {
@@ -117,7 +117,7 @@ pub fn body(ui: &mut Ui) {
     let theirs = st.windows_pins().is_some();
     if pins.is_empty() {
         let why = if theirs { tr("Nothing is pinned in the Start menu of Windows") } else { tr("Right-click an app to pin it here") };
-        ui.text(why, rows.inset(space::ROW, 0.0), font::BODY, 400, c.faint);
+        ui.empty(rows, g::PIN, why, "");
     }
     for row in pins.chunks(COLS) {
         for (id, r) in row.iter().zip(rows.cut_top(TILE).columns(COLS, 0.0)) {

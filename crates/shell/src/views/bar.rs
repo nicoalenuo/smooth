@@ -20,6 +20,9 @@ pub const SLOT: f32 = 42.0;
 const FAR: f32 = 28.0;
 /// What is before the first button of the clock's island, and after the last.
 const END: f32 = 6.0;
+/// What is before the sign in the pill or in a notification, and after the last word. Between the sign and the words
+/// there is `space::GAP`.
+const EDGE: f32 = 16.0;
 /// How far the buttons of a notification are from its edge.
 const AROUND: f32 = 14.0;
 /// How wide it is at least when it can be answered.
@@ -769,19 +772,19 @@ fn volume(f: &mut Flow, st: &State) {
         None => st.sound.volume,
     };
     let number = f.sh.measure("100%", font::BODY, 600, None).0.ceil() + 1.0;
-    f.gap(16.0);
+    f.gap(EDGE);
     match &st.volume_of {
         Some((id, _)) => f.add(18.0, |ui, r| ui.picture(&IconRef::App(id.clone()), r.center(20.0, 20.0))),
         None => f.icon(volume_glyph(st), 16.0, c.text),
     }
-    f.gap(12.0);
+    f.gap(space::GAP);
     f.add(130.0, |ui, r| {
         let slide = st.volume_of.as_ref().map_or(Slide::Volume, |of| Slide::Shown(of.0.clone()));
         ui.slider(r, v, tr("Volume"), slide)
     });
-    f.gap(12.0);
+    f.gap(space::GAP);
     f.add(number, |ui, r| ui.right(&percent(v), r, font::BODY, 600, c.text));
-    f.gap(16.0);
+    f.gap(EDGE);
 }
 
 /// One notification.
@@ -790,22 +793,22 @@ fn note(f: &mut Flow, t: &Toast) {
     let offer = &n.offer;
     let buttons = &offer.buttons;
     f.h = TOAST;
-    f.gap(16.0);
+    f.gap(EDGE);
     f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
         _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
         Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
         None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
         None => ui.p.icon(g::BELL, r, 20.0, c.dim),
     });
-    f.gap(13.0);
+    f.gap(space::GAP);
     let body = n.body.replace('\n', " · ");
     let w = f.sh.measure(&n.title, font::BODY, 600, None).0.max(f.sh.measure(&body, font::SMALL, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
     let widest = buttons.iter().map(|b| f.sh.measure(b, font::BODY, 400, None).0).fold(0.0, f32::max).min(150.0).ceil() + 20.0;
     let count = buttons.len() as f32;
     let all = if count > 0.0 { count * widest + (count - 1.0) * space::SIDE + 2.0 * AROUND } else { 0.0 };
     let all = if offer.field.is_some() { all.max(REPLY) } else { all };
-    // The picture and the cross with what is around them are 111 wide.
-    let w = w.max(all - 111.0);
+    // The picture and the cross with what is around them are 108 wide.
+    let w = w.max(all - 108.0);
     f.add(w, |ui, r| {
         ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), font::BODY, 600, c.text);
         ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), font::SMALL, 400, c.dim);
@@ -824,11 +827,11 @@ fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
         Pill::Idle => {
-            f.gap(18.0);
+            f.gap(EDGE);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
-            f.gap(9.0);
+            f.gap(space::GAP);
             f.text(&greeting(st), font::BODY, 600, c.text);
-            f.gap(20.0);
+            f.gap(EDGE);
         }
         Pill::Shot => {
             let Some((shot, item, place)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_place(st)?))) else { return };
@@ -844,7 +847,7 @@ fn pill(f: &mut Flow, st: &State) {
                     _ => ui.p.fill(r, SHOT_ROUND, c.track),
                 }
             });
-            f.gap(11.0);
+            f.gap(space::GAP);
             let (title, sub) = (tr("Screenshot"), tr("Drag it anywhere"));
             let w = f.sh.measure(title, font::BODY, 600, None).0.max(f.sh.measure(sub, font::SMALL, 400, None).0).ceil() + 2.0;
             f.add(w, |ui, r| {
@@ -852,17 +855,17 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.text(title, top, font::BODY, 600, c.text);
                 ui.text(sub, bottom, font::SMALL, 400, c.dim);
             });
-            f.gap(20.0);
+            f.gap(EDGE);
         }
         Pill::Volume => volume(f, st),
         Pill::Hint => {
             let Some(h) = &st.hint else { return };
-            f.gap(16.0);
+            f.gap(EDGE);
             match st.cover.as_ref().filter(|_| matches!(h.act, Act::Toggle(What::Music))) {
                 Some(cover) => f.add(26.0, |ui, r| ui.p.image(&cover.1, r.center(26.0, 26.0), space::ROUND, 1.0)),
                 None => f.icon(h.glyph, 16.0, c.text),
             }
-            f.gap(10.0);
+            f.gap(space::GAP);
             let w = f.sh.measure(&h.text, font::BODY, 600, None).0.min(240.0).ceil() + 1.0;
             f.add(w, |ui, r| ui.text(&h.text, r, font::BODY, 600, c.text));
             if !h.more.is_empty() {
@@ -870,19 +873,19 @@ fn pill(f: &mut Flow, st: &State) {
                 let w = f.sh.measure(&h.more, font::SMALL, 400, None).0.min(140.0).ceil() + 1.0;
                 f.add(w, |ui, r| ui.text(&h.more, r, font::SMALL, 400, c.dim));
             }
-            f.gap(18.0);
+            f.gap(EDGE);
         }
         Pill::Next(i) => {
             let e = &st.events[i];
             let min = (e.start - st.now + 59) / 60;
-            f.gap(16.0);
+            f.gap(EDGE);
             f.icon(g::CALENDAR, 15.0, c.accent);
-            f.gap(10.0);
+            f.gap(space::GAP);
             let w = f.sh.measure(&e.title, font::BODY, 600, None).0.min(210.0).ceil() + 1.0;
             f.add(w, |ui, r| ui.text(&e.title, r, font::BODY, 600, c.text));
             f.gap(8.0);
-            f.text(&if min > 0 { format!("{} {min} min", tr("in")) } else { tr("now").to_string() }, font::SMALL, 400, c.dim);
-            f.gap(18.0);
+            f.text(&if min > 0 { format!("{} {}", tr("in"), smooth_core::date::span(min * 60)) } else { tr("now").to_string() }, font::SMALL, 400, c.dim);
+            f.gap(EDGE);
         }
     }
 }
