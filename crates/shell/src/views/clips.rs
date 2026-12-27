@@ -88,7 +88,7 @@ pub fn shot(ui: &mut Ui) {
         ui.p.image(&b, r, if r.h > a.h - 2.0 && r.w > a.w - 2.0 { space::ROUND } else { 4.0 }, 1.0);
     }
     let s = ui.spot(a, &format!("{}: {}", tr("Screenshot"), tr("Draw on it")), space::ROUND, Act::Edit(p.into()));
-    s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
+    s.alt = Act::Open(What::Menu(Menu::Shot(i.id)));
     s.take = Some(i.id);
     // Light over it would only dull the picture.
     s.glow = None;

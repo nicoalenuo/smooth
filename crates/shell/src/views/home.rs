@@ -186,9 +186,7 @@ pub(super) fn timers_height(st: &State) -> f32 {
 }
 fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     let c = ui.c;
-    let from = ui.out.spots.len();
     let name = if t.focus { tr("Do not disturb").to_string() } else { format!("{} {}", tr("Timer"), exact(t.total)) };
-    ui.ground(r, &name, Menu::Timer(t.id));
     let mut a = r.inset(ROW, 0.0);
     a.w += OUT;
     let left = t.left().as_secs_f32();
@@ -201,7 +199,6 @@ fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
     ui.icon_button(a.cut_right(34.0).center(34.0, 34.0), gl, l, Act::TimerPause(t.id));
     ui.text(&name, a, font::SMALL, 400, c.dim);
-    ui.about(from, Menu::Timer(t.id));
 }
 pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
     let st = ui.st;

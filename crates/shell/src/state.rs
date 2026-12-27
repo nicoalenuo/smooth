@@ -66,9 +66,11 @@ pub enum Menu {
     Bar,
     Power,
     Stash(u64),
+    /// The one in the preview, which has buttons for most of it.
+    Shot(u64),
     /// A program that may have nothing but its icon in the notification area.
     Tray(Option<u32>, String),
-    /// One of those below, opened on the bar: the way to our own settings comes after it.
+    /// One of those below, opened on the bar: what the bar itself has comes after it.
     OnBar(Box<Menu>),
     /// Nothing but the page of the Windows settings with this name and address.
     Page(&'static str, &'static str),
@@ -76,13 +78,14 @@ pub enum Menu {
     /// One network, by its name.
     Wifi(String),
     Bluetooth,
-    Device(windows::core::GUID),
     Sound,
-    /// How loud a program is.
-    SoundOf(String),
     Clock,
+    /// The same in the panel of the clock, which has a button to clear the notifications.
+    Home,
     Timer(u64),
     Player(u64),
+    /// A player with its buttons next to it.
+    Track(u64),
     System,
     /// By its letter.
     Disk(char),

@@ -102,7 +102,7 @@ fn player(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
         ui.right(&countdown(t.duration as i64), keys.cut_right(w), font::SMALL, 400, c.dim);
     }
     transport_keys(ui, keys, p);
-    ui.about(from, Menu::Player(p.key));
+    ui.about(from, Menu::Track(p.key));
 }
 
 /// The buttons a player offers, here and under the previews of its windows.

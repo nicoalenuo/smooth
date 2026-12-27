@@ -22,25 +22,38 @@ const GAP: f32 = 9.0;
 const EDGE: f32 = 5.0;
 /// Marks a line that only says something.
 const QUESTION: char = ' ';
+const TASKS: &str = "taskmgr.exe";
 
 impl Menu {
-    /// The menu of whatever has none of its own there: it is about what that piece of glass is about.
+    /// The menu of whatever has none of its own there: it is about what that piece of glass is about. In a panel, no menu
+    /// repeats what the panel has a button or a switch for.
     pub fn of(st: &State, w: &What) -> Option<Menu> {
         Some(match w {
             What::Island(Island::Pill) if st.pill() == Pill::Volume => Menu::Sound,
             What::Island(Island::Music) => super::music::on_bar(st).map_or(Menu::Bar, |p| Menu::Player(p.key)),
             What::Island(Island::Timer) => Menu::Timer(st.timer()?.id),
             What::Island(Island::System) | What::Widget(Island::System) => Menu::System,
-            What::Island(Island::Network) | What::Widget(Island::Network) | What::Quick(Quick::Wifi) => Menu::Network,
-            What::Island(Island::Batteries) | What::Quick(Quick::Bluetooth) => Menu::Bluetooth,
+            What::Island(Island::Network) | What::Widget(Island::Network) => Menu::Network,
+            What::Island(Island::Batteries) => Menu::Bluetooth,
             What::Island(_) => Menu::Bar,
-            What::Quick(Quick::Sound) => Menu::Sound,
+            What::Quick(Quick::Wifi) => Menu::network(st),
+            What::Quick(Quick::Bluetooth) => Menu::bluetooth(),
+            What::Quick(Quick::Sound) => Menu::sound(),
             What::Quick(Quick::Power) => Menu::power(),
-            What::Home => Menu::Clock,
+            What::Home => Menu::Home,
             What::Windows(id) => Menu::App(id.clone()),
             What::Note(key) => Menu::Told(st.told_by(*key)?.note.id),
             _ => return None,
         })
+    }
+    pub fn network(st: &State) -> Menu {
+        Menu::Page(tr("Network"), if st.net.wireless { "ms-settings:network-wifi" } else { "ms-settings:network" })
+    }
+    pub fn bluetooth() -> Menu {
+        Menu::Page("Bluetooth", "ms-settings:bluetooth")
+    }
+    pub fn sound() -> Menu {
+        Menu::Page(tr("Sound"), "ms-settings:sound")
     }
     pub fn power() -> Menu {
         Menu::Page(tr("Power"), "ms-settings:powersleep")
@@ -68,8 +81,11 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     let switch = |glyph, on: bool, name: &str, act| i(glyph, &if on { tr("Turn off {}") } else { tr("Turn on {}") }.replace("{}", name), act);
     match m {
         Menu::OnBar(m) => {
+            // What the bar itself has comes last, and only there.
             let mut v = items(st, monitor, m);
-            v.extend([None, i(g::SETTINGS, smooth_core::APP, Act::Open(What::Settings(Page::General)))]);
+            v.retain(|i| !i.as_ref().is_some_and(|i| matches!(&i.act, Act::Url(u) if u == TASKS)));
+            v.push(None);
+            v.extend(items(st, monitor, &Menu::Bar));
             v
         }
         Menu::Page(label, to) => vec![page(label, to)],
@@ -82,27 +98,21 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 }
                 v.push(None);
             }
-            v.push(page(tr("Network"), if st.net.wireless { "ms-settings:network-wifi" } else { "ms-settings:network" }));
+            v.extend(items(st, monitor, &Menu::network(st)));
             v
         }
         Menu::Wifi(ssid) => {
             let Some(w) = st.net.networks.iter().find(|w| w.ssid == *ssid) else { return vec![] };
-            let join = if w.connected { i(g::CLOSE, tr("Disconnect"), Act::Disconnect) } else { i(g::WIFI[4], tr("Connect"), Act::Connect(ssid.clone(), w.secure && !w.known)) };
-            let mut v = vec![join];
+            let mut v = vec![];
             if w.known {
-                v.push(bad(g::DELETE, tr("Forget this network"), Act::Forget(w.profile.clone())));
+                v.extend([bad(g::DELETE, tr("Forget this network"), Act::Forget(w.profile.clone())), None]);
             }
-            v.extend([None, page(tr("Known networks"), "ms-settings:network-wifisettings")]);
+            v.push(page(tr("Known networks"), "ms-settings:network-wifisettings"));
             v
         }
         Menu::Bluetooth => {
             let on = st.net.bluetooth.map(|on| switch(g::BLUETOOTH, on, "Bluetooth", Act::Bluetooth(!on)));
-            on.into_iter().chain([page("Bluetooth", "ms-settings:bluetooth")]).collect()
-        }
-        Menu::Device(id) => {
-            let d = st.net.devices.iter().find(|d| d.id == *id && d.sounds());
-            let link = d.map(|d| i(g::BLUETOOTH, if d.connected { tr("Disconnect") } else { tr("Connect") }, Act::Link(*id, !d.connected)));
-            link.into_iter().chain([page("Bluetooth", "ms-settings:bluetooth")]).collect()
+            on.into_iter().chain(items(st, monitor, &Menu::bluetooth())).collect()
         }
         Menu::Sound => {
             let (muted, silent) = (st.sound.muted, st.sound.input_muted);
@@ -111,17 +121,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 let label = if silent { tr("Unmute microphone") } else { tr("Mute microphone") };
                 v.push(i(if silent { g::MIC } else { g::MIC_OFF }, label, Act::MuteMicrophone(!silent)));
             }
-            v.extend([None, i(g::SPEAKER, tr("Volume mixer"), Act::Open(What::Quick(Quick::Sound))), page(tr("Sound"), "ms-settings:sound")]);
+            v.extend([None, i(g::SPEAKER, tr("Volume mixer"), Act::Open(What::Quick(Quick::Sound)))]);
+            v.extend(items(st, monitor, &Menu::sound()));
             v
         }
-        Menu::SoundOf(exe) => {
-            let muted = st.sound.sessions.iter().any(|s| s.exe == *exe && s.muted);
-            let mute = i(if muted { g::VOLUME[3] } else { g::MUTE }, if muted { tr("Unmute") } else { tr("Mute") }, Act::MuteApp(exe.clone(), !muted));
-            vec![mute, page(tr("Sound"), "ms-settings:apps-volume")]
-        }
-        Menu::Clock => {
+        Menu::Clock | Menu::Home => {
             let mut v = vec![switch(g::BELL, st.quiet, tr("Do not disturb"), Act::Quiet(!st.quiet))];
-            if st.unread() > 0 {
+            if *m == Menu::Clock && st.unread() > 0 {
                 v.push(i(g::CLOSE, tr("Clear notifications"), Act::NotesClear));
             }
             v.extend([None, page(tr("Date and time"), "ms-settings:dateandtime"), page(tr("Notifications"), "ms-settings:notifications")]);
@@ -149,6 +155,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if !v.is_empty() {
                 v.push(None);
             }
+            v.extend(items(st, monitor, &Menu::Track(*key)));
+            v
+        }
+        Menu::Track(key) => {
+            let Some(p) = st.players.iter().find(|p| p.key == *key) else { return vec![] };
+            let mut v = vec![];
             v.push(i(g::WINDOW, &format!("{} {}", tr("Open"), st.app_name(st.player_owner(p).unwrap_or(&p.app))), Act::Player(*key)));
             if let Some(t) = p.track.as_ref().filter(|t| !t.title.is_empty()) {
                 let text = if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) };
@@ -157,13 +169,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
         Menu::System => vec![
-            i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
+            i(g::SPEED, tr("Task Manager"), Act::Url(TASKS.into())),
             i(g::DISK, tr("Storage"), Act::Url("ms-settings:storagesense".into())),
             i(g::INFO, tr("About this PC"), Act::Url("ms-settings:about".into())),
         ],
         Menu::Disk(letter) => vec![i(g::FOLDER, tr("Open"), Act::Url(format!("{letter}:\\"))), i(g::DISK, tr("Storage"), Act::Url("ms-settings:storagesense".into()))],
         Menu::Program(exe) => {
-            let mut v = vec![i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into()))];
+            let mut v = vec![i(g::SPEED, tr("Task Manager"), Act::Url(TASKS.into()))];
             if exe.contains(":\\") {
                 v.push(i(g::FOLDER, tr("Open file location"), Act::Reveal(exe.clone())));
             }
@@ -180,11 +192,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if !n.aumid.is_empty() {
                 v.push(i(g::WINDOW, tr("Open"), Act::NoteOpen(*id)));
             }
-            v.push(i(g::CLOSE, tr("Dismiss"), Act::NoteDismiss(*id)));
-            if st.notes.iter().filter(|o| sent_by(o) == sent_by(n)).count() > 1 {
+            // While the others wait behind it, its cross is for all of them.
+            if st.unfolded.contains(sent_by(n)) && st.notes.iter().filter(|o| sent_by(o) == sent_by(n)).count() > 1 {
                 v.push(i(g::CLOSE, tr("Dismiss all"), Act::NotesDismiss(sent_by(n).into())));
             }
-            v.push(None);
+            if !v.is_empty() {
+                v.push(None);
+            }
             if !n.aumid.is_empty() && !st.cfg.alerts.muted.contains(&n.aumid) {
                 // The settings have a list of them, with a button to undo it.
                 let from = n.aumid.clone();
@@ -250,7 +264,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v
         }
         Menu::Bar => {
-            vec![i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::General))), i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())), None, i(g::CLOSE, tr("Quit"), Act::Quit)]
+            vec![i(g::SPEED, tr("Task Manager"), Act::Url(TASKS.into())), i(g::SETTINGS, smooth_core::APP, Act::Open(What::Settings(Page::General)))]
         }
         Menu::Power => vec![
             i(g::LOCK, tr("Lock"), Act::Session(Session::Lock)),
@@ -285,11 +299,15 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 }
                 _ => {}
             }
-            if v.last().is_some_and(|l| l.is_some()) {
-                v.push(None);
+            if v.last().is_some_and(|l| l.is_none()) {
+                v.pop();
             }
-            v.push(bad(g::DELETE, tr("Delete"), Act::StashDelete(*id)));
             v
+        }
+        Menu::Shot(id) => {
+            let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
+            let open = x.face().map(|p| i(g::WINDOW, tr("Open"), Act::Url(p.into())));
+            [i(g::COPY, tr("Copy"), Act::StashCopy(*id))].into_iter().chain(open).collect()
         }
     }
 }
@@ -341,6 +359,15 @@ mod tests {
         // On the bar the way to our own settings is always there.
         let last = |st: &State| items(st, 0, &Menu::OnBar(Box::new(Menu::Clock))).pop().flatten().map(|i| i.act);
         assert!(matches!(last(&st), Some(Act::Open(What::Settings(_)))));
+        // So is the one to the Task Manager, once, also where the menu has it already.
+        let tasks = |m: Menu| items(&st, 0, &m).iter().flatten().filter(|i| matches!(&i.act, Act::Url(u) if u == TASKS)).count();
+        for m in [Menu::Bar, Menu::OnBar(Box::new(Menu::Clock)), Menu::OnBar(Box::new(Menu::System))] {
+            assert_eq!(tasks(m.clone()), 1, "{m:?}");
+        }
+        // The panels have switches of their own for these.
+        for q in [Quick::Wifi, Quick::Bluetooth, Quick::Sound, Quick::Power] {
+            assert!(matches!(Menu::of(&st, &What::Quick(q)), Some(Menu::Page(..))), "{q:?}");
+        }
         // What may be a part of Windows is not ended from here.
         let ends = |st: &State| items(st, 0, &Menu::Program(r"C:\a.exe".into())).iter().flatten().any(|i| matches!(i.act, Act::EndTask(_)));
         assert!(!ends(&st));

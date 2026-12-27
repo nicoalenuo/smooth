@@ -171,6 +171,8 @@ pub struct Overlay {
     pop: Option<Surface>,
     sheet: Option<Surface>,
     menu: Option<Surface>,
+    /// What it is about, and where it was asked for.
+    menu_at: Option<Panel>,
     tip: Option<Surface>,
     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
     cargo: Option<Surface>,
@@ -242,6 +244,7 @@ impl Overlay {
             pop: None,
             sheet: None,
             menu: None,
+            menu_at: None,
             tip: None,
             cargo: None,
             target: None,
@@ -549,13 +552,20 @@ impl Overlay {
                 _ => float(p),
             }
         };
+        // Another menu is a new one, not the last one on its way to another place.
+        if self.menu_at != menu {
+            if let Some(s) = self.menu.take() {
+                s.glass.pop_out(motion.popover())?;
+                self.leaving.push((s, None));
+            }
+            self.menu_at = menu.clone();
+        }
         let slots = [(&mut self.pop, floating(&panel, false), edge), (&mut self.sheet, floating(&panel, true), (0.5, 0.5)), (&mut self.menu, menu, (0.0, 0.0)), (&mut self.tip, tip, edge)];
         for (slot, want, anchor) in slots {
             match (slot.as_mut(), want) {
                 (Some(s), Some(p)) => {
                     let r = rect_of(&p);
-                    let jump = matches!(p.what, What::Menu(_)) && s.what != p.what;
-                    s.update(&cx, &p.what, r, dirty, if jump { None } else { motion.follow().filter(|_| s.what == p.what).or(motion.panel()) })?;
+                    s.update(&cx, &p.what, r, dirty, motion.follow().filter(|_| s.what == p.what).or(motion.panel()))?;
                 }
                 (None, Some(p)) => {
                     let r = rect_of(&p);
