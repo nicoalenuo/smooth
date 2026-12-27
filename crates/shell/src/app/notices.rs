@@ -39,7 +39,9 @@ impl App {
         let text = format!("{}\n{}", n.title, n.body);
         let again = self.said.0 == text && self.said.1.elapsed() < Duration::from_secs(4);
         self.said = (text, Instant::now());
-        if again || self.told_by_shot(&n.aumid) {
+        // With the list open, that is where it appears.
+        let listed = n.id != 0 && self.panel() == Some(&What::Home) && crate::views::home::tab(&self.st) == Some(Tab::Notes);
+        if again || listed || self.told_by_shot(&n.aumid) {
             return;
         }
         let secs = Duration::from_secs(self.st.look.seconds as u64);

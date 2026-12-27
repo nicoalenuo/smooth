@@ -1355,6 +1355,11 @@ impl App {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
                 self.st.unfolded.clear();
+                // They are all in the list now.
+                if self.st.cfg.home.notifications {
+                    self.st.toasts.clear();
+                    self.dirty |= topic::NOTES;
+                }
             }
             What::Quick(q) => {
                 self.st.mode = power::mode();
