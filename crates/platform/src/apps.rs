@@ -262,6 +262,10 @@ pub fn preview(path: &str, px: i32) -> Option<Pixels> {
         p
     }
 }
+/// Is there an icon in this program? Some only give one to their windows.
+pub fn has_icon(exe: &str) -> bool {
+    unsafe { ExtractIconExW(&HSTRING::from(exe), -1, None, None, 0) > 0 }
+}
 /// Open a picture where it can be drawn on: in the Snipping Tool, or in whatever edits pictures here.
 pub fn draw_on(path: &str) -> bool {
     unsafe {
@@ -556,6 +560,11 @@ mod tests {
         let v = own_targets(vec![(a("Build prompt", &cmd), true), (a("Mail", r"C:\B\brave.exe"), true), (a("Brave", r"C:\B\brave.exe"), false), (a("Discord", r"C:\D\Update.exe"), true)]);
         assert_eq!(v.iter().map(|a| a.target.is_empty()).collect::<Vec<_>>(), [true, true, false, false]);
         assert_eq!((v[1].place.as_str(), v[2].place.as_str()), (r"C:\B", ""));
+    }
+    #[test]
+    fn programs_with_and_without_an_icon() {
+        assert!(has_icon(&format!("{}\\explorer.exe", std::env::var("SystemRoot").unwrap())));
+        assert!(!has_icon(&std::env::current_exe().unwrap().to_string_lossy()), "tests are built without one");
     }
     #[test]
     fn a_link_shows_its_own_icon() {

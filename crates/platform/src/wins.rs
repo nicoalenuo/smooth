@@ -1,4 +1,5 @@
 //! Open windows: which there are, whose they are, and what can be done with them.
+use crate::image::{self, Pixels};
 use crate::util::{file_stem, hwnd, id, process_path, text};
 use crate::Post;
 use smooth_core::layout::land;
@@ -152,6 +153,21 @@ impl Lister {
         owners.retain(|h, _| live.contains(h));
         out
     }
+}
+
+/// The icon a window shows for itself. It may have to answer first, so not for the thread of the interface.
+pub fn icon(h: isize) -> Option<Pixels> {
+    let w = hwnd(h);
+    let asked = |kind: u32| unsafe {
+        let mut out = 0usize;
+        SendMessageTimeoutW(w, WM_GETICON, WPARAM(kind as usize), LPARAM(0), SMTO_ABORTIFHUNG, 300, Some(&mut out));
+        out
+    };
+    let of_class = |i| unsafe { GetClassLongPtrW(w, i) };
+    // These belong to the window and are not ours to destroy.
+    let read = |i: usize| (i != 0).then(|| image::from_hicon(HICON(i as _))).flatten();
+    let own = [ICON_BIG, ICON_SMALL2, ICON_SMALL].into_iter().find_map(|k| read(asked(k)));
+    own.or_else(|| [GCLP_HICON, GCLP_HICONSM].into_iter().find_map(|i| read(of_class(i)))).map(image::trim)
 }
 
 pub fn foreground() -> isize {
