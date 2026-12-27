@@ -274,6 +274,37 @@ pub fn preview(path: &str, px: i32) -> Option<Pixels> {
 pub fn has_icon(exe: &str) -> bool {
     unsafe { ExtractIconExW(&HSTRING::from(exe), -1, None, None, 0) > 0 }
 }
+/// Open a file the way "Open with" does, in the program whose name has `part` in it.
+fn open_with(path: &str, part: &str) -> bool {
+    let (path, part) = (path.to_string(), part.to_string());
+    // What opens it refuses to work on a thread that shares its objects with others.
+    let own = std::thread::spawn(move || unsafe {
+        let _ = CoInitializeEx(None, COINIT_APARTMENTTHREADED);
+        let done = invoke(&path, &part).is_ok();
+        if done {
+            // Leaving at once would take the request along.
+            std::thread::sleep(std::time::Duration::from_secs(2));
+        }
+        CoUninitialize();
+        done
+    });
+    own.join().unwrap_or(false)
+}
+fn invoke(path: &str, part: &str) -> Result<()> {
+    unsafe {
+        let ext = path.rfind('.').map(|i| &path[i..]).unwrap_or_default();
+        let all = SHAssocEnumHandlers(&HSTRING::from(ext), ASSOC_FILTER_NONE)?;
+        loop {
+            let (mut one, mut n) = ([None], 0);
+            all.Next(&mut one, Some(&mut n))?;
+            let h = one[0].take().ok_or(E_FAIL)?;
+            if h.GetName().map(take).is_ok_and(|name| name.to_lowercase().contains(part)) {
+                let data: IDataObject = item(path)?.BindToHandler(None, &BHID_DataObject)?;
+                return h.Invoke(&data);
+            }
+        }
+    }
+}
 /// Open a picture where it can be drawn on: in the Snipping Tool, or in whatever edits pictures here.
 pub fn draw_on(path: &str) -> bool {
     unsafe {
@@ -282,7 +313,8 @@ pub fn draw_on(path: &str) -> bool {
             let one: IShellItemArray = SHCreateShellItemArrayFromShellItem(&item(path)?)?;
             m.ActivateForFile(w!("Microsoft.ScreenSketch_8wekyb3d8bbwe!App"), &one, w!("open"))
         };
-        snip().is_ok() || crate::util::edit(path)
+        // The other way comes second: newer versions refuse the file, and some say that they took it and open nothing.
+        open_with(path, "screensketch") || snip().is_ok() || crate::util::edit(path)
     }
 }
 /// What a program that sends notifications has registered about itself.
