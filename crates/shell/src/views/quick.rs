@@ -292,11 +292,11 @@ fn main(ui: &mut Ui, mut a: Rect) {
     let (sign, r, button) = split(a.cut_top(SLIDER));
     ui.slider(r, if st.sound.muted { 0.0 } else { st.sound.volume }, tr("Volume"), Slide::Volume);
     let label = if st.sound.muted { tr("Unmute") } else { tr("Mute") };
-    let mute = ui.icon_button(sign, volume_glyph(st), label, Act::Mute);
+    let mute = ui.icon_button(sign.center(space::KEY, space::KEY), volume_glyph(st), label, Act::Mute);
     mute.role = Role::Toggle(st.sound.muted);
     mute.tip = Some(label.into());
     let label = tr("Sound");
-    ui.icon_button(button, g::RIGHT, label, Act::Open(What::Quick(Quick::Sound))).tip = Some(label.into());
+    ui.icon_button(button.center(space::KEY, space::KEY), g::RIGHT, label, Act::Open(What::Quick(Quick::Sound))).tip = Some(label.into());
     ui.about(from, Menu::sound());
     if let Some((glyph, text)) = foot(st) {
         a.cut_top(GAP);

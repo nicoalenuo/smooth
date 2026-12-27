@@ -131,7 +131,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
 
 /// Processor, memory, disks, and the programs that use them the most.
 const LOAD: f32 = 92.0;
-const DISK: f32 = 50.0;
+const DISK: f32 = space::LINE;
 fn system_height(st: &State) -> f32 {
     LOAD + GAP + st.stats.disks.len() as f32 * DISK + GAP + space::BUTTON + GAP + TOP as f32 * space::LINE + GAP + space::BUTTON
 }
@@ -385,9 +385,9 @@ fn app_windows(ui: &mut Ui, id: &str) {
 /// The name of a window and what it looks like now. `closes`: with a button for that.
 fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>) {
     let mut h = rect(r.x + 10.0, r.y + 1.0, r.w - 14.0, 28.0);
-    let x = h.cut_right(26.0);
+    let x = h.cut_right(space::SMALL);
     if closes {
-        ui.icon_button(x.center(24.0, 24.0), g::CLOSE, &format!("{} {}", tr("Close"), w.title), Act::CloseWindow(w.hwnd));
+        ui.icon_button(x.center(space::SMALL, space::SMALL), g::CLOSE, &format!("{} {}", tr("Close"), w.title), Act::CloseWindow(w.hwnd));
     }
     ui.text(&w.title, h, font::SMALL, 400, ui.c.text);
     let shot = rect(r.x + 8.0, r.y + 34.0, r.w - 16.0, r.h - 42.0);

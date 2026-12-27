@@ -15,7 +15,6 @@ const FOOT: f32 = 2.0 * PAD + space::SIGN;
 /// Below the last result.
 const SLACK: f32 = space::slack(space::LINE, space::SIGN);
 pub const ROWS: usize = 7;
-const CHIPS: f32 = 30.0;
 /// Where it says that there is nothing.
 const NOTHING: f32 = 110.0;
 
@@ -49,7 +48,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let list = tall(st, pinned(st).len().div_ceil(COLS).clamp(1, 3), 5.5);
     let whole = PAD + FIELD + GAP + list + FOOT;
     // What is found takes the place it needs.
-    let whole = if searching(st) { PAD + FIELD + GAP + CHIPS + GAP + found(st) + PAD - SLACK } else { whole };
+    let whole = if searching(st) { PAD + FIELD + GAP + space::BUTTON + GAP + found(st) + PAD - SLACK } else { whole };
     (W.min(ctx.w - 24.0), whole.min(ctx.h - 24.0))
 }
 
@@ -85,7 +84,7 @@ pub fn draw(ui: &mut Ui) {
         // Their signs, not the invisible buttons, end where the line does.
         let b = foot.cut_right(36.0);
         foot.cut_right(4.0);
-        ui.icon_button(b.center(36.0, 36.0), gl, l, act).tip = Some(l.into());
+        ui.icon_button(b.center(space::KEY, space::KEY), gl, l, act).tip = Some(l.into());
     }
 }
 fn recent(st: &State) -> usize {
@@ -179,21 +178,10 @@ fn found(st: &State) -> f32 {
 
 fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let mut chips = a.cut_top(CHIPS).inset(space::ROW, 0.0);
+    let scopes = [(Scope::All, tr("All")), (Scope::Apps, tr("Apps")), (Scope::Files, tr("Files")), (Scope::Settings, tr("Settings"))];
+    let scopes: Vec<_> = scopes.into_iter().filter(|s| s.0 != Scope::Files || st.cfg.search.files).map(|(s, name)| (name.to_string(), s == st.scope, Act::Scope(s))).collect();
+    ui.segments(a.cut_top(space::BUTTON).inset(space::ROW, 0.0), &scopes);
     a.cut_top(GAP);
-    for (scope, name) in [(Scope::All, tr("All")), (Scope::Apps, tr("Apps")), (Scope::Files, tr("Files")), (Scope::Settings, tr("Settings"))] {
-        if scope == Scope::Files && !st.cfg.search.files {
-            continue;
-        }
-        let r = chips.cut_left(ui.p.measure(name, font::SMALL, 400).ceil() + 24.0);
-        chips.cut_left(4.0);
-        let on = st.scope == scope;
-        if on {
-            ui.p.fill(r, ROW_ROUND, c.raised);
-        }
-        ui.center(name, r, font::SMALL, 400, if on { c.text } else { c.dim });
-        ui.spot(r, name, ROW_ROUND, Act::Scope(scope)).role = Role::Radio(on);
-    }
     if st.results.is_empty() {
         ui.empty(a, g::SEARCH, tr("Nothing found"), "");
         return;
@@ -226,7 +214,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         let wide = if switch.is_some() {
             42.0
         } else if menu.is_some() {
-            30.0 - space::OUT
+            space::KEY - space::OUT
         } else {
             0.0
         };
@@ -234,7 +222,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         if let Some((on, act)) = switch {
             ui.lone_toggle(end, on, &h.title, act);
         } else if let Some(act) = menu {
-            ui.icon_button(rect(end.x, end.cy() - 15.0, 30.0, 30.0), g::MORE, tr("More options"), act);
+            ui.icon_button(rect(end.x, end.cy() - space::KEY / 2.0, space::KEY, space::KEY), g::MORE, tr("More options"), act);
         }
     }
 }

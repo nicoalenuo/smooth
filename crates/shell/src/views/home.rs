@@ -7,7 +7,7 @@ use smooth_core::config::Card;
 use smooth_core::date::{clock, countdown, exact, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::{rect, Rect};
-use space::{GAP, NEXT, OUT, PAD, ROW, RULE};
+use space::{GAP, KEY, NEXT, OUT, PAD, ROW, RULE, SMALL};
 
 const W: f32 = space::WIDE;
 /// The list: three notifications.
@@ -212,13 +212,13 @@ fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     a.w += OUT;
     let left = t.left().as_secs_f32();
     let ring = a.cut_left(34.0);
-    ui.p.ring(ring.cx(), ring.cy(), 13.0, 3.2, left / t.total.max(1) as f32, if t.paused.is_some() { c.dim } else { c.accent }, c.track);
+    ui.p.ring(ring.cx(), ring.cy(), 13.0, space::RING, left / t.total.max(1) as f32, if t.paused.is_some() { c.dim } else { c.accent }, c.track);
     a.cut_left(10.0);
     ui.text(&countdown(left.ceil() as i64), a.cut_left(86.0), font::HEAD, 600, if t.paused.is_some() { c.dim } else { c.text });
-    ui.icon_button(a.cut_right(34.0).center(34.0, 34.0), g::CLOSE, tr("End"), Act::TimerStop(t.id));
+    ui.icon_button(a.cut_right(KEY).center(KEY, KEY), g::CLOSE, tr("End"), Act::TimerStop(t.id));
     a.cut_right(4.0);
     let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
-    ui.icon_button(a.cut_right(34.0).center(34.0, 34.0), gl, l, Act::TimerPause(t.id));
+    ui.icon_button(a.cut_right(KEY).center(KEY, KEY), gl, l, Act::TimerPause(t.id));
     ui.text(&name, a, font::SMALL, 400, c.dim);
 }
 pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
@@ -262,7 +262,7 @@ fn more_width(ui: &Ui, more: usize) -> f32 {
 }
 /// How wide the buttons of a notification are.
 fn keys(ui: &Ui, more: usize) -> f32 {
-    28.0 + if more > 0 { more_width(ui, more) + NEXT } else { 0.0 }
+    KEY + if more > 0 { more_width(ui, more) + NEXT } else { 0.0 }
 }
 /// What a notification says, and how tall that is: one line or two, with the same room around them. What can be done with
 /// it comes below.
@@ -304,7 +304,7 @@ pub fn body(ui: &mut Ui) {
                 let (sign, mut end) = ui.row(hit, Sign::Room(FACE), &title, ("", c.dim), 100.0);
                 super::clips::tile(ui, i, sign.center(FACE, FACE), space::ROW_ROUND);
                 end.w += OUT;
-                ui.icon_button(end.cut_right(28.0).center(28.0, 28.0), g::CLOSE, tr("Delete"), Act::StashDelete(i.id));
+                ui.icon_button(end.cut_right(KEY).center(KEY, KEY), g::CLOSE, tr("Delete"), Act::StashDelete(i.id));
                 end.cut_right(NEXT);
                 let ago = ago(st, i.at);
                 let wide = ui.p.measure(&ago, font::SMALL, 400).ceil() + 1.0;
@@ -313,7 +313,7 @@ pub fn body(ui: &mut Ui) {
                     ui.p.icon(g::PIN, end.cut_right(20.0), 12.0, c.dim);
                 }
             }
-            ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
+            ui.button(a.center(170.0, SMALL), None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
         }
         Tab::Notes => {
             for (n, more) in st.note_rows() {
@@ -328,7 +328,7 @@ pub fn body(ui: &mut Ui) {
                 ui.sender(n, r.cut_left(FACE).center(32.0, 32.0));
                 r.cut_left(space::AFTER);
                 let mut keys = r.cut_right(keys(ui, more));
-                let (x, from) = (keys.cut_right(28.0).center(28.0, 28.0), sent_by(n).to_string());
+                let (x, from) = (keys.cut_right(KEY).center(KEY, KEY), sent_by(n).to_string());
                 let open = st.unfolded.contains(&from);
                 if more > 0 && !open {
                     ui.icon_button(x, g::CLOSE, tr("Dismiss all"), Act::NotesDismiss(from.clone()));
@@ -339,7 +339,7 @@ pub fn body(ui: &mut Ui) {
                     let wide = more_width(ui, more);
                     // The others of this program wait behind it. It says the same while they are shown.
                     let label = if open { tr("Show less").to_string() } else { format!("{}: +{more}", n.app) };
-                    let b = ui.button(keys.cut_left(wide).center(wide, 26.0), None, &format!("+{more}"), Kind::Normal, Act::NotesFold(from));
+                    let b = ui.button(keys.cut_left(wide).center(wide, SMALL), None, &format!("+{more}"), Kind::Normal, Act::NotesFold(from));
                     (b.label, b.role) = (label, Role::Toggle(open));
                 }
                 ui.about(first, Menu::Told(n.id));
@@ -354,7 +354,7 @@ pub fn body(ui: &mut Ui) {
                 ui.text(&ago, top, font::SMALL, 400, c.faint);
                 ui.p.text(&body, r, smooth_compose::TextStyle { size: font::SMALL, weight: 400, align: Align::Left, color: c.dim, wrap: true });
             }
-            ui.button(a.center(170.0, 28.0), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
+            ui.button(a.center(170.0, SMALL), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
         }
     }
 }
@@ -367,10 +367,10 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     // The arrows end where the days do; the buttons around them cannot be seen.
     head.cut_left(ROW);
     let step = |n: i64| Act::Day(if st.month { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
-    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::RIGHT, tr("Later"), step(1));
-    ui.icon_button(head.cut_right(30.0).center(28.0, 28.0), g::LEFT, tr("Earlier"), step(-1));
+    ui.icon_button(head.cut_right(KEY).center(KEY, KEY), g::RIGHT, tr("Later"), step(1));
+    ui.icon_button(head.cut_right(KEY).center(KEY, KEY), g::LEFT, tr("Earlier"), step(-1));
     if st.day != today {
-        ui.button(head.cut_right(68.0).inset(2.0, 3.0), None, tr("Today"), Kind::Normal, Act::Day(today));
+        ui.button(head.cut_right(68.0).center(64.0, SMALL), None, tr("Today"), Kind::Normal, Act::Day(today));
     }
     let title = format!("{} {}", month(st.day.m), st.day.y);
     let w = ui.p.measure(&title, font::TITLE, 600) + 34.0;

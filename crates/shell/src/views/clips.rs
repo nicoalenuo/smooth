@@ -103,7 +103,7 @@ pub fn shot(ui: &mut Ui) {
         (g::FOLDER, tr("Show in folder"), Act::Reveal(p.into())),
         (g::EDIT, tr("Draw on it"), Act::Edit(p.into())),
     ] {
-        ui.icon_button(foot.cut_right(36.0).center(34.0, 34.0), glyph, label, act);
+        ui.icon_button(foot.cut_right(36.0).center(space::KEY, space::KEY), glyph, label, act);
     }
     foot.cut_right(4.0);
     ui.text(tr("Drag it anywhere"), rect(foot.x, foot.y + 3.0, foot.w, 19.0), font::BODY, 600, c.text);

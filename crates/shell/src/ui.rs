@@ -45,6 +45,12 @@ pub mod space {
     pub const LABEL: f32 = 28.0;
     /// How tall the buttons at the end of a panel are.
     pub const BUTTON: f32 = 34.0;
+    /// How large the light behind a button is that is only a sign.
+    pub const KEY: f32 = 32.0;
+    /// How tall small buttons are, and those signs where there is less room.
+    pub const SMALL: f32 = 28.0;
+    /// How thick the rings around a sign are.
+    pub const RING: f32 = 2.4;
     /// The corners of buttons, fields and pictures, and of a row.
     pub const ROUND: f32 = 8.0;
     pub const ROW_ROUND: f32 = 6.0;
@@ -62,7 +68,7 @@ pub mod space {
     /// Between two buttons next to each other.
     pub const NEXT: f32 = 8.0;
     /// How far a button without a ground reaches out at the end of a line, so that its sign ends where everything else does.
-    pub const OUT: f32 = 8.0;
+    pub const OUT: f32 = slack(KEY, 12.0);
     /// How thick bars are, and those that can be dragged.
     pub const BAR: f32 = 4.0;
     pub const SLIDER: f32 = 8.0;
@@ -325,7 +331,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         a.cut_top(space::GAP);
         if let Some(act) = back {
             // The arrow, not the invisible button, lines up with what is below.
-            self.icon_button(rect(h.x - space::OUT, h.y, h.h, h.h), g::BACK, smooth_core::i18n::tr("Back"), act);
+            self.icon_button(rect(h.x - space::slack(space::KEY, 16.0), h.y, h.h, h.h), g::BACK, smooth_core::i18n::tr("Back"), act);
             h.cut_left(30.0);
         }
         let w = self.p.measure(title, font::TITLE, 600).ceil() + 10.0;

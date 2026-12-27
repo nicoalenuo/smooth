@@ -58,7 +58,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     ui.p.fill(rect(a.x, a.y + space::PAD, 1.0, a.h - 2.0 * space::PAD), 0.0, c.line);
     let mut a = within(a);
     let mut head = a.cut_top(HEAD);
-    ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
+    ui.icon_button(head.cut_right(34.0).center(space::KEY, space::KEY), g::CLOSE, tr("Close"), Act::Close);
     ui.text(page(p).1, head.inset(ROW_PAD, 0.0), font::HEAD, 600, c.text);
     a.cut_top(space::GAP);
     // Measure the page by laying it out without painting.
@@ -87,9 +87,9 @@ type Pick<'x> = (&'x str, bool, Change);
 
 impl List<'_, '_, '_> {
     fn section(&mut self, s: &str) {
-        self.a.cut_top(if self.a.y > 0.0 { 14.0 } else { 0.0 });
+        self.a.cut_top(if self.a.y > 0.0 { space::GAP } else { 0.0 });
         self.first = true;
-        let r = self.a.cut_top(28.0);
+        let r = self.a.cut_top(space::LABEL);
         if !self.dry {
             self.ui.text(s, r.inset(ROW_PAD, 0.0), font::SMALL, 600, self.ui.c.dim);
         }

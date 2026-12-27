@@ -33,7 +33,7 @@ const START: &str = "start:";
 /// The picture of a screenshot in the pill.
 const SHOT_H: f32 = 30.0;
 const SHOT_GAP: f32 = 5.0;
-pub const SHOT_ROUND: f32 = 10.0;
+pub const SHOT_ROUND: f32 = space::ROUND;
 /// How far the cover of another player looks out from behind.
 const PEEK: f32 = 16.0;
 
@@ -276,7 +276,7 @@ pub fn speed(v: f64) -> String {
 fn gauge(f: &mut Flow, v: f32, glyph: char) {
     let c = f.c;
     f.add(24.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 11.0, 2.4, v, load_color(&c, v), c.track);
+        ui.p.ring(r.cx(), r.cy(), 11.0, space::RING, v, load_color(&c, v), c.track);
         ui.p.icon(glyph, r, 10.0, c.dim);
     });
 }
@@ -393,7 +393,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     } else {
                         c.good
                     };
-                    ui.p.ring(r.cx(), r.cy(), 13.0, 2.4, b as f32 / 100.0, col, c.track);
+                    ui.p.ring(r.cx(), r.cy(), 13.0, space::RING, b as f32 / 100.0, col, c.track);
                     ui.p.icon(device_glyph(d), r, 13.0, c.text);
                 });
             }
@@ -673,7 +673,7 @@ fn timer(f: &mut Flow, st: &State) {
     let left = t.left().as_secs_f32();
     f.gap(8.0);
     f.add(28.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 12.0, 3.0, left / t.total.max(1) as f32, if t.paused.is_some() { c.dim } else { c.accent }, c.track);
+        ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, left / t.total.max(1) as f32, if t.paused.is_some() { c.dim } else { c.accent }, c.track);
         ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
     });
     f.gap(7.0);
@@ -685,11 +685,11 @@ fn timer(f: &mut Flow, st: &State) {
         f.text(&format!("+{}", st.timers.len() - 1), font::SMALL, 600, c.dim);
     }
     f.gap(6.0);
-    f.add(30.0, |ui, r| {
+    f.add(space::KEY, |ui, r| {
         let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
-        ui.icon_button(r.center(30.0, 30.0), gl, l, Act::TimerPause(t.id)).glow = Some(15.0);
+        ui.icon_button(r.center(space::KEY, space::KEY), gl, l, Act::TimerPause(t.id)).glow = Some(space::KEY / 2.0);
     });
-    f.gap(6.0);
+    f.gap(4.0);
 }
 
 /// The longest song that is shown whole.
@@ -715,16 +715,16 @@ fn music(f: &mut Flow, st: &State) {
             let seen = rect(from, q.y, q.right() - from, q.h);
             ui.p.clip(seen);
             match st.covers.get(&p.key) {
-                Some(k) => ui.p.image(&k.1, q, 7.0, 1.0),
+                Some(k) => ui.p.image(&k.1, q, space::ROUND, 1.0),
                 None => {
-                    ui.p.fill(q, 7.0, c.track);
+                    ui.p.fill(q, space::ROUND, c.track);
                     ui.picture(&IconRef::App(st.player_owner(p).unwrap_or(&t.app).into()), seen.center(12.0, 12.0));
                 }
             }
             ui.p.unclip();
         }
         match &st.cover {
-            Some(k) => ui.p.image(&k.1, main, 9.0, 1.0),
+            Some(k) => ui.p.image(&k.1, main, space::ROUND, 1.0),
             None => ui.picture(&IconRef::App(t.app.clone()), main),
         }
     });
@@ -752,12 +752,12 @@ fn music(f: &mut Flow, st: &State) {
     });
     f.gap(14.0);
     f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-    f.gap(8.0);
-    f.add(30.0, |ui, r| {
+    f.gap(7.0);
+    f.add(space::KEY, |ui, r| {
         let (gl, l) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
-        ui.icon_button(r.center(30.0, 30.0), gl, l, Act::Media(smooth_platform::media::Cmd::Toggle)).glow = Some(15.0);
+        ui.icon_button(r.center(space::KEY, space::KEY), gl, l, Act::Media(smooth_platform::media::Cmd::Toggle)).glow = Some(space::KEY / 2.0);
     });
-    f.gap(8.0);
+    f.gap(7.0);
 }
 
 /// How loud it is, or one app.
@@ -812,7 +812,7 @@ fn note(f: &mut Flow, t: &Toast) {
     });
     f.gap(8.0);
     f.add(30.0, |ui, r| {
-        ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id)).glow = Some(14.0);
+        ui.icon_button(r.center(space::SMALL, space::SMALL), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id)).glow = Some(space::SMALL / 2.0);
     });
     f.gap(12.0);
     let w = f.x - 2.0 * AROUND;
@@ -859,7 +859,7 @@ fn pill(f: &mut Flow, st: &State) {
             let Some(h) = &st.hint else { return };
             f.gap(16.0);
             match st.cover.as_ref().filter(|_| matches!(h.act, Act::Toggle(What::Music))) {
-                Some(cover) => f.add(26.0, |ui, r| ui.p.image(&cover.1, r.center(26.0, 26.0), 7.0, 1.0)),
+                Some(cover) => f.add(26.0, |ui, r| ui.p.image(&cover.1, r.center(26.0, 26.0), space::ROUND, 1.0)),
                 None => f.icon(h.glyph, 16.0, c.text),
             }
             f.gap(10.0);
