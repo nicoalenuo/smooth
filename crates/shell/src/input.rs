@@ -1444,7 +1444,9 @@ impl App {
     /// Something is dragged anywhere on the desktop, or no longer. Nobody tells when it ends, so look at the button.
     pub fn carried(&mut self, on: bool) {
         if on {
-            self.later(Tick::Carried, 250);
+            self.later(Tick::Carried, 80);
+            // The bar comes to meet it: whoever drags something does not want to look for the edge.
+            self.reveal(|a, s| a.depth(s).is_some_and(|d| (d as f32) < MEETS * s.scale));
         }
         if std::mem::replace(&mut self.st.carried, on) != on {
             self.dirty |= topic::CLOCK;
@@ -1522,6 +1524,8 @@ impl App {
     }
 }
 
+/// How far from the edge the bar comes for what is dragged. Less than what keeps it there, see `near`.
+const MEETS: f32 = 60.0;
 /// From how close on letting go keeps what is dragged; see `closeness`.
 const CATCHES: f32 = 0.35;
 /// How close a point is to the clock: 1 above it or as good as that, 0 from where it feels nothing.

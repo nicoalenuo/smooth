@@ -651,10 +651,7 @@ impl App {
             // The pointer may be here before the news that the window was let go of. If that never comes, never mind.
             Tick::Reveal if std::mem::take(&mut self.held) => self.after(Tick::Reveal, 300),
             Tick::Reveal => {
-                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s) && s.calls(util::cursor().0 - s.m.x)) {
-                    self.revealed = Some(s.m.id);
-                    self.look_around();
-                }
+                self.reveal(|a, s| a.at_edge(s));
             }
             Tick::Hop => self.hop(),
             Tick::Spring => self.sprung(),
@@ -1228,6 +1225,14 @@ impl App {
     fn along(&self, s: &Overlay) -> Option<f32> {
         let (x, y) = util::cursor();
         (util::monitor_at(x, y) == s.m.id).then(|| s.point(x - s.m.x, 0).0)
+    }
+    /// Bring the bar back where the pointer is, if it is `close` enough for that.
+    pub fn reveal(&mut self, close: impl Fn(&App, &Overlay) -> bool) {
+        let calls = |s: &&Overlay| s.side != Side::Here && !self.covered.contains(&s.m.id) && close(self, s) && s.calls(util::cursor().0 - s.m.x);
+        if let Some(id) = self.screens.iter().find(calls).map(|s| s.m.id) {
+            self.revealed = Some(id);
+            self.look_around();
+        }
     }
     pub fn at_edge(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0))
