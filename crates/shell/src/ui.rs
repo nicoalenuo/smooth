@@ -334,16 +334,27 @@ impl<'a, 'p> Ui<'a, 'p> {
         if let Some(act) = back {
             // The arrow, not the invisible button, lines up with what is below.
             self.icon_button(rect(h.x - space::slack(space::KEY, 16.0), h.y, h.h, h.h), g::BACK, smooth_core::i18n::tr("Back"), act);
-            h.cut_left(30.0);
+            // The name starts where those in the rows below do.
+            h.cut_left(space::SIGN + space::AFTER);
+            self.closes(h.x, f32::MAX);
         }
         let w = self.p.measure(title, font::TITLE, 600).ceil() + 10.0;
         self.text(title, h.cut_left(w.min(h.w)), font::TITLE, 600, self.c.text);
         h
     }
+    /// Of the line with the name, only what is between these two closes the panel, and lights up for that. The rest is for
+    /// other buttons.
+    fn closes(&mut self, from: f32, to: f32) {
+        if let Some(s) = self.out.spots.iter_mut().rfind(|s| matches!(s.act, Act::Close)) {
+            let (left, right) = (s.r.x.max(from - space::NEXT), s.r.right().min(to + space::NEXT));
+            (s.r.x, s.r.w) = (left, right - left);
+        }
+    }
     /// A sign at the end of that line. Another one goes before it.
     pub fn head_key(&mut self, h: &mut Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
         let q = h.cut_right(space::SIGN);
         h.cut_right(space::AFTER);
+        self.closes(0.0, h.right());
         self.icon_button(rect(q.right() + space::slack(space::KEY, 16.0) - space::KEY, h.y, space::KEY, space::KEY), glyph, label, act)
     }
     /// The way to everything that is not on the panel.
@@ -487,6 +498,8 @@ impl<'a, 'p> Ui<'a, 'p> {
         let t = h.cut_right(30.0).center(30.0, 16.0);
         self.draw_toggle(t, on);
         let q = t.inset(-6.0, -6.0);
+        h.cut_right(6.0 + space::AFTER);
+        self.closes(0.0, h.right());
         let s = self.spot(q, label, q.h / 2.0, act);
         (s.role, s.tip) = (Role::Toggle(on), Some(label.into()));
     }
