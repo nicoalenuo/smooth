@@ -149,7 +149,8 @@ pub struct Overlay {
     wall: Option<Layer>,
     lens: Lens,
     thumbs: Thumbs,
-    thumbs_at: Option<Instant>,
+    /// Pictures that are to come, and when: once the panel is there.
+    thumbs_at: Option<(Instant, Vec<(isize, Rect)>)>,
     strip: Option<Strip>,
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
@@ -656,8 +657,9 @@ impl Overlay {
         if list.is_empty() {
             self.thumbs.leave(motion.popover());
             self.thumbs_at = None;
-        } else {
-            self.thumbs_at = Some(Instant::now() + if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover() });
+        } else if self.thumbs_at.as_ref().is_none_or(|t| t.1 != list) {
+            // Those on their way keep their time, however often the panel is painted meanwhile.
+            self.thumbs_at = Some((Instant::now() + if self.sheet.is_some() { motion.content_out() / 2 } else { motion.popover() }, list));
         }
     }
     fn wanted_pictures(&self) -> Vec<(isize, Rect)> {
@@ -993,12 +995,12 @@ impl Overlay {
             }
             keep
         });
-        if self.thumbs_at.is_some_and(|t| now >= t) {
+        if self.thumbs_at.as_ref().is_some_and(|t| now >= t.0) {
             self.thumbs_at = None;
             let list = self.wanted_pictures();
             self.thumbs.show(&list, 9.0 * self.scale);
         }
-        soon(self.thumbs_at);
+        soon(self.thumbs_at.as_ref().map(|t| t.0));
         soon(self.thumbs.tick(now));
         soon(self.behind);
         let panels = &self.panels;

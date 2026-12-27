@@ -215,6 +215,10 @@ impl App {
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         self.join_players();
         self.activated();
+        // The last of the windows that are being looked at is gone, so there is nothing to look at.
+        if matches!(&self.shown.panel, Some(Panel { what: What::Windows(id), monitor, .. }) if self.st.windows_on(id, *monitor).is_empty()) {
+            self.close(!self.soft);
+        }
         if let Some(p) = &self.passing {
             if let Some(h) = self.st.wins.iter().find(|w| !w.minimized && !p.known.contains(&w.hwnd)).map(|w| w.hwnd) {
                 self.pass_to(h);

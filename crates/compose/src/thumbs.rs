@@ -49,6 +49,12 @@ impl Thumbs {
     pub fn new(win: isize) -> Thumbs {
         Thumbs { win: HWND(win as _), tree: None, shown: vec![], leaving: vec![] }
     }
+    /// The graphics device can be taken away at any time. This one has to notice by itself: it is not the one that all
+    /// the rest is painted with.
+    fn healthy(&self) -> bool {
+        let valid = |t: &Tree| t.dev.cast::<IDCompositionDevice>().is_ok_and(|d| unsafe { d.CheckDeviceState() }.is_ok_and(|ok| ok.as_bool()));
+        self.tree.as_ref().is_none_or(valid)
+    }
     fn tree(&mut self) -> Option<&Tree> {
         if self.tree.is_none() {
             self.tree = unsafe {
@@ -66,6 +72,10 @@ impl Thumbs {
     }
     /// Show exactly these windows at these places, in pixels of our window. Each is fitted inside its place.
     pub fn show(&mut self, list: &[(isize, Rect)], radius: f32) {
+        if !self.healthy() {
+            self.clear();
+            self.tree = None;
+        }
         if self.shown.len() == list.len() && self.shown.iter().zip(list).all(|(a, b)| a.source == b.0 && a.at == b.1) {
             return;
         }

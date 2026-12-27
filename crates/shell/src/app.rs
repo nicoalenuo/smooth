@@ -1392,8 +1392,12 @@ impl App {
         self.dirty |= topic::VIEW;
         self.later(Tick::Trim, 5000);
         let mine = wins::foreground();
-        if back && self.before != 0 && self.screens.iter().any(|s| s.input == mine) && wins::exists(self.before) {
-            wins::activate(self.before);
+        if back && self.before != 0 && self.screens.iter().any(|s| s.input == mine) {
+            // The window that was in front may be the one that was just closed.
+            let next = || self.st.wins.iter().filter(|w| !w.minimized).map(|w| w.hwnd).find(|w| wins::exists(*w));
+            if let Some(w) = Some(self.before).filter(|w| wins::exists(*w)).or_else(next) {
+                wins::activate(w);
+            }
         }
         self.before = 0;
     }
