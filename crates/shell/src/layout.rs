@@ -51,7 +51,7 @@ pub fn around(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f3
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
-    let line = |items: &[Item<Island>]| in_line(items, ctx.w, still, grown.is_none() && !st.cfg.home.stash);
+    let line = |items: &[Item<Island>]| in_line(items, ctx.w, still, grown.is_none());
     // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The others stay as
     // they are without it. Where there is no room for that, it is one of them.
     let corner = items.last().filter(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
@@ -321,9 +321,7 @@ mod tests {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
         let mut there = |st: &State, grown: Option<(Island, (f32, f32))>| islands(st, &sh, &mut ctx, grown).iter().any(|i| i.0 == Island::Pill);
-        assert!(there(&st, None), "the stash takes what is dropped on it");
-        st.cfg.home.stash = false;
-        assert!(!there(&st, None));
+        assert!(st.cfg.home.stash && !there(&st, None), "not even with a stash");
         assert!(there(&st, Some((Island::Pill, (456.0, 700.0)))), "a panel grows out of it");
         st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
         assert!(there(&st, None));
@@ -421,7 +419,8 @@ mod tests {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (2560.0, 1440.0), (1366.0, 768.0), (1080.0, 1920.0)] {
             for grown in [None, Some((Island::Pill, (456.0, 700.0))), Some((Island::Status, (384.0, 500.0)))] {
-                let (mut ctx, st) = screen(w, h);
+                let (mut ctx, mut st) = screen(w, h);
+                st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
                 let v = islands(&st, &sh, &mut ctx, grown);
                 assert!(v.iter().any(|i| i.0 == Island::Pill));
                 if let Some((i, s)) = grown {
@@ -489,7 +488,7 @@ mod tests {
         for w in [1920.0, 1366.0, 1080.0, 800.0] {
             let mut ctx = screen(w, 900.0).0;
             let v = islands(&st, &sh, &mut ctx, None);
-            for must in [Island::Pill, Island::Status, Island::Apps] {
+            for must in [Island::Status, Island::Apps] {
                 assert!(v.iter().any(|i| i.0 == must), "{must:?} on {w}");
             }
             let (first, last) = (v[0].1, v[v.len() - 1].1);

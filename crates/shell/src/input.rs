@@ -1413,11 +1413,12 @@ impl App {
         }
         let (x, y) = self.screens[n].point(x, y);
         let hit = self.screens[n].hit(&self.st, x, y);
-        let on_pill = matches!(hit, Some((Slot::Bar(Island::Pill), _)));
-        if good && on_pill && self.shown.panel.is_none() && self.st.cfg.home.stash {
-            (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
-            if let (m, Some(r)) = (self.screens[n].m.id, self.screens[n].island(Island::Pill)) {
-                self.open_soft(What::Home, m, r);
+        if good && self.shown.panel.is_none() && self.st.cfg.home.stash {
+            // The clock opens the panel with the stash, and so does the pill while it is there.
+            let home = hit.and_then(|(slot, p)| self.screens[n].spot(slot, p?)).filter(|(s, _)| matches!(s.act, Act::Toggle(What::Home))).map(|h| h.1);
+            if let Some(r) = home {
+                (self.st.tab, self.st.day) = (Tab::Stash, self.st.today());
+                self.open_soft(What::Home, self.screens[n].m.id, r);
             }
         }
         self.cancel(Tick::Unhover);

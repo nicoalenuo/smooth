@@ -99,6 +99,7 @@ const VIEWS: &[&str] = &[
     "home",
     "month",
     "in-use",
+    "bluetooth-off",
     "timing",
     "notes",
     "notes-open",
@@ -235,7 +236,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.volume_until = (name == "stack-volume").then(|| Instant::now() + Duration::from_secs(60));
             return Some(vec![]);
         }
-        "home" => What::Home,
+        "home" => {
+            st.tab = Tab::Stash;
+            What::Home
+        }
+        "bluetooth-off" => {
+            st.net.bluetooth = Some(false);
+            What::Quick(Quick::Bluetooth)
+        }
         "month" => {
             st.month = true;
             What::Home

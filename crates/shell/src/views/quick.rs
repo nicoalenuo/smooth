@@ -107,13 +107,12 @@ fn page_slack(st: &State, q: Quick) -> f32 {
             _ => space::slack(space::LINE, 16.0),
         },
         Quick::Bluetooth if devices_height(st) > 0.0 => space::slack(space::LINE, 26.0),
-        Quick::Wifi if hidden(st) => space::slack(nothing(st, q), 78.0),
         Quick::Sound if !st.sound.sessions.is_empty() => choice,
         Quick::Power if !plans(st).is_empty() => choice,
         Quick::Power if st.mode.is_some() => 0.0,
         Quick::Power => space::slack(BATTERY, 38.0),
-        // The words are the last line of it, and lower than their box.
-        _ => space::slack(NOTHING, 52.0) + 5.0,
+        // Why there is nothing stands in the middle of its place.
+        _ => 0.0,
     }
 }
 /// Windows does not tell which networks there are.

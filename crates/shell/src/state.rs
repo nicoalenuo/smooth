@@ -550,7 +550,7 @@ impl State {
             wallpaper: None,
             recent: vec![],
             timers: vec![],
-            tab: Tab::Stash,
+            tab: Tab::Notes,
             day: Date::of(now),
             month: false,
             timing: false,
@@ -783,9 +783,9 @@ impl State {
     pub fn unread(&self) -> usize {
         self.notes.len()
     }
-    /// Nothing to say, and nothing can be dropped on it either: then the pill is not on the bar.
+    /// Nothing to say: then the pill is not on the bar.
     pub fn pill_rests(&self) -> bool {
-        !self.cfg.home.stash && self.pill() == Pill::Idle
+        self.pill() == Pill::Idle
     }
     /// The list of notifications, those of one program together. With the newest of each comes how many more there are;
     /// they are in the list only while the program is unfolded.

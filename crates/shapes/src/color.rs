@@ -148,11 +148,10 @@ pub struct Palette {
 impl Palette {
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
         let (h, _, _) = accent.hsl();
-        // Hardly see-through: what is behind it never competes with the text.
-        let strength = 1.0 - (1.0 - strength.clamp(0.3, 0.95)) * 0.2;
+        let strength = strength.clamp(0.3, 0.95);
         let on_accent = if accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
         if dark {
-            let base = Color::from_hsl(h, 0.06, 0.12);
+            let base = Color::from_hsl(h, 0.06, 0.10);
             Self {
                 dark,
                 text: rgb(0xf6f6f8),
@@ -174,6 +173,8 @@ impl Palette {
                 bad: rgb(0xf87171),
             }
         } else {
+            // White glass needs more body than black, or a dark wallpaper makes it look dirty.
+            let strength = 1.0 - (1.0 - strength) * 0.62;
             let base = Color::from_hsl(h, 0.12, 0.97);
             let mut accent = accent;
             while accent.contrast(Color::WHITE) < 4.5 {

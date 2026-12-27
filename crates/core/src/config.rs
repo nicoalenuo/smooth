@@ -57,7 +57,7 @@ choice!(
 );
 choice!(
     /// The lists that share one of them.
-    Tab { Stash, Notes }
+    Tab { Notes, Stash }
 );
 choice!(
     /// The tiles of the quick settings.

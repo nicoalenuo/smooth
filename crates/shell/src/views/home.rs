@@ -197,7 +197,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     let list = a;
     if rows == 0 {
         match on {
-            Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("Screenshots and what you drop on the pill wait here")),
+            Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("Screenshots and what you drop on the clock wait here")),
             Tab::Notes if st.notes_denied => {
                 ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), "");
                 let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, space::BUTTON);
@@ -409,7 +409,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
             } else {
                 c.text
             };
-            ui.center(&d.d.to_string(), rect(q.x, q.y - 1.0, q.w, q.h - 4.0), font::BODY, if on || d == today { 600 } else { 400 }, col);
+            ui.p.middle(&d.d.to_string(), q, Ui::style(font::BODY, if on || d == today { 600 } else { 400 }, col, Align::Center));
             for k in 0..st.agenda(d).len().min(3) {
                 let n = st.agenda(d).len().min(3) as f32;
                 ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.5, if on { c.on_accent } else { c.dim });

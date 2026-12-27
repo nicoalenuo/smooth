@@ -210,7 +210,7 @@ mod tests {
         let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
         let home = key(&st, &What::Home);
-        st.tab = Tab::Notes;
+        st.tab = Tab::Stash;
         let notes = key(&st, &What::Home);
         assert_eq!(change(&home, &notes), Change::Content);
         st.month = true;
