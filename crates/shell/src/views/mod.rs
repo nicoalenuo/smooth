@@ -148,7 +148,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Note(k) => st.told_by(*k).map_or((0.0, 0.0), |t| bar::note_size(st, sh, t)),
-        What::Home => home::size(st, ctx),
+        What::Home => home::size(st, sh, ctx),
         What::Music => music::size(st, ctx),
         What::Start => start::size(st, ctx),
         What::Shot => clips::shot_size(st),

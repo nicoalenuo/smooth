@@ -9,7 +9,7 @@ use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::Player;
 use smooth_platform::wins::Win;
-use space::{GAP, PAD, ROUND, ROW, ROW_ROUND, RULE};
+use space::{GAP, PAD, PART, ROUND, ROW, ROW_ROUND};
 
 /// The name of a panel and what follows it.
 const NAME: f32 = space::HEAD + GAP - space::HEAD_SLACK;
@@ -21,7 +21,7 @@ pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
-        What::Weather => (space::WIDE, PAD * 2.0 + NAME + NOW + RULE + HOURS + RULE + 5.0 * DAY_ROW - WEATHER_SLACK),
+        What::Weather => (space::WIDE, PAD * 2.0 + NAME + NOW + PART + HOURS + PART + 5.0 * DAY_ROW - WEATHER_SLACK),
         What::Windows(id) => {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let cols = n.min(4) as f32;
@@ -29,8 +29,8 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             (cols * 236.0 + 14.0, (n.div_ceil(4) as f32 * 176.0 + 14.0 + keys).min(max))
         }
         What::Widget(i) => match i {
-            Island::Timer => (space::WIDE, (PAD * 2.0 + NAME + super::home::timers_height(st)).min(max)),
-            Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st)).min(max)),
+            Island::Timer => (space::WIDE, (PAD * 2.0 + NAME + super::home::timers_height(st, true)).min(max)),
+            Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st) - space::slack(space::LINE, space::SIGN)).min(max)),
             Island::Network => (space::WIDE, PAD * 2.0 + NAME + TRAFFIC + GAP + 39.0),
             Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) } - limits_slack(st)).min(max).min(620.0)),
             Island::Apps => {
@@ -65,6 +65,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let below = match w {
         What::Weather => WEATHER_SLACK,
         What::Widget(Island::Ai) => limits_slack(st),
+        What::Widget(Island::System) => space::slack(space::LINE, space::SIGN),
         _ => 0.0,
     };
     let mut a = ui.panel_in((space::HEAD_SLACK, below));
@@ -83,10 +84,11 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match i {
         Island::Timer => {
             title(ui, &mut a, tr("Timer"), "");
-            super::home::timers(ui, a);
+            super::home::timers(ui, a, true, true);
         }
         Island::System => {
-            title(ui, &mut a, tr("System"), "");
+            let mut h = ui.head(&mut a, tr("System"), None);
+            ui.gear(&mut h, tr("Free up space"), Act::Url("ms-settings:storagesense".into()));
             ui.out.body = Some((a, system_height(st)));
         }
         Island::Network => {
@@ -101,7 +103,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 }
                 ui.p.chart(rect(r.x, r.y + 16.0, r.w, r.h - 16.0), &h, 2.0, col, k == 0);
             }
-            ui.right(&speed(peak as f64), rect(r.x, r.y, r.w, 14.0), font::TINY, 400, c.faint);
+            ui.right(&speed(peak as f64), rect(r.x, r.y, r.w, 14.0), font::TINY, 400, c.dim);
             for (r, (l, v, col)) in a.inset(ROW, 0.0).columns(2, GAP).into_iter().zip([(tr("Download"), st.stats.down, c.accent), (tr("Upload"), st.stats.up, c.good)]) {
                 ui.p.circle(r.x + 4.0, r.y + 10.0, 4.0, col);
                 ui.text(l, rect(r.x + 16.0, r.y, r.w - 16.0, 18.0), font::SMALL, 400, c.dim);
@@ -133,7 +135,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
 const LOAD: f32 = 92.0;
 const DISK: f32 = space::LINE;
 fn system_height(st: &State) -> f32 {
-    LOAD + GAP + st.stats.disks.len() as f32 * DISK + GAP + space::BUTTON + GAP + TOP as f32 * space::LINE + GAP + space::BUTTON
+    LOAD + GAP + st.stats.disks.len() as f32 * DISK + GAP + space::BUTTON + GAP + TOP as f32 * space::LINE
 }
 fn meter(ui: &Ui, r: Rect, v: f32) {
     ui.bar(r, v, load_color(&ui.c, v), ui.c.track);
@@ -166,7 +168,7 @@ fn system(ui: &mut Ui, mut a: Rect) {
     }
     a.cut_top(GAP);
     let by = [(tr("Works the hardest").to_string(), !st.top_memory, Act::TopBy(false)), (tr("Takes the most memory").to_string(), st.top_memory, Act::TopBy(true))];
-    ui.segments(a.cut_top(space::BUTTON).inset(ROW, 0.0), &by);
+    ui.tabs(a.cut_top(space::BUTTON).inset(ROW, 0.0), &by);
     a.cut_top(GAP);
     let mut list = a.cut_top(TOP as f32 * space::LINE);
     for p in st.top.iter().take(TOP) {
@@ -178,8 +180,6 @@ fn system(ui: &mut Ui, mut a: Rect) {
         ui.right(&bytes(p.memory), r.cut_right(70.0), font::SMALL, 400, look(st.top_memory));
         ui.right(&share(p.cpu), r, font::SMALL, 400, look(!st.top_memory));
     }
-    a.cut_top(GAP);
-    ui.button(a.cut_top(space::BUTTON).inset(ROW, 0.0), None, tr("Free up space"), Kind::Normal, Act::Url("ms-settings:storagesense".into()));
 }
 
 /// Small loads with a digit after the point, or everything would be 0%.
@@ -200,14 +200,14 @@ fn weather(ui: &mut Ui, mut a: Rect) {
         ui.text(l, rect(r.x, r.cy() - 18.0, r.w, 17.0), font::SMALL, 400, c.dim);
         ui.text(&v, rect(r.x, r.cy(), r.w, 19.0), font::BODY, 400, c.text);
     }
-    ui.rule(&mut a);
+    a.cut_top(PART);
     for (r, (h, t, s, rain)) in a.cut_top(HOURS).columns(7, 0.0).into_iter().zip(w.hours.iter().step_by(2)) {
-        ui.center(&st.clock(*h as i64 * 60), rect(r.x, r.y, r.w, 16.0), font::TINY, 400, c.faint);
+        ui.center(&st.clock(*h as i64 * 60), rect(r.x, r.y, r.w, 16.0), font::TINY, 400, c.dim);
         ui.p.text(sky_glyph(*s, (6..21).contains(h)), rect(r.x, r.y + 18.0, r.w, 24.0), Ui::style(17.0, 400, c.text, smooth_compose::Align::Center));
         ui.center(&degrees(st, *t), rect(r.x, r.y + 43.0, r.w, 18.0), font::BODY, 400, c.text);
         ui.center(&if *rain >= 10.0 { format!("{rain:.0}%") } else { String::new() }, rect(r.x, r.y + 62.0, r.w, 14.0), font::TINY, 400, c.dim);
     }
-    ui.rule(&mut a);
+    a.cut_top(PART);
     let (lo, hi) = w.days.iter().take(5).fold((f32::MAX, f32::MIN), |m, d| (m.0.min(d.1), m.1.max(d.2)));
     for (n, (d, l, h, s)) in w.days.iter().take(5).enumerate() {
         let mut r = a.cut_top(DAY_ROW).inset(ROW, 0.0);
@@ -269,16 +269,15 @@ fn limits_slack(st: &State) -> f32 {
 }
 fn plans_height(st: &State) -> f32 {
     let (n, all) = plans(st).fold((0, 0.0), |(n, h), p| (n + 1, h + plan_height(p, utc(st))));
-    all + RULE * (n as f32 - 1.0).max(0.0)
+    all + PART * (n as f32 - 1.0).max(0.0)
 }
 
 fn limits(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let what = if st.cfg.ai.count == Count::Left { tr("what is left") } else { tr("what is used") };
     let mut h = ui.head(&mut a, tr("AI limits"), None);
-    let sign = h.cut_right(space::SIGN);
+    ui.gear(&mut h, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
     ui.right(what, h, font::SMALL, 400, ui.c.dim);
-    ui.icon_button(rect(sign.x, h.y, h.h, h.h), g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
     if plans(st).next().is_none() {
         let foot = a.cut_bottom(space::BUTTON).inset(ROW, 0.0);
         ui.empty(a, g::BOLT, tr("No numbers yet"), "");
@@ -303,12 +302,12 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
     if now - p.seen > 1800 {
         let old = format!("{} {}", tr("Last seen"), span(now - p.seen));
         let w = ui.p.measure(&old, font::SMALL, 400) + 4.0;
-        ui.right(&old, h.cut_right(w), font::SMALL, 400, c.faint);
+        ui.right(&old, h.cut_right(w), font::SMALL, 400, c.dim);
     }
     let w = ui.p.measure(&p.name, font::TITLE, 600).min(h.w) + 7.0;
     ui.text(&p.name, h.cut_left(w), font::TITLE, 600, c.text);
     if p.name != p.maker {
-        ui.text(&p.maker, h, font::SMALL, 400, c.faint);
+        ui.text(&p.maker, h, font::SMALL, 400, c.dim);
     }
     for w in &p.windows {
         let mut l = q.cut_top(LIMIT);
@@ -324,14 +323,16 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
             _ => tr("just reset").into(),
         };
         let long = ui.p.measure(&when, font::SMALL, 400) + 6.0;
-        ui.right(&when, t.cut_right(long), font::SMALL, 400, c.faint);
+        ui.right(&when, t.cut_right(long), font::SMALL, 400, c.dim);
         ui.text(&window_name(&w), t, font::BODY, 400, c.dim);
         let bar = rect(l.x, l.y + 5.0, l.w, space::BAR);
         ui.bar(bar, shown, load_color(&c, v), load_track(&c, v));
         // Where an even pace would be by now.
         if let Some(g) = w.gone(now) {
-            let x = bar.x + bar.w * st.cfg.ai.shown(g);
-            ui.p.fill(rect(x.clamp(bar.x + 1.0, bar.right() - 3.0), bar.y - 2.0, 2.0, space::BAR + 4.0), 1.0, c.text.alpha(0.55));
+            let x = (bar.x + bar.w * st.cfg.ai.shown(g)).clamp(bar.x + 2.0, bar.right() - 4.0);
+            // With a gap around it, or it would be lost on the full part of the bar.
+            ui.p.fill(rect(x - 2.0, bar.y - 1.0, 6.0, space::BAR + 2.0), 0.0, c.solid);
+            ui.p.fill(rect(x, bar.y - 2.0, 2.0, space::BAR + 4.0), 1.0, c.dim);
         }
     }
     if let Some(t) = trouble(p, now) {
@@ -420,7 +421,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         let all: Vec<_> = plans(st).cloned().collect();
         for (n, p) in all.iter().enumerate() {
             if n > 0 {
-                ui.rule(&mut a);
+                a.cut_top(PART);
             }
             let r = a.cut_top(plan_height(p, utc(st)));
             plan(ui, r, p);

@@ -118,60 +118,6 @@ impl Frame {
     }
 }
 
-/// Bars that dance to the music.
-pub struct Wave {
-    pub visual: ShapeVisual,
-    props: CompositionPropertySet,
-    shapes: Vec<CompositionSpriteShape>,
-}
-const BAR: [&HSTRING; 5] = [h!("a"), h!("b"), h!("c"), h!("d"), h!("e")];
-
-impl Wave {
-    pub fn new(gfx: &Gfx, r: Rect, col: Color) -> Result<Wave> {
-        let c = &gfx.compositor;
-        let visual = c.CreateShapeVisual()?;
-        visual.SetSize(v2(r.w, r.h))?;
-        visual.SetOffset(v3(r.x, r.y))?;
-        let props = c.CreatePropertySet()?;
-        let step = r.w / BAR.len() as f32;
-        let w = (step * 0.62).round().max(2.0);
-        let mut shapes = vec![];
-        for (i, n) in BAR.iter().enumerate() {
-            props.InsertScalar(n, 0.0)?;
-            let geo = c.CreateRoundedRectangleGeometry()?;
-            geo.SetCornerRadius(v2(w / 2.0, w / 2.0))?;
-            let x = (i as f32 * step + (step - w) / 2.0).round();
-            let tall = format!("({w} + ({} - {w}) * p.{n})", r.h);
-            for (name, e) in [(h!("Size"), format!("Vector2({w}, {tall})")), (h!("Offset"), format!("Vector2({x}, ({} - {tall}) / 2)", r.h))] {
-                let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
-                e.SetReferenceParameter(h!("p"), &props)?;
-                geo.StartAnimation(name, &e)?;
-            }
-            let s = c.CreateSpriteShapeWithGeometry(&geo)?;
-            visual.Shapes()?.Append(&s)?;
-            shapes.push(s);
-        }
-        let w = Wave { visual, props, shapes };
-        w.color(gfx, col)?;
-        Ok(w)
-    }
-    pub fn color(&self, gfx: &Gfx, col: Color) -> Result<()> {
-        let b = gfx.compositor.CreateColorBrushWithColor(ui_color(col))?;
-        self.shapes.iter().try_for_each(|s| s.SetFillBrush(&b))
-    }
-    /// Loudness of each bar, 0–1; it is reached in `time`.
-    pub fn set(&self, levels: &[f32; 5], time: Duration) -> Result<()> {
-        let c = self.props.Compositor()?;
-        for (n, v) in BAR.iter().zip(levels) {
-            let a = c.CreateScalarKeyFrameAnimation()?;
-            a.InsertKeyFrameWithEasingFunction(1.0, v.clamp(0.0, 1.0), &c.CreateLinearEasingFunction()?)?;
-            a.SetDuration(span(time))?;
-            self.props.StartAnimation(n, &a)?;
-        }
-        Ok(())
-    }
-}
-
 /// A line of text too long for its place, passing by with soft edges.
 pub struct Marquee {
     pub visual: SpriteVisual,

@@ -119,14 +119,4 @@ impl App {
         // The cover of a song that is being told may come after it.
         self.dirty |= topic::MEDIA | if st.hint.is_some() { topic::PILL } else { 0 };
     }
-    pub(super) fn levels_heard(&mut self, v: [f32; audio::BANDS]) {
-        // One that was on its way when the music stopped would freeze the bars half way.
-        if self.listening.is_none() {
-            return;
-        }
-        self.st.levels = v;
-        for s in self.screens.iter().filter(|s| s.has_wave()) {
-            s.levels(&v, Duration::from_millis(60));
-        }
-    }
 }

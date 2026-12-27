@@ -28,6 +28,8 @@ pub mod font {
     pub const HEAD: f32 = 20.0;
     /// The one number a panel is about.
     pub const BIG: f32 = 28.0;
+    /// The time in the panel of the clock.
+    pub const CLOCK: f32 = 34.0;
 }
 /// The distances and corners all panels share.
 pub mod space {
@@ -39,8 +41,8 @@ pub mod space {
     pub const SIDE: f32 = PAD - ROW;
     /// Between the parts of a panel.
     pub const GAP: f32 = 10.0;
-    /// The same with a line in the middle.
-    pub const RULE: f32 = 21.0;
+    /// Between two parts that have nothing to do with each other. There is no line: the room says it.
+    pub const PART: f32 = 20.0;
     /// How tall the heading of a group is.
     pub const LABEL: f32 = 28.0;
     /// How tall the buttons at the end of a panel are.
@@ -60,6 +62,10 @@ pub mod space {
     pub const HEAD: f32 = 32.0;
     /// How tall a row of a list is, whether it has a second line or not.
     pub const LINE: f32 = 48.0;
+    /// The same where there is one line of text and no picture.
+    pub const CHOICE: f32 = 36.0;
+    /// Between two tabs.
+    pub const TAB: f32 = 18.0;
     /// Between a row and the light behind it, so that those of two neighbours do not touch.
     pub const APART: f32 = 2.0;
     /// The picture or sign at the start of a row, and from there to the text.
@@ -69,9 +75,8 @@ pub mod space {
     pub const NEXT: f32 = 8.0;
     /// How far a button without a ground reaches out at the end of a line, so that its sign ends where everything else does.
     pub const OUT: f32 = slack(KEY, 12.0);
-    /// How thick bars are, and those that can be dragged.
+    /// How thick bars are.
     pub const BAR: f32 = 4.0;
-    pub const SLIDER: f32 = 8.0;
     /// What a row leaves empty above and below what it shows in its middle. A panel that begins or ends in a row is that
     /// much shorter there, so that all of them have `PAD` around what there is to see.
     pub const fn slack(row: f32, shown: f32) -> f32 {
@@ -123,8 +128,6 @@ pub mod g {
     pub const NIGHT: char = '\u{F08C}';
     pub const TIMER: char = '\u{E916}';
     pub const CLOCK: char = '\u{E823}';
-    pub const CPU: char = '\u{E950}';
-    pub const MEMORY: char = '\u{EEA0}';
     pub const DISK: char = '\u{EDA2}';
     pub const NETWORK: char = '\u{E968}';
     pub const HEADPHONES: char = '\u{E7F6}';
@@ -254,7 +257,6 @@ pub struct Out {
     /// Behind what is selected; it glides between places.
     pub ring: Option<(Rect, f32)>,
     pub sprites: Vec<Sprite>,
-    pub wave: Option<(Rect, Color)>,
     pub thumbs: Vec<(isize, Rect)>,
     /// Text too long for its place: it scrolls by.
     pub marquee: Option<(Rect, String, TextStyle)>,
@@ -320,11 +322,6 @@ impl<'a, 'p> Ui<'a, 'p> {
         let a = self.panel();
         rect(a.x, a.y - above, a.w, a.h + above + below)
     }
-    /// A thin line between two parts of a panel.
-    pub fn rule(&self, a: &mut Rect) {
-        let r = a.cut_top(space::RULE).inset(space::ROW, 0.0);
-        self.p.fill(rect(r.x, r.y + (r.h - 1.0) / 2.0, r.w, 1.0), 0.0, self.c.line);
-    }
     /// The name of a panel at its top. Returns what is left of that line.
     pub fn head(&mut self, a: &mut Rect, title: &str, back: Option<Act>) -> Rect {
         let mut h = a.cut_top(space::HEAD).inset(space::ROW, 0.0);
@@ -338,6 +335,11 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.text(title, h.cut_left(w.min(h.w)), font::TITLE, 600, self.c.text);
         h
     }
+    /// At the end of that line: the way to everything that is not on the panel.
+    pub fn gear(&mut self, h: &mut Rect, label: &str, act: Act) {
+        let q = h.cut_right(space::SIGN);
+        self.icon_button(rect(q.right() + space::slack(space::KEY, 16.0) - space::KEY, h.y, space::KEY, space::KEY), g::SETTINGS, label, act);
+    }
     /// The heading of a group.
     pub fn label(&self, a: &mut Rect, s: &str) {
         self.text(s, a.cut_top(space::LABEL).inset(space::ROW, 0.0), font::SMALL, 600, self.c.dim);
@@ -348,7 +350,11 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// A row of a list: what it begins with, its name, and below that what there is to say, if anything. Returns the places
     /// of what it begins with and of what it ends with, which is `end` wide and for the caller to draw.
-    pub fn row(&self, r: Rect, sign: Sign, name: &str, (sub, color): (&str, Color), end: f32) -> (Rect, Rect) {
+    pub fn row(&self, r: Rect, sign: Sign, name: &str, sub: (&str, Color), end: f32) -> (Rect, Rect) {
+        self.row_in((400, self.c.text), r, sign, name, sub, end)
+    }
+    /// The same with its name in this weight and colour.
+    pub fn row_in(&self, (weight, ink): (u16, Color), r: Rect, sign: Sign, name: &str, (sub, color): (&str, Color), end: f32) -> (Rect, Rect) {
         let mut r = r.inset(space::ROW, 0.0);
         let wide = match sign {
             Sign::None => 0.0,
@@ -370,22 +376,16 @@ impl<'a, 'p> Ui<'a, 'p> {
             r.cut_right(space::NEXT);
         }
         if sub.is_empty() {
-            self.text(name, r, font::BODY, 400, self.c.text);
+            self.text(name, r, font::BODY, weight, ink);
         } else {
-            self.text(name, rect(r.x, r.cy() - 19.0, r.w, 20.0), font::BODY, 400, self.c.text);
+            self.text(name, rect(r.x, r.cy() - 19.0, r.w, 20.0), font::BODY, weight, ink);
             self.text(sub, rect(r.x, r.cy() + 1.0, r.w, 17.0), font::SMALL, 400, color);
         }
         (first, last)
     }
-    /// The row that is chosen, or connected.
-    pub fn chosen(&self, r: Rect) {
-        self.p.fill(r, space::ROW_ROUND, self.c.track);
-    }
     /// How much of something there is, in the middle of `r`.
     pub fn bar(&self, r: Rect, v: f32, color: Color, track: Color) {
-        self.level(r, space::BAR, v, color, track);
-    }
-    fn level(&self, r: Rect, thick: f32, v: f32, color: Color, track: Color) {
+        let thick = space::BAR;
         let r = rect(r.x, r.cy() - thick / 2.0, r.w, thick);
         self.p.fill(r, thick / 2.0, track);
         if v > 0.0 {
@@ -480,17 +480,33 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// Something to set by dragging, in the middle of `r`.
     pub fn slider(&mut self, r: Rect, value: f32, label: &str, slide: Slide) {
-        self.slider_in(self.c.accent, r, value, label, slide);
+        self.slider_in(self.c.text, r, value, label, slide);
     }
     /// The same in a colour of its own.
     pub fn slider_in(&mut self, color: Color, r: Rect, value: f32, label: &str, slide: Slide) {
         let v = value.clamp(0.0, 1.0);
-        self.level(r, space::SLIDER, v, color, self.c.track);
+        self.bar(r, v, color, self.c.track);
         let s = self.spot(r, label, 0.0, Act::Slide(slide));
         s.role = Role::Slider;
         s.glow = None;
         s.value = v;
     }
+    /// Lists that take each other's place, by their names. Returns what is left of that line.
+    pub fn tabs(&mut self, mut r: Rect, items: &[(String, bool, Act)]) -> Rect {
+        for (n, (label, on, act)) in items.iter().enumerate() {
+            if n > 0 {
+                r.cut_left(space::TAB);
+            }
+            // As wide as the chosen one, so that nothing moves when it changes.
+            let w = self.p.measure(label, font::TITLE, 600).ceil() + 1.0;
+            let q = r.cut_left(w.min(r.w));
+            self.text(label, q, font::TITLE, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });
+            let light = q.center(q.w + space::TAB - 2.0, space::SMALL);
+            self.spot(light, label, space::ROW_ROUND, act.clone()).role = Role::Radio(*on);
+        }
+        r
+    }
+    /// What can be set to one of a few values.
     pub fn segments(&mut self, r: Rect, items: &[(String, bool, Act)]) {
         self.p.fill(r, space::ROUND, self.c.well);
         let cells = r.inset(3.0, 3.0).columns(items.len(), 3.0);

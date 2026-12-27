@@ -135,8 +135,8 @@ pub struct Palette {
     pub line: Color,
     pub accent: Color,
     pub on_accent: Color,
-    /// Glass tint, top and bottom.
-    pub tint: (Color, Color),
+    /// The colour of the glass.
+    pub tint: Color,
     /// The opaque fallback when Windows' transparency effects are off.
     pub solid: Color,
     pub rim: Color,
@@ -148,11 +148,11 @@ pub struct Palette {
 impl Palette {
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
         let (h, _, _) = accent.hsl();
-        let strength = strength.clamp(0.3, 0.95);
+        // Hardly see-through: what is behind it never competes with the text.
+        let strength = 1.0 - (1.0 - strength.clamp(0.3, 0.95)) * 0.2;
         let on_accent = if accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
         if dark {
-            let base = Color::from_hsl(h, 0.16, 0.075);
-            let deep = Color::from_hsl(h, 0.20, 0.055);
+            let base = Color::from_hsl(h, 0.06, 0.12);
             Self {
                 dark,
                 text: rgb(0xf6f6f8),
@@ -166,17 +166,15 @@ impl Palette {
                 line: Color::WHITE.alpha(0.09),
                 accent,
                 on_accent,
-                tint: (base.alpha(strength), deep.alpha((strength + 0.08).min(0.97))),
-                solid: Color::from_hsl(h, 0.10, 0.09),
-                rim: Color::WHITE.alpha(0.16),
+                tint: base.alpha(strength),
+                solid: base,
+                rim: Color::WHITE.alpha(0.09),
                 good: rgb(0x4ade80),
                 warn: rgb(0xfbbf24),
                 bad: rgb(0xf87171),
             }
         } else {
-            // White glass needs more body than black, or a dark wallpaper makes it look dirty.
-            let strength = 1.0 - (1.0 - strength) * 0.62;
-            let base = Color::from_hsl(h, 0.30, 0.97);
+            let base = Color::from_hsl(h, 0.12, 0.97);
             let mut accent = accent;
             while accent.contrast(Color::WHITE) < 4.5 {
                 accent = accent.mix(Color::BLACK, 0.06);
@@ -194,8 +192,8 @@ impl Palette {
                 line: Color::BLACK.alpha(0.08),
                 accent,
                 on_accent: Color::WHITE,
-                tint: (base.alpha(strength), base.mix(Color::from_hsl(h, 0.35, 0.9), 0.6).alpha((strength + 0.06).min(0.97))),
-                solid: Color::from_hsl(h, 0.16, 0.95),
+                tint: base.alpha(strength),
+                solid: base,
                 rim: Color::WHITE.alpha(0.7),
                 good: rgb(0x16a34a),
                 warn: rgb(0xb45309),

@@ -193,6 +193,8 @@ pub enum Act {
     Player(u64),
     Timer(i64),
     Focus,
+    /// Ask for a new timer in the panel of the clock, or stop asking.
+    Timing,
     /// Both with the number of the timer.
     TimerPause(u64),
     TimerStop(u64),
@@ -405,7 +407,6 @@ pub struct State {
     pub cover: Option<Cover>,
     /// The covers of all players.
     pub covers: HashMap<u64, Cover>,
-    pub levels: [f32; os::audio::BANDS],
     pub sound: os::audio::Sound,
     /// Whether Wi-Fi and Bluetooth were on before airplane mode.
     pub grounded: (Option<bool>, Option<bool>),
@@ -453,6 +454,10 @@ pub struct State {
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
+    /// The panel of the clock asks how long a new timer should be.
+    pub timing: bool,
+    /// What the row under the pointer is about. Only that one shows how to get rid of it.
+    pub pointed: Option<Menu>,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -512,7 +517,6 @@ impl State {
             joined: Default::default(),
             cover: None,
             covers: Default::default(),
-            levels: Default::default(),
             sound: Default::default(),
             grounded: (None, None),
             net: Default::default(),
@@ -549,6 +553,8 @@ impl State {
             tab: Tab::Stash,
             day: Date::of(now),
             month: false,
+            timing: false,
+            pointed: None,
             drafts: Default::default(),
             field: None,
             results: vec![],

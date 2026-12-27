@@ -320,6 +320,7 @@ impl App {
             if self.part_at(n) != self.part {
                 self.previews(n);
             }
+            self.mark_pointed();
             return;
         }
         let was = std::mem::replace(&mut self.hover, hit);
@@ -339,6 +340,18 @@ impl App {
         let spot = hit.and_then(|(_, s, p)| self.screens[n].spot(s, p?)).map(|(s, _)| s.clone());
         win::text_cursor(spot.as_ref().is_some_and(|s| s.role == Role::Field));
         self.previews(n);
+        self.mark_pointed();
+    }
+    /// See which row of a list the pointer is on.
+    fn mark_pointed(&mut self) {
+        let about = |a: &Act| match a {
+            Act::Open(What::Menu(m @ (Menu::Told(_) | Menu::Stash(_)))) => Some(m.clone()),
+            _ => None,
+        };
+        let row = self.hover.and_then(|(w, slot, p)| about(&self.screens[self.index(w)?].spot(slot, p?)?.0.alt));
+        if row != self.st.pointed {
+            (self.st.pointed, self.dirty) = (row, self.dirty | topic::VIEW);
+        }
     }
 
     /// What answers to the pointer at a point: while a menu is open nothing but the menu.
@@ -1277,6 +1290,8 @@ impl App {
                     if let Some((_, slot, place)) = over {
                         let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
                     }
+                    // A list may have moved under it.
+                    self.mark_pointed();
                 } else {
                     self.point(n, Some((x, y)));
                 }

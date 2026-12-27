@@ -7,6 +7,7 @@ impl App {
         all.retain(|t| !(focus && t.focus));
         let id = all.iter().map(|t| t.id).max().unwrap_or(0) + 1;
         all.push(Timer { id, total: secs, ends: Instant::now() + Duration::from_secs(secs.max(1) as u64), paused: None, focus });
+        self.st.timing = false;
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
         if self.panel() == Some(&What::Start) {

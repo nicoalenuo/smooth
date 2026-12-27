@@ -24,9 +24,12 @@ pub(super) const TRAY_SLACK: f32 = space::slack(TRAY, 16.0);
 const TRAY_COLS: usize = 8;
 const LINE: f32 = 24.0;
 /// Where a page says why there is no list.
-const NOTHING: f32 = 130.0;
-/// The same below a heading.
-const SILENCE: f32 = 72.0;
+const NOTHING: f32 = 72.0;
+/// The line with the switch of a page, and what is below it.
+const SWITCH: f32 = space::CHOICE + space::SIDE;
+/// How loud a program is: its name, and the number at the end.
+const NAME: f32 = 130.0;
+const LOUD: f32 = 44.0;
 /// The sign of what is in use.
 const CHECK: f32 = 13.0;
 /// The password of a network, below it.
@@ -93,9 +96,34 @@ fn slack(st: &State, q: Quick) -> (f32, f32) {
     match q {
         Quick::Main if foot(st).is_some() => (0.0, space::slack(LINE, 10.0)),
         Quick::Main => (0.0, space::slack(SLIDER, 12.0)),
-        _ => (space::HEAD_SLACK, 0.0),
+        _ => (space::HEAD_SLACK, page_slack(st, q)),
     }
 }
+fn page_slack(st: &State, q: Quick) -> f32 {
+    let choice = space::slack(space::CHOICE, 10.0);
+    match q {
+        Quick::Wifi if networks_height(st) > 0.0 => match &st.wifi_ask {
+            Some(ask) if st.net.networks.last().is_some_and(|w| w.ssid == *ask) => space::slack(ASK, space::BUTTON),
+            _ => space::slack(space::LINE, 16.0),
+        },
+        Quick::Bluetooth if devices_height(st) > 0.0 => space::slack(space::LINE, 26.0),
+        Quick::Wifi if hidden(st) => space::slack(nothing(st, q), 78.0),
+        Quick::Sound if !st.sound.sessions.is_empty() => choice,
+        Quick::Power if !plans(st).is_empty() => choice,
+        Quick::Power if st.mode.is_some() => 0.0,
+        Quick::Power => space::slack(BATTERY, 38.0),
+        // The words are the last line of it, and lower than their box.
+        _ => space::slack(NOTHING, 52.0) + 5.0,
+    }
+}
+/// Windows does not tell which networks there are.
+fn hidden(st: &State) -> bool {
+    st.net.wifi == Some(true) && st.net.blocked && st.net.networks.is_empty()
+}
+fn nothing(st: &State, q: Quick) -> f32 {
+    NOTHING + if q == Quick::Wifi && hidden(st) { 26.0 } else { 0.0 }
+}
+const BATTERY: f32 = 64.0;
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let (above, below) = slack(st, q);
@@ -108,15 +136,17 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             whole + tiles + sliders * SLIDER + foot
         }
         Quick::Wifi | Quick::Bluetooth => {
-            let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
-            (whole + HEAD + if list > 0.0 { list } else { NOTHING } + GAP + space::BUTTON).min(480.0)
+            let (list, there) = if q == Quick::Wifi { (networks_height(st), st.net.wifi.is_some()) } else { (devices_height(st), st.net.bluetooth.is_some()) };
+            let switch = if there { SWITCH } else { 0.0 };
+            (whole + HEAD + switch + if list > 0.0 { list } else { nothing(st, q) }).min(480.0)
         }
-        Quick::Sound => (whole + HEAD + sound_height(st) + GAP + space::BUTTON).min(620.0),
+        Quick::Sound => (whole + HEAD + sound_height(st)).min(620.0),
         Quick::Power => {
-            let battery = if st.battery.is_some() { 64.0 + GAP } else { 0.0 };
-            let mode = if st.mode.is_some() { space::LABEL + space::BUTTON + GAP } else { 0.0 };
-            let plans = if plans(st).is_empty() { 0.0 } else { space::LABEL + st.plans.len() as f32 * space::LINE + GAP };
-            whole + HEAD + battery + mode + plans + space::BUTTON
+            let battery = st.battery.as_ref().map(|_| BATTERY);
+            let mode = st.mode.map(|_| space::LABEL + space::BUTTON);
+            let plans = (!plans(st).is_empty()).then_some(space::LABEL + st.plans.len() as f32 * space::CHOICE);
+            // There is a gap after each of them but the last.
+            whole + HEAD - GAP + [battery, mode, plans].iter().flatten().map(|h| h + GAP).sum::<f32>()
         }
     };
     (W, h.min(ctx.h - 24.0))
@@ -130,24 +160,24 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Bluetooth => bluetooth(ui, a),
         Quick::Sound => {
             let mut a = a;
-            head(ui, &mut a, tr("Sound"), None);
-            settings(ui, &mut a, tr("Sound settings"), "ms-settings:sound");
+            head(ui, &mut a, tr("Sound"), tr("Sound settings"), "ms-settings:sound");
             ui.out.body = Some((a, sound_height(ui.st)));
         }
         Quick::Power => power(ui, a),
     }
 }
 
-/// The button at the end of a page, for all that is not on it.
-fn settings(ui: &mut Ui, a: &mut Rect, name: &str, page: &str) {
-    ui.button(a.cut_bottom(space::BUTTON).inset(ROW, 0.0), None, name, Kind::Normal, Act::Url(page.into()));
-    a.cut_bottom(GAP);
+/// The name of a page, the way back, and that to the page of Windows for all that is not on it.
+fn head(ui: &mut Ui, a: &mut Rect, title: &str, settings: &str, page: &str) {
+    let mut h = ui.head(a, title, Some(Act::Open(What::Quick(Quick::Main))));
+    ui.gear(&mut h, settings, Act::Url(page.into()));
 }
-fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>) {
-    let h = ui.head(a, title, Some(Act::Open(What::Quick(Quick::Main))));
-    if let Some((on, act)) = switch {
-        ui.lone_toggle(h, on, title, act);
-    }
+/// The line that switches what the page is about on and off.
+fn switch(ui: &mut Ui, a: &mut Rect, title: &str, on: bool, act: Act) {
+    let r = a.cut_top(SWITCH);
+    let r = rect(r.x, r.y, r.w, space::CHOICE);
+    ui.text(if on { tr("On") } else { tr("Off") }, r.inset(ROW, 0.0), font::BODY, 400, ui.c.text);
+    ui.toggle(r, ROW, ROW_ROUND, on, title, act);
 }
 
 pub fn mode_name(m: Mode) -> &'static str {
@@ -329,8 +359,10 @@ pub(super) fn background(ui: &mut Ui, mut a: Rect) {
 fn wifi(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.wifi.unwrap_or(false);
-    head(ui, &mut a, "Wi-Fi", st.net.wifi.map(|on| (on, Act::Wifi(!on))));
-    settings(ui, &mut a, tr("Network settings"), "ms-settings:network-wifi");
+    head(ui, &mut a, "Wi-Fi", tr("Network settings"), "ms-settings:network-wifi");
+    if st.net.wifi.is_some() {
+        switch(ui, &mut a, "Wi-Fi", on, Act::Wifi(!on));
+    }
     if !on {
         ui.empty(a, g::WIFI[0], tr("Wi-Fi is off"), "");
     } else if st.net.blocked && st.net.networks.is_empty() {
@@ -345,8 +377,10 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
 fn bluetooth(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.bluetooth.unwrap_or(false);
-    head(ui, &mut a, "Bluetooth", st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))));
-    settings(ui, &mut a, tr("Bluetooth settings"), "ms-settings:bluetooth");
+    head(ui, &mut a, "Bluetooth", tr("Bluetooth settings"), "ms-settings:bluetooth");
+    if st.net.bluetooth.is_some() {
+        switch(ui, &mut a, "Bluetooth", on, Act::Bluetooth(!on));
+    }
     if !on {
         ui.empty(a, g::BLUETOOTH, tr("Bluetooth is off"), "");
     } else if st.net.devices.is_empty() {
@@ -367,10 +401,9 @@ fn plans(st: &State) -> &[smooth_platform::power::Plan] {
 }
 fn power(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    head(ui, &mut a, tr("Power"), None);
-    settings(ui, &mut a, tr("Power settings"), "ms-settings:powersleep");
+    head(ui, &mut a, tr("Power"), tr("Power settings"), "ms-settings:powersleep");
     if let Some(b) = &st.battery {
-        let mut r = a.cut_top(64.0).inset(ROW, 0.0);
+        let mut r = a.cut_top(BATTERY).inset(ROW, 0.0);
         a.cut_top(GAP);
         let ring = r.cut_left(44.0);
         let col = if b.percent <= 15 && !b.plugged { c.bad } else { c.good };
@@ -395,9 +428,8 @@ fn power(ui: &mut Ui, mut a: Rect) {
     if !plans(st).is_empty() {
         ui.label(&mut a, tr("Plan"));
         for p in plans(st) {
-            choice(ui, Ui::next_row(&mut a), &p.name, p.active, Act::Plan(p.id));
+            choice(ui, a.cut_top(space::CHOICE).inset(0.0, space::APART), &p.name, p.active, Act::Plan(p.id));
         }
-        a.cut_top(GAP);
     }
 }
 
@@ -405,12 +437,11 @@ fn power(ui: &mut Ui, mut a: Rect) {
 /// which is `end` wide.
 fn item(ui: &Ui, r: Rect, sign: Sign, name: &str, sub: (&str, smooth_core::color::Color), on: bool, end: f32) -> Rect {
     if !on {
-        return ui.row(r, sign, name, sub, end).1;
+        return ui.row_in((400, ui.c.dim), r, sign, name, sub, end).1;
     }
-    ui.chosen(r);
     let apart = if end > 0.0 { space::NEXT } else { 0.0 };
-    let mut last = ui.row(r, sign, name, sub, end + apart + CHECK).1;
-    ui.p.icon(g::CHECK, last.cut_right(CHECK), CHECK, ui.c.accent);
+    let mut last = ui.row_in((600, ui.c.text), r, sign, name, sub, end + apart + CHECK).1;
+    ui.p.icon(g::CHECK, last.cut_right(CHECK), CHECK, ui.c.text);
     last.cut_right(apart);
     last
 }
@@ -461,9 +492,9 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 // How strong a saved network is stays unknown.
                 let bars = if st.net.blocked { 4 } else { (w.signal as usize / 25).clamp(1, 4) };
                 let sub = (network_sub(st, w), if w.connected { c.dim } else { c.warn });
-                let end = item(ui, r, Sign::Glyph(g::WIFI[bars], c.text), &w.ssid, sub, w.connected, if w.secure { 12.0 } else { 0.0 });
+                let end = item(ui, r, Sign::Glyph(g::WIFI[bars], if w.connected { c.text } else { c.dim }), &w.ssid, sub, w.connected, if w.secure { 12.0 } else { 0.0 });
                 if w.secure {
-                    ui.p.icon(g::LOCK, end, 11.0, c.faint);
+                    ui.p.icon(g::LOCK, end, 11.0, c.dim);
                 }
                 if st.wifi_ask.as_deref() == Some(&w.ssid) {
                     let mut f = a.cut_top(ASK).inset(space::ROW, (ASK - space::BUTTON) / 2.0);
@@ -492,7 +523,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                     false if sounds => (tr("Paired"), c.dim),
                     false => (tr("Connects when you switch it on"), c.dim),
                 };
-                let end = item(ui, r, Sign::Glyph(device_glyph(d), c.text), &d.name, (sub, col), d.connected, if d.battery.is_some() { 36.0 } else { 0.0 });
+                let end = item(ui, r, Sign::Glyph(device_glyph(d), if d.connected { c.text } else { c.dim }), &d.name, (sub, col), d.connected, if d.battery.is_some() { 36.0 } else { 0.0 });
                 if let Some(b) = d.battery {
                     ui.right(&format!("{b}%"), end, font::SMALL, 400, c.dim);
                 }
@@ -512,13 +543,13 @@ fn ends(st: &State) -> impl Iterator<Item = End<'_>> {
     all.into_iter().filter(|e| !e.1.is_empty())
 }
 fn sound_height(st: &State) -> f32 {
-    ends(st).map(|e| space::LABEL + e.1.len() as f32 * space::LINE + GAP).sum::<f32>() + space::LABEL + session_height(st)
+    ends(st).map(|e| space::LABEL + e.1.len() as f32 * space::CHOICE + GAP).sum::<f32>() + space::LABEL + session_height(st)
 }
 fn sound(ui: &mut Ui, mut a: Rect) {
     for (name, devices, used, act) in ends(ui.st) {
         ui.label(&mut a, name);
         for d in devices {
-            choice(ui, Ui::next_row(&mut a), &d.name, d.id == used, act(d.id.clone()));
+            choice(ui, a.cut_top(space::CHOICE).inset(0.0, space::APART), &d.name, d.id == used, act(d.id.clone()));
         }
         a.cut_top(GAP);
     }
@@ -527,9 +558,9 @@ fn sound(ui: &mut Ui, mut a: Rect) {
 }
 fn session_height(st: &State) -> f32 {
     if st.sound.sessions.is_empty() {
-        SILENCE
+        NOTHING
     } else {
-        st.sound.sessions.len() as f32 * space::LINE
+        st.sound.sessions.len() as f32 * space::CHOICE
     }
 }
 
@@ -541,25 +572,23 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
     // How loud each program is.
     let page = Menu::Page(tr("Sound"), "ms-settings:apps-volume");
     for s in &st.sound.sessions {
-        let all = a.cut_top(space::LINE);
-        let mut r = all.inset(space::ROW, 4.0);
+        let all = a.cut_top(space::CHOICE);
+        let mut r = all.inset(space::ROW, 0.0);
         let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
         let from = ui.out.spots.len();
         ui.ground(all, &name, page.clone());
-        let i = r.cut_left(space::SIGN).center(space::SIGN, space::SIGN);
-        if s.exe.is_empty() {
-            ui.p.icon(g::SPEAKER, i, 16.0, c.dim);
+        ui.text(&name, r.cut_left(NAME), font::BODY, 400, if s.muted { c.dim } else { c.text });
+        // The number also mutes it, and then a sign stands there.
+        let loud = r.cut_right(LOUD);
+        if s.muted {
+            ui.p.icon(g::MUTE, rect(loud.right() - 16.0, loud.y, 16.0, loud.h), 14.0, c.dim);
         } else {
-            ui.picture(&IconRef::App(s.exe.clone()), i);
+            ui.right(&percent(s.volume), loud, font::SMALL, 400, c.dim);
         }
         let label = format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") });
-        let mute = ui.spot(i.inset(-4.0, -4.0), &label, ROW_ROUND, Act::MuteApp(s.exe.clone(), !s.muted));
+        let mute = ui.spot(loud.center(LOUD + 2.0 * space::NEXT, space::SMALL), &label, ROW_ROUND, Act::MuteApp(s.exe.clone(), !s.muted));
         (mute.role, mute.tip) = (Role::Toggle(s.muted), Some(label));
-        r.cut_left(12.0);
-        let mut top = r.cut_top(24.0);
-        ui.right(&if s.muted { tr("Muted").to_string() } else { percent(s.volume) }, top.cut_right(64.0), font::SMALL, 400, c.dim);
-        ui.text(&name, top, font::BODY, 400, c.text);
-        ui.slider(r.cut_top(18.0), if s.muted { 0.0 } else { s.volume }, &name, Slide::App(s.exe.clone()));
+        ui.slider(r.inset(space::NEXT, 0.0), if s.muted { 0.0 } else { s.volume }, &name, Slide::App(s.exe.clone()));
         ui.about(from, page.clone());
     }
 }
@@ -596,12 +625,12 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
         let one = size(&st, ctx, Quick::Sound).1;
-        assert_eq!(session_height(&st), SILENCE);
+        assert_eq!(session_height(&st), NOTHING);
         let device = |id: &str| Device { id: id.into(), name: id.into() };
         st.sound.inputs = vec![device("a"), device("b")];
-        assert_eq!(size(&st, ctx, Quick::Sound).1, one + space::LABEL + 2.0 * space::LINE + GAP);
+        assert_eq!(size(&st, ctx, Quick::Sound).1, one + space::LABEL + 2.0 * space::CHOICE + GAP);
         st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 20];
         assert_eq!(size(&st, ctx, Quick::Sound).1, 620.0);
-        assert_eq!(session_height(&st), 20.0 * space::LINE);
+        assert_eq!(session_height(&st), 20.0 * space::CHOICE);
     }
 }

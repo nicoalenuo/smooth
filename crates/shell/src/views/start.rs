@@ -180,7 +180,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let scopes = [(Scope::All, tr("All")), (Scope::Apps, tr("Apps")), (Scope::Files, tr("Files")), (Scope::Settings, tr("Settings"))];
     let scopes: Vec<_> = scopes.into_iter().filter(|s| s.0 != Scope::Files || st.cfg.search.files).map(|(s, name)| (name.to_string(), s == st.scope, Act::Scope(s))).collect();
-    ui.segments(a.cut_top(space::BUTTON).inset(space::ROW, 0.0), &scopes);
+    ui.tabs(a.cut_top(space::BUTTON).inset(space::ROW, 0.0), &scopes);
     a.cut_top(GAP);
     if st.results.is_empty() {
         ui.empty(a, g::SEARCH, tr("Nothing found"), "");

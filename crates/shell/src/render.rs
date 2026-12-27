@@ -99,6 +99,7 @@ const VIEWS: &[&str] = &[
     "home",
     "month",
     "in-use",
+    "timing",
     "notes",
     "notes-open",
     "notes-answer",
@@ -239,6 +240,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.month = true;
             What::Home
         }
+        "timing" => {
+            st.timing = true;
+            st.timers = vec![Timer { id: 1, total: 600, ends: Instant::now() + Duration::from_secs(95), paused: None, focus: false }];
+            What::Home
+        }
         "in-use" => {
             st.tab = Tab::Notes;
             st.in_use.microphone = vec![r"C:\Chat\Chat.exe".into()];
@@ -260,6 +266,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             let more = os::notify::Note { id: 3, body: "See you there".into(), at: st.notes[0].at - 7200, ..st.notes[0].clone() };
             if name == "notes-open" {
                 st.unfolded.insert(sent_by(&more).to_string());
+                st.pointed = Some(Menu::Told(st.notes[0].id));
             }
             st.notes.push(more);
             What::Home
@@ -512,7 +519,6 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             let view = serde_json::json!({
                 "file": file(""), "at": four(r), "radius": views::radius(&what, r.h), "sprites": sprites,
                 "ring": out.ring.map(|(r, q)| serde_json::json!([r.x, r.y, r.w, r.h, q])),
-                "wave": out.wave.map(|(r, c)| serde_json::json!({ "at": four(r), "colour": hex(c) })),
                 "caret": out.caret.map(four),
                 "windows": out.thumbs.iter().map(|(h, r)| serde_json::json!({ "id": h, "at": four(*r) })).collect::<Vec<_>>(),
                 "spots": out.spots.iter().map(|s| serde_json::json!({ "name": s.label, "at": four(s.r) })).collect::<Vec<_>>(),
@@ -520,7 +526,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             all.insert(key, view);
         }
         let p = &st.pal;
-        all.insert("palette".into(), serde_json::json!({ "accent": hex(p.accent), "text": hex(p.text), "dim": hex(p.dim), "rim": hex(p.rim), "top": hex(p.tint.0), "bottom": hex(p.tint.1) }));
+        all.insert("palette".into(), serde_json::json!({ "accent": hex(p.accent), "text": hex(p.text), "dim": hex(p.dim), "rim": hex(p.rim), "glass": hex(p.tint) }));
     }
     let _ = std::fs::write(dir.join("layers.json"), serde_json::Value::Object(all).to_string());
     Ok(())
@@ -528,10 +534,10 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
 
 fn glass(p: &mut Painter, st: &State, r: Rect, radius: f32) {
     for i in (1..=14).rev() {
-        let g = i as f32 * 1.6;
+        let g = i as f32;
         p.fill(rect(r.x - g, r.y - g + 5.0, r.w + 2.0 * g, r.h + 2.0 * g), radius + g, Color::BLACK.alpha(if st.pal.dark { 0.018 } else { 0.007 }));
     }
-    p.fill_gradient(r, radius, &[(0.0, st.pal.tint.0), (1.0, st.pal.tint.1)], false);
+    p.fill(r, radius, st.pal.tint);
     p.stroke(r, radius, 1.0, st.pal.rim);
 }
 
@@ -547,12 +553,6 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
         }
         for s in &out.sprites {
             draw_sprite(p, &st.pal, &s.draw, s.r);
-        }
-        if let Some((r, c)) = out.wave {
-            for i in 0..5 {
-                let h = r.h * [0.45, 0.8, 1.0, 0.6, 0.3][i];
-                p.fill(rect(r.x + i as f32 * 5.6, r.cy() - h / 2.0, 3.4, h), 1.7, c);
-            }
         }
         if let Some((r, t, s)) = &out.marquee {
             p.text(t, *r, *s);

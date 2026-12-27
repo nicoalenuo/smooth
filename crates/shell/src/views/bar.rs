@@ -20,17 +20,19 @@ pub const SLOT: f32 = 42.0;
 const FAR: f32 = 28.0;
 /// What is before the first button of the clock's island, and after the last.
 const END: f32 = 6.0;
-/// What is before the sign in the pill or in a notification, and after the last word. Between the sign and the words
-/// there is `space::GAP`.
-const EDGE: f32 = 16.0;
+/// What is before the first word of an island and after the last: as much as above and below its capitals. Between a sign
+/// and the words there is `space::GAP`.
+const EDGE: f32 = 15.0;
+/// How large the sign is with which the pill begins.
+const SIGN: f32 = 16.0;
 /// How far the buttons of a notification are from its edge.
 const AROUND: f32 = 14.0;
 /// How wide it is at least when it can be answered.
 const REPLY: f32 = 360.0;
 /// How tall a notification is, without its buttons.
 const TOAST: f32 = 62.0;
-/// How tall the number of notifications is.
-const BUBBLE: f32 = 18.0;
+/// The dot that says that there are notifications.
+const DOT: f32 = 7.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -144,7 +146,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
             Island::System | Island::Batteries => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
             Island::Ai if st.cfg.ai.detail != Detail::Names => Some(s.detail.clone()),
-            Island::Music if st.track.as_ref().is_some_and(|t| song_width(sh, t) > SONG) => Some(s.label.clone()),
+            Island::Music if st.track.as_ref().is_some_and(|t| long(sh, t)) => Some(s.label.clone()),
             _ => None,
         };
     }
@@ -257,7 +259,7 @@ pub fn load_color(c: &Palette, v: f32) -> Color {
     } else if v > 0.8 {
         c.warn
     } else {
-        c.accent
+        c.text
     }
 }
 /// The empty part next to it. That is all there is to see of a limit with nothing left, so it has to say so.
@@ -280,12 +282,12 @@ pub fn speed(v: f64) -> String {
     format!("{}/s", bytes(v as u64))
 }
 
-fn gauge(f: &mut Flow, v: f32, glyph: char) {
+/// How busy something is: what it is called, and a number that has a colour only when it is high.
+fn load(f: &mut Flow, name: &str, v: f32) {
     let c = f.c;
-    f.add(24.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 11.0, space::RING, v, load_color(&c, v), c.track);
-        ui.p.icon(glyph, r, 10.0, c.dim);
-    });
+    f.text(name, font::BODY, 400, c.dim);
+    f.gap(6.0);
+    f.sized(&percent(v), "88%", font::BODY, 600, load_color(&c, v));
 }
 
 pub fn sky_glyph(s: Sky, day: bool) -> &'static str {
@@ -465,23 +467,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.icon(*glyph, 13.0, *color);
                     between(f, cuts, 7.0);
                 }
-                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), font::BODY, 400, c.dim);
-                f.gap(7.0);
                 // As wide as its digits can be, but no wider in the hours that have only one.
                 let time = st.clock(minutes(st.now));
                 f.sized(&time, &time.replace(|c: char| c.is_ascii_digit(), "0"), font::BODY, 600, c.text);
+                f.gap(7.0);
+                f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), font::BODY, 400, c.dim);
                 // Only for what the panel behind it shows.
-                let n = st.unread();
-                if st.cfg.home.notifications && n > 0 {
-                    let n = if n > 99 { "99+".into() } else { n.to_string() };
+                if st.cfg.home.notifications && st.unread() > 0 {
                     f.gap(7.0);
-                    // Round with one digit, longer with more.
-                    let w = (f.sh.measure(&n, font::TINY, 600, None).0 + 10.0).max(BUBBLE).ceil();
-                    f.add(w, |ui, r| {
-                        let r = r.center(w, BUBBLE);
-                        ui.p.fill(r, BUBBLE / 2.0, c.accent);
-                        ui.p.middle(&n, r, Ui::style(font::TINY, 600, c.on_accent, Align::Center));
-                    });
+                    f.add(DOT, |ui, r| ui.p.circle(r.cx(), r.cy(), DOT / 2.0, c.accent));
                 }
             });
             f.gap(END);
@@ -489,37 +483,29 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         _ => {}
     }
-    match i {
-        Island::System => f.lead(24.0),
-        _ => f.gap(10.0),
-    }
+    f.gap(EDGE);
     match i {
         Island::System => {
             let s = &st.stats;
-            for (glyph, v) in [(g::CPU, s.cpu), (g::MEMORY, memory(s))] {
-                gauge(f, v, glyph);
-                f.gap(7.0);
-                f.sized(&percent(v), "88%", font::BODY, 600, c.text);
-                f.gap(9.0);
+            for (name, v) in [("CPU", s.cpu), ("RAM", memory(s))] {
+                load(f, name, v);
+                f.gap(14.0);
             }
             let d = st.stats.disks.first().cloned().unwrap_or_default();
+            let name = format!("{}:", d.letter);
             match st.cfg.bar.disk {
                 DiskShows::Free => {
                     let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
-                    gauge(f, v, g::DISK);
-                    f.gap(7.0);
-                    f.text(&bytes(d.free), font::BODY, 600, c.text);
+                    f.text(&name, font::BODY, 400, c.dim);
+                    f.gap(6.0);
+                    f.text(&bytes(d.free), font::BODY, 600, load_color(&c, v));
                 }
-                DiskShows::Activity => {
-                    gauge(f, d.busy, g::DISK);
-                    f.gap(7.0);
-                    f.sized(&percent(d.busy), "88%", font::BODY, 600, c.text);
-                }
+                DiskShows::Activity => load(f, &name, d.busy),
             }
         }
         Island::Network => {
             for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
-                f.text(&glyph.to_string(), font::BODY, 600, c.accent);
+                f.text(&glyph.to_string(), font::BODY, 400, c.dim);
                 f.gap(4.0);
                 f.sized(&speed(v), "88.8 MB/s", font::BODY, 600, c.text);
                 f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
@@ -561,7 +547,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         _ => {}
     }
-    f.gap(14.0);
+    f.gap(EDGE);
 }
 
 /// Seconds since 1970 in UTC; the state keeps local time.
@@ -665,9 +651,6 @@ pub fn greeting(st: &State) -> String {
 pub fn cover_color(st: &State, cover: Option<&Cover>) -> Color {
     cover.and_then(|c| c.2).filter(|_| st.cfg.look.album_colour).unwrap_or(st.pal.accent)
 }
-pub fn music_color(st: &State) -> Color {
-    cover_color(st, st.cover.as_ref())
-}
 /// Two lines of text in the pill.
 fn lines(r: Rect) -> (Rect, Rect) {
     (rect(r.x, 3.0, r.w, 18.0), rect(r.x, 20.0, r.w, 16.0))
@@ -705,10 +688,17 @@ fn timer(f: &mut Flow, st: &State) {
     f.lead(space::KEY);
 }
 
-/// The longest song that is shown whole.
+/// The longest title that is shown whole, and the most room for who it is by.
 const SONG: f32 = 240.0;
-fn song_width(sh: &Shared, t: &smooth_platform::media::Track) -> f32 {
-    sh.measure(&t.title, font::BODY, 600, None).0.max(sh.measure(&t.artist, font::SMALL, 400, None).0).ceil() + 2.0
+const ARTIST: f32 = 140.0;
+/// How wide its title is, and who it is by.
+fn song_widths(sh: &Shared, t: &smooth_platform::media::Track) -> (f32, f32) {
+    (sh.measure(&t.title, font::BODY, 600, None).0.ceil() + 2.0, sh.measure(&t.artist, font::BODY, 400, None).0.ceil() + 1.0)
+}
+/// Is there more to it than the bar has room for?
+fn long(sh: &Shared, t: &smooth_platform::media::Track) -> bool {
+    let (title, artist) = song_widths(sh, t);
+    title > SONG || artist > ARTIST
 }
 /// The music, which has an island of its own so that nothing else ever takes its place.
 fn music(f: &mut Flow, st: &State) {
@@ -728,16 +718,16 @@ fn music(f: &mut Flow, st: &State) {
             let seen = rect(from, q.y, q.right() - from, q.h);
             ui.p.clip(seen);
             match st.covers.get(&p.key) {
-                Some(k) => ui.p.image(&k.1, q, space::ROUND, 1.0),
+                Some(k) => ui.p.image(&k.1, q, side / 2.0, 1.0),
                 None => {
-                    ui.p.fill(q, space::ROUND, c.track);
+                    ui.p.fill(q, side / 2.0, c.track);
                     ui.picture(&IconRef::App(st.player_owner(p).unwrap_or(&t.app).into()), seen.center(12.0, 12.0));
                 }
             }
             ui.p.unclip();
         }
         match &st.cover {
-            Some(k) => ui.p.image(&k.1, main, space::ROUND, 1.0),
+            Some(k) => ui.p.image(&k.1, main, main.h / 2.0, 1.0),
             None => ui.picture(&IconRef::App(t.app.clone()), main),
         }
     });
@@ -747,25 +737,23 @@ fn music(f: &mut Flow, st: &State) {
         f.text(&format!("+{}", others.len() - more), font::SMALL, 600, c.dim);
     }
     f.gap(10.0);
-    let w = song_width(f.sh, t);
+    let (w, artist) = song_widths(f.sh, t);
     // A name that almost fits gets the little more it needs, as passing by would be for nothing.
     let shown = if w <= SONG { w } else { 210.0 };
     f.add(shown, |ui, r| {
         let full = ui.p.measure(&t.title, font::BODY, 600);
-        let (title, artist) = if t.artist.is_empty() { (r, None) } else { (lines(r).0, Some(lines(r).1)) };
         let style = Ui::style(font::BODY, 600, c.text, Align::Left);
         if full > r.w && st.cfg.look.marquee && st.look.animations {
-            ui.out.marquee = Some((title, t.title.clone(), style));
+            ui.out.marquee = Some((r, t.title.clone(), style));
         } else {
-            ui.p.text(&t.title, title, style);
-        }
-        if let Some(a) = artist {
-            ui.text(&t.artist, a, font::SMALL, 400, c.dim);
+            ui.p.text(&t.title, r, style);
         }
     });
-    f.gap(14.0);
-    f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-    f.gap(7.0);
+    if !t.artist.is_empty() {
+        f.gap(8.0);
+        f.add(artist.min(ARTIST), |ui, r| ui.text(&t.artist, r, font::BODY, 400, c.dim));
+    }
+    f.gap(6.0);
     f.add(space::KEY, |ui, r| {
         let (gl, l) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
         ui.icon_button(r.center(space::KEY, space::KEY), gl, l, Act::Media(smooth_platform::media::Cmd::Toggle)).glow = Some(space::KEY / 2.0);
@@ -782,10 +770,15 @@ fn volume(f: &mut Flow, st: &State) {
         None => st.sound.volume,
     };
     let number = f.sh.measure("100%", font::BODY, 600, None).0.ceil() + 1.0;
-    f.gap(EDGE);
     match &st.volume_of {
-        Some((id, _)) => f.add(18.0, |ui, r| ui.picture(&IconRef::App(id.clone()), r.center(20.0, 20.0))),
-        None => f.icon(volume_glyph(st), 16.0, c.text),
+        Some((id, _)) => {
+            f.lead(20.0);
+            f.add(20.0, |ui, r| ui.picture(&IconRef::App(id.clone()), r.center(20.0, 20.0)));
+        }
+        None => {
+            f.lead(SIGN);
+            f.icon(volume_glyph(st), SIGN, c.text);
+        }
     }
     f.gap(space::GAP);
     f.add(130.0, |ui, r| {
@@ -803,7 +796,7 @@ fn note(f: &mut Flow, t: &Toast) {
     let offer = &n.offer;
     let buttons = &offer.buttons;
     f.h = TOAST;
-    f.gap(EDGE);
+    f.lead(32.0);
     f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
         _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
         Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
@@ -817,8 +810,8 @@ fn note(f: &mut Flow, t: &Toast) {
     let count = buttons.len() as f32;
     let all = if count > 0.0 { count * widest + (count - 1.0) * space::SIDE + 2.0 * AROUND } else { 0.0 };
     let all = if offer.field.is_some() { all.max(REPLY) } else { all };
-    // The picture and the cross with what is around them are 108 wide.
-    let w = w.max(all - 108.0);
+    // The picture and the cross with what is around them are 107 wide.
+    let w = w.max(all - 107.0);
     f.add(w, |ui, r| {
         ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), font::BODY, 600, c.text);
         ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), font::SMALL, 400, c.dim);
@@ -873,11 +866,11 @@ fn pill(f: &mut Flow, st: &State) {
             match st.cover.as_ref().filter(|_| matches!(h.act, Act::Toggle(What::Music))) {
                 Some(cover) => {
                     f.lead(26.0);
-                    f.add(26.0, |ui, r| ui.p.image(&cover.1, r.center(26.0, 26.0), space::ROUND, 1.0));
+                    f.add(26.0, |ui, r| ui.p.image(&cover.1, r.center(26.0, 26.0), 13.0, 1.0));
                 }
                 None => {
-                    f.gap(EDGE);
-                    f.icon(h.glyph, 16.0, c.text);
+                    f.lead(SIGN);
+                    f.icon(h.glyph, SIGN, c.text);
                 }
             }
             f.gap(space::GAP);
@@ -893,8 +886,8 @@ fn pill(f: &mut Flow, st: &State) {
         Pill::Next(i) => {
             let e = &st.events[i];
             let min = (e.start - st.now + 59) / 60;
-            f.gap(EDGE);
-            f.icon(g::CALENDAR, 15.0, c.accent);
+            f.lead(SIGN);
+            f.icon(g::CALENDAR, SIGN, c.dim);
             f.gap(space::GAP);
             let w = f.sh.measure(&e.title, font::BODY, 600, None).0.min(210.0).ceil() + 1.0;
             f.add(w, |ui, r| ui.text(&e.title, r, font::BODY, 600, c.text));

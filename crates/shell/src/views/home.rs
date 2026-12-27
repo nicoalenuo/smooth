@@ -1,23 +1,26 @@
 //! The pill's main panel: timer, things kept, the day.
 use crate::state::*;
 use crate::ui::*;
+use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::color::Color;
 use smooth_core::config::Card;
 use smooth_core::date::{clock, countdown, exact, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::{rect, Rect};
-use space::{GAP, KEY, NEXT, OUT, PAD, ROW, RULE, SMALL};
+use space::{KEY, NEXT, OUT, PAD, PART, ROW, SMALL};
 
 const W: f32 = space::WIDE;
-/// The list: three notifications.
-const LIST: f32 = 3.0 * 62.0;
+/// Where the rows are, from side to side.
+const INNER: f32 = W - 2.0 * space::SIDE;
+/// The most room for the list, which scrolls from there on: three notifications.
+const LIST: f32 = 3.0 * 66.0;
+/// Its names, and what is between them and the first row.
+const NAMES: f32 = space::BUTTON + 6.0;
 /// Someone who uses the microphone or the camera.
 const USE: f32 = space::LINE;
 /// An event of the day.
-const EVENT: f32 = 34.0;
-/// How tall the mark next to it is.
-const MARK: f32 = 16.0;
+const EVENT: f32 = 28.0;
 /// A week of the calendar, and the light on one of its days.
 const DAY: f32 = 40.0;
 const DAY_LIT: f32 = 36.0;
@@ -49,23 +52,25 @@ fn agenda_height(st: &State) -> f32 {
         n => 6.0 + n.min(4) as f32 * EVENT,
     }
 }
-/// What is above the list: tabs to choose from, or only its name.
-fn list_head(st: &State) -> f32 {
-    if tabs(st).len() > 1 {
-        46.0
-    } else {
-        space::LABEL
+/// How tall all rows of the list are, or what is said when there are none.
+fn whole_list(st: &State, sh: &Shared, t: Tab) -> f32 {
+    match t {
+        Tab::Notes if st.notes_denied => 108.0,
+        _ if rows(st, t) == 0 => 86.0,
+        Tab::Stash => rows(st, t) as f32 * space::LINE,
+        Tab::Notes => st.note_rows().iter().map(|(n, more)| message(sh, n, *more).1 + doing(n)).sum(),
     }
 }
 
 /// The parts there is something to show on, and how tall they are.
-fn cards(st: &State) -> Vec<(Card, f32)> {
+fn cards(st: &State, sh: &Shared) -> Vec<(Card, f32)> {
     let h = &st.cfg.home;
     let tall = |c: Card| match c {
-        Card::Timer => h.timer.then(|| timers_height(st)),
+        // One starts from the head of the panel.
+        Card::Timer => (h.timer && (st.timing || !st.timers.is_empty())).then(|| timers_height(st, st.timing)),
         Card::Lists => {
             let used = uses(st).len() as f32 * USE;
-            tab(st).map(|_| list_head(st) + LIST + used).or((used > 0.0).then_some(used))
+            tab(st).map(|t| NAMES + whole_list(st, sh, t).min(LIST) + used).or((used > 0.0).then_some(used))
         }
         Card::Calendar => h.calendar.then(|| 34.0 + 22.0 + weeks(st) as f32 * DAY + agenda_height(st)),
     };
@@ -73,52 +78,60 @@ fn cards(st: &State) -> Vec<(Card, f32)> {
 }
 
 /// What is empty above the time, and at the end of the last part.
-fn slack(st: &State, ctx: Ctx) -> (f32, f32) {
+fn slack(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
     let below = if super::quick::tray_height(st, ctx).is_some() {
         super::quick::TRAY_SLACK
     } else {
-        match cards(st).last().map(|c| c.0) {
-            Some(Card::Calendar) if agenda_height(st) > 0.0 => space::slack(EVENT, MARK),
+        match cards(st, sh).last().map(|c| c.0) {
+            Some(Card::Calendar) if agenda_height(st) > 0.0 => space::slack(EVENT, 10.0),
             Some(Card::Calendar) => space::slack(DAY, DAY_LIT),
             Some(Card::Lists) if tab(st).is_none() => space::slack(USE, space::SIGN),
+            Some(Card::Lists) if tab(st).is_some_and(|t| rows(st, t) > 0) => space::slack(space::LINE, 36.0),
+            Some(Card::Timer) if !st.timing => space::slack(space::LINE, 28.0),
             _ => 0.0,
         }
     };
-    (space::slack(NOW, 18.0), below)
+    (space::slack(TIME, 20.0), below)
 }
 
-/// The day and the time, at the top.
-const NOW: f32 = 40.0;
+/// The time and the day, at the top.
+const TIME: f32 = 40.0;
+const NOW: f32 = TIME + 18.0;
 
-pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    let (above, below) = slack(st, ctx);
-    (W, (2.0 * PAD + NOW + cards(st).iter().map(|c| c.1).chain(super::quick::tray_height(st, ctx)).map(|h| RULE + h).sum::<f32>() - above - below).min(ctx.h - 24.0))
+pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
+    let (above, below) = slack(st, sh, ctx);
+    (W, (2.0 * PAD + NOW + cards(st, sh).iter().map(|c| c.1).chain(super::quick::tray_height(st, ctx)).map(|h| PART + h).sum::<f32>() - above - below).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
-    let mut a = ui.panel_in(slack(st, ui.ctx));
+    let (st, c, sh) = (ui.st, ui.c, ui.p.shared());
+    let mut a = ui.panel_in(slack(st, sh, ui.ctx));
     let mut now = a.cut_top(NOW).inset(ROW, 0.0);
-    let time = st.clock(minutes(st.now));
-    let w = ui.p.measure(&time, font::BIG, 600).ceil() + 4.0;
-    ui.right(&time, now.cut_right(w), font::BIG, 600, c.text);
-    now.cut_right(10.0);
-    ui.text(&capital(&long_date(st.today())), now, font::TITLE, 600, c.text);
-    for (card, tall) in cards(st) {
-        ui.rule(&mut a);
+    now.w += space::slack(KEY, 16.0);
+    if st.cfg.home.timer {
+        if !st.timers.iter().any(|t| t.focus) {
+            ui.icon_button(now.cut_right(KEY).center(KEY, KEY), g::FOCUS, &format!("{} {FOCUS} min", tr("Do not disturb")), Act::Focus);
+            now.cut_right(NEXT);
+        }
+        ui.icon_button(now.cut_right(KEY).center(KEY, KEY), g::TIMER, tr("Set a timer"), Act::Timing).role = Role::Toggle(st.timing);
+    }
+    ui.text(&st.clock(minutes(st.now)), now.cut_top(TIME), font::CLOCK, 600, c.text);
+    ui.text(&capital(&long_date(st.today())), now, font::BODY, 400, c.dim);
+    for (card, tall) in cards(st, sh) {
+        a.cut_top(PART);
         let r = a.cut_top(tall);
         let from = ui.out.spots.len();
         // The ground of the part, to take it by.
         ui.spot(r, "", 0.0, Act::None).glow = None;
         match card {
-            Card::Timer => timers(ui, r),
+            Card::Timer => timers(ui, r, st.timing, false),
             Card::Lists => lists(ui, r),
             Card::Calendar => calendar(ui, r),
         }
         ui.tile(from, r, space::ROUND, Tile::Card(card));
     }
     if let Some(tall) = super::quick::tray_height(st, ui.ctx) {
-        ui.rule(&mut a);
+        a.cut_top(PART);
         super::quick::background(ui, a.cut_top(tall));
     }
 }
@@ -149,38 +162,39 @@ fn in_use(ui: &mut Ui, a: &mut Rect) {
 }
 
 fn lists(ui: &mut Ui, mut a: Rect) {
-    let st = ui.st;
+    let (st, c) = (ui.st, ui.c);
     let Some(on) = tab(st) else { return in_use(ui, &mut a) };
-    let name = |t: Tab| {
-        let (name, n) = match t {
-            Tab::Stash => (tr("Stash"), 0),
-            Tab::Notes => (tr("Notifications"), st.unread()),
-        };
-        if n > 0 {
-            format!("{name}  {n}")
-        } else {
-            name.to_string()
-        }
+    let name = |t: Tab| match t {
+        Tab::Stash => tr("Stash"),
+        Tab::Notes => tr("Notifications"),
     };
-    let mut head = a.cut_top(list_head(st));
+    let mut head = a.cut_top(NAMES).inset(ROW, 0.0);
+    head.h = space::BUTTON;
+    let rows = rows(st, on);
+    if rows > 0 {
+        let (label, act) = (tr("Clear everything"), if on == Tab::Stash { Act::StashClear } else { Act::NotesClear });
+        let r = head.cut_right(ui.p.measure(label, font::SMALL, 400).ceil() + 1.0);
+        ui.right(label, r, font::SMALL, 400, c.dim);
+        ui.spot(r.center(r.w + 2.0 * NEXT, SMALL), label, space::ROW_ROUND, act);
+        head.cut_right(2.0 * NEXT);
+    }
     let all = tabs(st);
     if all.len() > 1 {
-        let items: Vec<_> = all.iter().map(|t| (name(*t), *t == on, Act::Tab(*t))).collect();
+        let items: Vec<_> = all.iter().map(|t| (name(*t).to_string(), *t == on, Act::Tab(*t))).collect();
         let from = ui.out.spots.len();
-        ui.segments(rect(head.x + ROW, head.y, head.w - 2.0 * ROW, space::BUTTON), &items);
+        ui.tabs(head, &items);
         for (s, t) in ui.out.spots[from..].iter_mut().zip(all) {
             let t = Tile::Tab(t);
             if st.moving.as_ref() == Some(&t) {
-                ui.out.ring = Some((s.r, CELL));
+                ui.out.ring = Some((s.r, space::ROW_ROUND));
             }
             s.tile = Some(t);
         }
     } else {
-        ui.label(&mut head, &name(on));
+        ui.text(name(on), head, font::TITLE, 600, c.text);
     }
     in_use(ui, &mut a);
     let list = a;
-    let rows = rows(st, on);
     if rows == 0 {
         match on {
             Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("Screenshots and what you drop on the pill wait here")),
@@ -192,18 +206,14 @@ fn lists(ui: &mut Ui, mut a: Rect) {
             Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), ""),
         }
     } else {
-        let tall = match on {
-            Tab::Stash => rows as f32 * space::LINE,
-            Tab::Notes => st.note_rows().iter().map(|(n, more)| message(ui, n, *more, list.w).1 + doing(n)).sum(),
-        };
-        ui.out.body = Some((list, tall + 34.0));
+        ui.out.body = Some((list, whole_list(st, ui.p.shared(), on)));
     }
 }
 
-/// One line for each timer, and one to start another.
-pub(super) fn timers_height(st: &State) -> f32 {
+/// One line for each timer, and one to start another if it is `asked` for.
+pub(super) fn timers_height(st: &State, asked: bool) -> f32 {
     let gap = if st.timers.is_empty() { 0.0 } else { space::SIDE };
-    st.timers.len() as f32 * space::LINE + gap + space::BUTTON
+    st.timers.len() as f32 * space::LINE + if asked { gap + space::BUTTON } else { 0.0 }
 }
 fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     let c = ui.c;
@@ -221,16 +231,20 @@ fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     ui.icon_button(a.cut_right(KEY).center(KEY, KEY), gl, l, Act::TimerPause(t.id));
     ui.text(&name, a, font::SMALL, 400, c.dim);
 }
-pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
+/// `focus`: with a button for do not disturb.
+pub(super) fn timers(ui: &mut Ui, mut r: Rect, asked: bool, focus: bool) {
     let st = ui.st;
     for t in &st.timers {
         timer(ui, r.cut_top(space::LINE), t);
+    }
+    if !asked {
+        return;
     }
     if !st.timers.is_empty() {
         r.cut_top(space::SIDE);
     }
     let mut a = r.cut_top(space::BUTTON).inset(ROW, 0.0);
-    if !st.timers.iter().any(|t| t.focus) {
+    if focus && !st.timers.iter().any(|t| t.focus) {
         let name = format!("{} {}", tr("Do not disturb"), FOCUS);
         let w = ui.p.measure(&name, font::BODY, 400).ceil() + 46.0;
         ui.button(a.cut_right(w), Some(g::FOCUS), &name, Kind::Normal, Act::Focus);
@@ -253,24 +267,30 @@ fn rows(st: &State, t: Tab) -> usize {
     }
 }
 /// Who sent a notification, and how many more there are.
-const FACE: f32 = 34.0;
-/// The button that says how many more there are, with one digit.
-const MORE: f32 = 38.0;
-fn more_width(ui: &Ui, more: usize) -> f32 {
-    // As much around the text as a button keeps free.
-    (ui.p.measure(&format!("+{more}"), font::BODY, 400).ceil() + 17.0).max(MORE)
-}
-/// How wide the buttons of a notification are.
-fn keys(ui: &Ui, more: usize) -> f32 {
-    KEY + if more > 0 { more_width(ui, more) + NEXT } else { 0.0 }
-}
-/// What a notification says, and how tall that is: one line or two, with the same room around them. What can be done with
-/// it comes below.
-fn message(ui: &Ui, n: &smooth_platform::notify::Note, more: usize, w: f32) -> (String, f32) {
+const FACE: f32 = 32.0;
+/// A line of text below its title.
+const TEXT: f32 = 18.0;
+/// What a notification says, and how tall that is: a title, one line or two, and how many more there are. What can be done
+/// with it comes below.
+fn message(sh: &Shared, n: &smooth_platform::notify::Note, more: usize) -> (String, f32) {
     let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-    let w = w - 2.0 * ROW + OUT - FACE - space::AFTER - GAP - keys(ui, more);
-    let two = ui.p.shared().measure(&body, font::SMALL, 400, Some(w)).1 > 20.0;
-    (body, space::LINE + if two { 16.0 } else { 0.0 })
+    let two = sh.measure(&body, font::BODY, 400, Some(INNER - 2.0 * ROW - FACE - space::AFTER)).1 > 22.0;
+    (body, space::LINE + (two as u8 + (more > 0) as u8) as f32 * TEXT)
+}
+/// When something came, or how to get rid of it while the pointer is on its row. That is always there for whoever cannot
+/// point. Cuts its place off the end of `r`.
+fn since(ui: &mut Ui, r: &mut Rect, at: i64, on: bool, label: &str, act: Act) {
+    let ago = ago(ui.st, at);
+    let wide = (ui.p.measure(&ago, font::SMALL, 400).ceil() + 1.0).max(KEY - OUT);
+    let q = r.cut_right(wide);
+    let key = rect(q.right() + OUT - KEY, q.cy() - KEY / 2.0, KEY, KEY);
+    if on {
+        ui.icon_button(key, g::CLOSE, label, act);
+    } else {
+        ui.right(&ago, q, font::SMALL, 400, ui.c.dim);
+        ui.spot(key, label, space::ROW_ROUND, act).tip = Some(label.into());
+    }
+    r.cut_right(NEXT);
 }
 /// How much taller it is for what can be done with it.
 fn doing(n: &smooth_platform::notify::Note) -> f32 {
@@ -303,58 +323,45 @@ pub fn body(ui: &mut Ui) {
                 s.take = Some(i.id);
                 let (sign, mut end) = ui.row(hit, Sign::Room(FACE), &title, ("", c.dim), 100.0);
                 super::clips::tile(ui, i, sign.center(FACE, FACE), space::ROW_ROUND);
-                end.w += OUT;
-                ui.icon_button(end.cut_right(KEY).center(KEY, KEY), g::CLOSE, tr("Delete"), Act::StashDelete(i.id));
-                end.cut_right(NEXT);
-                let ago = ago(st, i.at);
-                let wide = ui.p.measure(&ago, font::SMALL, 400).ceil() + 1.0;
-                ui.right(&ago, end.cut_right(wide), font::SMALL, 400, c.faint);
+                let menu = Menu::Stash(i.id);
+                let from = ui.out.spots.len();
+                since(ui, &mut end, i.at, st.pointed.as_ref() == Some(&menu), tr("Delete"), Act::StashDelete(i.id));
+                ui.about(from, menu);
                 if i.pinned {
                     ui.p.icon(g::PIN, end.cut_right(20.0), 12.0, c.dim);
                 }
             }
-            ui.button(a.center(170.0, SMALL), None, tr("Clear everything"), Kind::Quiet, Act::StashClear);
         }
         Tab::Notes => {
             for (n, more) in st.note_rows() {
-                let (body, tall) = message(ui, n, more, a.w);
+                let (body, tall) = message(ui.p.shared(), n, more);
                 let mut q = a.cut_top(tall + doing(n)).inset(0.0, space::APART);
                 let first = ui.out.spots.len();
                 ui.spot(q, &format!("{}: {}. {}", n.app, n.title, n.body), space::ROW_ROUND, Act::NoteOpen(n.id));
                 let mut r = q.cut_top(tall - 2.0 * space::APART).inset(ROW, 0.0);
                 q.cut_top(space::SIDE);
                 super::bar::offer(ui, q.inset(ROW, 0.0), &n.later, Field::Answer(n.id), |b| Act::NoteAnswer(n.id, b));
-                r.w += OUT;
-                ui.sender(n, r.cut_left(FACE).center(32.0, 32.0));
+                let face = r.cut_left(FACE);
+                ui.sender(n, rect(face.x, face.y + space::slack(space::LINE, FACE) - space::APART, FACE, FACE));
                 r.cut_left(space::AFTER);
-                let mut keys = r.cut_right(keys(ui, more));
-                let (x, from) = (keys.cut_right(KEY).center(KEY, KEY), sent_by(n).to_string());
-                let open = st.unfolded.contains(&from);
-                if more > 0 && !open {
-                    ui.icon_button(x, g::CLOSE, tr("Dismiss all"), Act::NotesDismiss(from.clone()));
-                } else {
-                    ui.icon_button(x, g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
-                }
+                let mut r = r.center(r.w, tall - space::LINE + 20.0 + TEXT);
+                let (mut top, from) = (r.cut_top(20.0), sent_by(n).to_string());
+                let (open, menu) = (st.unfolded.contains(&from), Menu::Told(n.id));
+                let (label, act) = if more > 0 && !open { (tr("Dismiss all"), Act::NotesDismiss(from.clone())) } else { (tr("Dismiss"), Act::NoteDismiss(n.id)) };
+                since(ui, &mut top, n.at, st.pointed.as_ref() == Some(&menu), label, act);
+                ui.text(&n.title, top, font::BODY, 600, c.text);
                 if more > 0 {
-                    let wide = more_width(ui, more);
-                    // The others of this program wait behind it. It says the same while they are shown.
-                    let label = if open { tr("Show less").to_string() } else { format!("{}: +{more}", n.app) };
-                    let b = ui.button(keys.cut_left(wide).center(wide, SMALL), None, &format!("+{more}"), Kind::Normal, Act::NotesFold(from));
-                    (b.label, b.role) = (label, Role::Toggle(open));
+                    // The others of this program wait behind it.
+                    let says = if open { tr("Show less").to_string() } else { format!("{more} {}", tr("more")) };
+                    let q = r.cut_bottom(TEXT);
+                    let q = rect(q.x, q.y, ui.p.measure(&says, font::SMALL, 400).ceil() + 1.0, q.h);
+                    ui.text(&says, q, font::SMALL, 400, c.dim);
+                    let b = ui.spot(q.inset(-6.0, -1.0), &format!("{}: {says}", n.app), space::ROW_ROUND, Act::NotesFold(from));
+                    b.role = Role::Toggle(open);
                 }
-                ui.about(first, Menu::Told(n.id));
-                r.cut_right(GAP);
-                // When it came belongs to what it says, so it comes right after the title.
-                let mut r = r.center(r.w, tall - space::LINE + 36.0);
-                let (mut top, ago) = (r.cut_top(20.0), ago(st, n.at));
-                let w = ui.p.measure(&ago, font::SMALL, 400).ceil() + 1.0;
-                let title = ui.p.measure(&n.title, font::BODY, 600).ceil() + 1.0;
-                ui.text(&n.title, top.cut_left(title.min(top.w - w - 8.0)), font::BODY, 600, c.text);
-                top.cut_left(8.0);
-                ui.text(&ago, top, font::SMALL, 400, c.faint);
-                ui.p.text(&body, r, smooth_compose::TextStyle { size: font::SMALL, weight: 400, align: Align::Left, color: c.dim, wrap: true });
+                ui.about(first, menu);
+                ui.p.text(&body, r, smooth_compose::TextStyle { size: font::BODY, weight: 400, align: Align::Left, color: c.dim, wrap: true });
             }
-            ui.button(a.center(170.0, SMALL), None, tr("Clear everything"), Kind::Quiet, Act::NotesClear);
         }
     }
 }
@@ -372,7 +379,8 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     if st.day != today {
         ui.button(head.cut_right(68.0).center(64.0, SMALL), None, tr("Today"), Kind::Normal, Act::Day(today));
     }
-    let title = format!("{} {}", month(st.day.m), st.day.y);
+    // The year only when it is another one.
+    let title = if st.day.y == today.y { month(st.day.m).to_string() } else { format!("{} {}", month(st.day.m), st.day.y) };
     let w = ui.p.measure(&title, font::TITLE, 600) + 34.0;
     let mut t = head.cut_left(w);
     ui.spot(t.inset(-ROW, 3.0), tr("Whole month"), space::ROW_ROUND, Act::Month).role = Role::Toggle(st.month);
@@ -382,7 +390,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let first = if st.month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
     let names = a.cut_top(22.0).columns(7, 4.0);
     for (i, r) in names.into_iter().enumerate() {
-        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, font::SMALL, 400, c.faint);
+        ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, font::SMALL, 400, c.dim);
     }
     for week in 0..weeks(st) {
         for (i, r) in a.cut_top(DAY).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
@@ -390,7 +398,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
             let on = d == st.day;
             let q = r.center(DAY_LIT, DAY_LIT);
             if on {
-                ui.p.fill(q, space::ROUND, c.accent);
+                ui.p.circle(q.cx(), q.cy(), DAY_LIT / 2.0, c.accent);
             }
             let col = if on {
                 c.on_accent
@@ -406,7 +414,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
                 let n = st.agenda(d).len().min(3) as f32;
                 ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.5, if on { c.on_accent } else { c.dim });
             }
-            ui.spot(q, &long_date(d), space::ROUND, Act::Day(d)).role = Role::Radio(on);
+            ui.spot(q, &long_date(d), DAY_LIT / 2.0, Act::Day(d)).role = Role::Radio(on);
         }
     }
     a.cut_top(6.0);
@@ -415,18 +423,17 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         let mut r = a.cut_top(EVENT).inset(ROW, 0.0);
         let all_day = end - start >= 86400 || minutes(*start) == 0 && end > start && minutes(*end) == 0;
         let past = if all_day { st.day < today } else { *end.max(start) < st.now };
-        ui.p.fill(rect(r.x, r.cy() - MARK / 2.0, 3.0, MARK), 1.5, if past { c.faint } else { c.accent });
-        r.cut_left(13.0);
         let when = if all_day { tr("All day").to_string() } else { clock(minutes(*start), st.look.h24) };
-        ui.text(&when, r.cut_left(62.0), font::SMALL, 400, c.dim);
+        ui.text(&when, r.cut_left(56.0), font::BODY, 400, c.dim);
         if i == 3 && list.len() > 4 {
             ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0), font::SMALL, 400, c.dim);
         }
-        let w = ui.p.measure(title, font::BODY, 400).min(r.w);
-        ui.text(title, r, font::BODY, 400, if past { c.dim } else { c.text });
-        if !place.is_empty() && r.w - w > 60.0 {
-            ui.text(place, rect(r.x + w + 10.0, r.y, r.w - w - 18.0, r.h), font::SMALL, 400, c.faint);
+        if !place.is_empty() {
+            let w = ui.p.measure(place, font::SMALL, 400).ceil() + 1.0;
+            ui.right(place, r.cut_right(w.min(r.w * 0.4)), font::SMALL, 400, c.dim);
+            r.cut_right(space::NEXT);
         }
+        ui.text(title, r, font::BODY, 400, if past { c.dim } else { c.text });
     }
 }
 
@@ -435,7 +442,8 @@ fn everyone_who_listens_is_named() {
     let look = smooth_platform::util::SystemLook::default();
     let mut st = State::new(Default::default(), look);
     let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
-    let quiet = size(&st, ctx).1;
+    let sh = smooth_compose::Gfx::fonts().unwrap();
+    let quiet = size(&st, &sh, ctx).1;
     assert!(uses(&st).is_empty());
     st.apps = vec![smooth_platform::apps::App { id: "Phone_8wek!App".into(), name: "Phone".into(), ..Default::default() }];
     st.in_use.microphone = vec!["Phone_8wek".into(), r"C:\Chat\Chat.exe".into(), r"C:\Chat\Chat.exe".into()];
@@ -443,8 +451,8 @@ fn everyone_who_listens_is_named() {
     let v = uses(&st);
     assert_eq!((v[0].0, v[1].0, v.len()), (g::MIC, g::CAMERA, 2));
     assert_eq!((v[0].3.as_str(), v[1].3.as_str()), ("Chat, Phone", "Chat"));
-    assert_eq!(size(&st, ctx).1, quiet + 2.0 * USE);
+    assert_eq!(size(&st, &sh, ctx).1, quiet + 2.0 * USE);
     // Even with nothing else in that place.
     (st.cfg.home.notifications, st.cfg.home.stash) = (false, false);
-    assert!(cards(&st).contains(&(Card::Lists, 2.0 * USE)));
+    assert!(cards(&st, &sh).contains(&(Card::Lists, 2.0 * USE)));
 }
