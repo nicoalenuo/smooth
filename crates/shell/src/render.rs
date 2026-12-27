@@ -150,6 +150,9 @@ const VIEWS: &[&str] = &[
     "pill-mic",
     "pill-drive",
     "pill-song",
+    "pill-catch",
+    "pill-above",
+    "pill-kept",
     "pill-timer",
     "pill-timers",
     "pill-next",
@@ -401,10 +404,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     }
                     "volume" => st.volume_until = Some(soon),
                     "app" => (st.volume_until, st.volume_of) = (Some(soon), Some(("Microsoft.Windows.Explorer".into(), 0.4))),
-                    "device" | "mic" | "drive" | "song" => {
+                    "catch" | "above" => st.catching = Some(mode == "above"),
+                    "device" | "mic" | "drive" | "song" | "kept" => {
                         let (glyph, text, more, act) = match mode {
                             "device" => (g::HEADPHONES, "WH-1000XM5", "80%", Act::None),
                             "mic" => (g::MIC_OFF, tr("Microphone muted"), "", Act::None),
+                            "kept" => (g::CHECK, tr("Kept"), "holiday.jpg", Act::None),
                             "drive" => (g::USB, "Backup (E:)", tr("Connected"), Act::None),
                             _ => (g::MUSIC, "Morning radio", "The Harbour Lights", Act::Toggle(What::Music)),
                         };

@@ -12,8 +12,8 @@ use windows::Win32::System::Ole::*;
 use windows::Win32::System::SystemServices::MODIFIERKEYS_FLAGS;
 use windows::Win32::UI::Shell::*;
 
-/// It is over an app, which only opens the way to the windows behind: nothing can be dropped there.
-pub static PASSING: AtomicBool = AtomicBool::new(false);
+/// It is where things can be dropped. Everywhere else on the bar it only passes by.
+pub static TAKES: AtomicBool = AtomicBool::new(false);
 
 #[implement(IDropTarget)]
 struct Target {
@@ -53,7 +53,7 @@ impl Target {
         (p.x, p.y)
     }
     fn effect(&self) -> DROPEFFECT {
-        if self.good.get() && !PASSING.load(Relaxed) {
+        if self.good.get() && TAKES.load(Relaxed) {
             DROPEFFECT_COPY
         } else {
             DROPEFFECT_NONE

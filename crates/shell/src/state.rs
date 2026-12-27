@@ -348,6 +348,8 @@ pub struct Shot {
 /// What the pill is showing while closed. Of what it says for a moment that is always the newest.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
+    /// Something is dragged along the bar that it can keep, and whether it is right above the pill.
+    Catch(bool),
     Volume,
     Hint,
     Shot,
@@ -456,6 +458,8 @@ pub struct State {
     pub month: bool,
     /// The panel of the clock asks how long a new timer should be.
     pub timing: bool,
+    /// See `Pill::Catch`.
+    pub catching: Option<bool>,
     /// What the row under the pointer is about. Only that one shows how to get rid of it.
     pub pointed: Option<Menu>,
     pub drafts: BTreeMap<Field, TextBox>,
@@ -554,6 +558,7 @@ impl State {
             day: Date::of(now),
             month: false,
             timing: false,
+            catching: None,
             pointed: None,
             drafts: Default::default(),
             field: None,
@@ -734,7 +739,9 @@ impl State {
     }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
-        if self.volume_until.is_some_and(|t| t > now) {
+        if let Some(above) = self.catching {
+            Pill::Catch(above)
+        } else if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
             Pill::Hint
@@ -750,7 +757,7 @@ impl State {
     pub fn news(&self) -> bool {
         let now = Instant::now();
         let ends = [self.volume_until, self.hint.as_ref().map(|h| h.until), self.shot.map(|s| s.until)];
-        ends.into_iter().flatten().any(|t| t > now)
+        self.catching.is_some() || ends.into_iter().flatten().any(|t| t > now)
     }
     /// Are there notifications to show? Those of other programs are not shown over something full screen.
     pub fn notifies(&self, full: bool) -> bool {

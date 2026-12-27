@@ -323,6 +323,9 @@ mod tests {
         let mut there = |st: &State, grown: Option<(Island, (f32, f32))>| islands(st, &sh, &mut ctx, grown).iter().any(|i| i.0 == Island::Pill);
         assert!(st.cfg.home.stash && !there(&st, None), "not even with a stash");
         assert!(there(&st, Some((Island::Pill, (456.0, 700.0)))), "a panel grows out of it");
+        st.catching = Some(false);
+        assert!(there(&st, None), "it comes for what is dragged along the bar");
+        st.catching = None;
         st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
         assert!(there(&st, None));
     }

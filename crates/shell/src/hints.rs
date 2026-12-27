@@ -164,7 +164,7 @@ impl App {
         self.shot_expires();
     }
     /// Say it, unless what it leads to is open already.
-    fn hint(&mut self, glyph: char, text: &str, more: &str, act: Act) {
+    pub fn hint(&mut self, glyph: char, text: &str, more: &str, act: Act) {
         let open = match (&act, self.panel()) {
             (Act::Toggle(What::Quick(_)), Some(What::Quick(_))) => true,
             (Act::Toggle(w), Some(p)) => p == w,

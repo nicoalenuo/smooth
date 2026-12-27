@@ -224,6 +224,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     match i {
         Island::Pill => Some(match st.pill() {
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
+            Pill::Catch(_) => (tr("Stash").to_string(), Act::Toggle(What::Home)),
             Pill::Idle => (tr("Home").to_string(), Act::Toggle(What::Home)),
             Pill::Volume => (tr("Sound").to_string(), Act::Toggle(What::Quick(Quick::Sound))),
             Pill::Hint => st.hint.as_ref().map(|h| (format!("{} {}", h.text, h.more), h.act.clone()))?,
@@ -829,6 +830,13 @@ fn note(f: &mut Flow, t: &Toast) {
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
+        Pill::Catch(above) => {
+            f.lead(SIGN);
+            f.icon(g::STASH, SIGN, if above { c.accent } else { c.text });
+            f.gap(space::GAP);
+            f.text(if above { tr("Let go to keep it") } else { tr("Stash") }, font::BODY, 600, c.text);
+            f.gap(EDGE);
+        }
         Pill::Idle => {
             f.gap(EDGE);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));

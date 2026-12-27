@@ -71,6 +71,8 @@ pub enum Tick {
     Reveal,
     /// What is dragged from another program has rested on an app.
     Spring,
+    /// It has left the bar, and did not come back at once.
+    Astray,
     Dropped,
     /// Is the window on the pointer still wanted there?
     Haul,
@@ -199,6 +201,8 @@ pub struct App {
     pub dropped: bool,
     /// The app or window that something is being dragged over.
     pub spring: Option<crate::input::Over>,
+    /// What it is above, like `hover` for the pointer.
+    pub above: Option<(isize, Slot, Option<Place>)>,
     /// A timer keeps things quiet, and whether it was the one that turned do not disturb on.
     hush: Option<bool>,
     visible: bool,
@@ -305,6 +309,7 @@ impl App {
             held: false,
             dropped: false,
             spring: None,
+            above: None,
             hush: None,
             visible: true,
             said: (String::new(), Instant::now()),
@@ -466,7 +471,7 @@ impl App {
     }
 
     fn refresh(&mut self, dirty: u32) {
-        self.shown.over = match self.kept.as_ref().map(|k| k.at()).or(self.hover) {
+        self.shown.over = match self.kept.as_ref().map(|k| k.at()).or(self.above).or(self.hover) {
             Some((h, Slot::Bar(i), _)) => Some((h, i)),
             _ => None,
         };
@@ -636,6 +641,7 @@ impl App {
             }
             Tick::Hop => self.hop(),
             Tick::Spring => self.sprung(),
+            Tick::Astray => self.astray(),
             Tick::Apps => {
                 self.apps_at = None;
                 self.refresh_apps();

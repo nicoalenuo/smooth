@@ -197,7 +197,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     let list = a;
     if rows == 0 {
         match on {
-            Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("Screenshots and what you drop on the clock wait here")),
+            Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), tr("Screenshots and what you drop on the pill wait here")),
             Tab::Notes if st.notes_denied => {
                 ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), "");
                 let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, space::BUTTON);
