@@ -391,7 +391,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(w);
             };
             if let Some(w) = &st.weather {
-                chunk(f, tr("Weather"), degrees(st, w.temp), vec![(weather_says(st, w), Menu::Weather)], Act::Toggle(What::Weather), &mut |f, _| {
+                chunk(f, tr("Weather"), degrees(st, w.temp), vec![(weather_says(st, w), Menu::Bar)], Act::Toggle(What::Weather), &mut |f, _| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
                     f.gap(5.0);
                     f.text(&degrees(st, w.temp), font::BODY, 600, c.text);

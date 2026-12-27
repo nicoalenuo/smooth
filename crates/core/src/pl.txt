@@ -422,4 +422,3 @@ Date and time settings = Ustawienia daty i godziny
 Notification settings = Ustawienia powiadomień
 Do not show those of {} = Nie pokazuj tych od {}
 Copy the title = Kopiuj tytuł
-Change the town = Zmień miejscowość

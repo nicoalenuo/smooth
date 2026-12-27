@@ -33,12 +33,10 @@ impl Menu {
             What::Island(Island::System) | What::Widget(Island::System) => Menu::System,
             What::Island(Island::Network) | What::Widget(Island::Network) | What::Quick(Quick::Wifi) => Menu::Network,
             What::Island(Island::Batteries) | What::Quick(Quick::Bluetooth) => Menu::Bluetooth,
-            What::Island(Island::Ai) | What::Widget(Island::Ai) => Menu::Ai,
             What::Island(_) => Menu::Bar,
             What::Quick(Quick::Sound) => Menu::Sound,
             What::Quick(Quick::Power) => Menu::power(),
             What::Home => Menu::Clock,
-            What::Weather => Menu::Weather,
             What::Windows(id) => Menu::App(id.clone()),
             What::Note(key) => Menu::Told(st.told_by(*key)?.note.id),
             _ => return None,
@@ -158,7 +156,6 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
-        Menu::Weather => vec![i(g::PLACE, tr("Change the town"), Act::Open(What::Settings(Page::Menus)))],
         Menu::System => vec![
             i(g::SPEED, tr("Task Manager"), Act::Url("taskmgr.exe".into())),
             i(g::DISK, tr("Storage"), Act::Url("ms-settings:storagesense".into())),
@@ -177,7 +174,6 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             v
         }
-        Menu::Ai => vec![i(g::SETTINGS, tr("Settings"), Act::Open(What::Settings(Page::Ai)))],
         Menu::Told(id) => {
             let Some(n) = st.notes.iter().chain(st.toasts.iter().map(|t| &t.note)).find(|n| n.id == *id) else { return vec![] };
             let mut v = vec![];
@@ -334,7 +330,7 @@ mod tests {
     #[test]
     fn everything_on_the_bar_has_a_menu() {
         let mut st = State::new(Default::default(), smooth_platform::util::SystemLook::default());
-        for w in Island::ALL.iter().filter(|i| **i != Island::Timer).map(|i| What::Island(*i)).chain([What::Home, What::Weather, What::Quick(Quick::Wifi), What::Quick(Quick::Sound)]) {
+        for w in Island::ALL.iter().filter(|i| **i != Island::Timer).map(|i| What::Island(*i)).chain([What::Home, What::Quick(Quick::Wifi), What::Quick(Quick::Sound)]) {
             let m = Menu::of(&st, &w).unwrap_or_else(|| panic!("{w:?}"));
             assert!(!items(&st, 0, &m).is_empty(), "{w:?}");
         }

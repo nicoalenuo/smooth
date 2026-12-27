@@ -83,13 +83,11 @@ pub enum Menu {
     Clock,
     Timer(u64),
     Player(u64),
-    Weather,
     System,
     /// By its letter.
     Disk(char),
     /// Something that runs, by its path.
     Program(String),
-    Ai,
     /// A notification, by its number.
     Told(u32),
 }
