@@ -701,13 +701,16 @@ impl App {
                     self.tray_foreground(false);
                     return;
                 }
-                if !on && matches!(self.st.field, Some(Field::Reply(_))) {
-                    self.set_field(None);
+                if on {
+                    return;
                 }
-                // Clicking anywhere else closes what is open.
-                if !on && !self.soft && self.shown.panel.is_some() && !matches!(self.panel(), Some(What::Welcome(_))) {
+                // What is typed now goes elsewhere.
+                self.set_field(None);
+                // Clicking anywhere else closes what is open. Only what is in the middle of the screen stays next to the
+                // other windows.
+                if !self.soft && self.panel().is_some_and(|w| !in_the_middle(w)) {
                     self.close(false);
-                } else if !on {
+                } else {
                     self.close_menu();
                 }
             }
@@ -1073,7 +1076,7 @@ impl App {
         if let Some(m) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
             let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s));
-            let busy = self.shown.panel.is_some() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.tray_shows();
+            let busy = self.panel_in_use() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.tray_shows();
             if !near && !busy {
                 self.revealed = None;
             } else {
@@ -1081,6 +1084,10 @@ impl App {
             }
         }
         self.covered = covered;
+        // The settings stay next to other windows, but not on top of a video.
+        if matches!(&self.shown.panel, Some(Panel { what: What::Settings(_), monitor, .. }) if self.covered.contains(monitor)) && !self.panel_in_use() {
+            self.close(false);
+        }
         if self.full() && self.st.toasts.iter().any(|t| !t.ours()) {
             self.st.keep_toasts(|t| t.ours());
             self.dirty |= topic::NOTES;
@@ -1279,14 +1286,23 @@ impl App {
         }
         self.dirty |= topic::VIEW;
         if let Some(h) = self.screen(monitor).map(|s| s.input) {
-            let front = wins::foreground();
-            if front != h {
-                if !self.screens.iter().any(|s| s.input == front) {
-                    self.before = front;
-                }
-                win::focus(h);
-            }
+            self.take_keyboard(h);
         }
+    }
+    /// Give the keyboard to one of our windows, and remember who had it.
+    pub fn take_keyboard(&mut self, h: isize) {
+        let front = wins::foreground();
+        if front == h {
+            return;
+        }
+        if !self.screens.iter().any(|s| s.input == front) {
+            self.before = front;
+        }
+        win::focus(h);
+    }
+    /// Is there a panel, and not just one that was left open next to another window?
+    pub fn panel_in_use(&self) -> bool {
+        self.panel().is_some_and(|w| self.active || !in_the_middle(w))
     }
     /// Open by pointing: no keyboard, and it leaves with the pointer.
     pub fn open_soft(&mut self, what: What, monitor: isize, from: Rect) {
@@ -1387,10 +1403,7 @@ impl App {
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
         if let Some(h) = self.screen(monitor).map(|s| s.input) {
-            if wins::foreground() != h {
-                self.before = wins::foreground();
-                win::focus(h);
-            }
+            self.take_keyboard(h);
         }
     }
     /// Whether this is already open, in any of its variants.

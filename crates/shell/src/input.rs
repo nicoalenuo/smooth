@@ -531,6 +531,10 @@ impl App {
             self.hide_tip();
         }
         let Some((slot, place)) = hit else { return };
+        if slot == Slot::Sheet {
+            // The user may be coming back to it from another window.
+            self.take_keyboard(h);
+        }
         if button == Button::Left && self.rail == Some((h, slot)) {
             return self.grab_scroll(n, slot, y);
         }
@@ -1298,7 +1302,7 @@ impl App {
         };
         match k {
             Key::Win => {
-                if self.shown.panel.is_some() && !self.soft && self.panel() != Some(&What::Start) {
+                if self.panel_in_use() && !self.soft && self.panel() != Some(&What::Start) {
                     self.close(true)
                 } else {
                     toggle(self, What::Start)
@@ -1366,7 +1370,7 @@ impl App {
     fn keep_open(&mut self, h: isize) {
         self.soft = false;
         self.cancel(Tick::Unhover);
-        win::focus(h);
+        self.take_keyboard(h);
     }
 
     // Dragging from other programs.
