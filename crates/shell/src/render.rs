@@ -247,7 +247,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "catch" | "above" | "kept" => {
             let c = match name {
                 "catch" => Catch::Near(0.25),
-                "above" => Catch::Above,
+                "above" => Catch::Above(1.0),
                 _ => Catch::Kept("holiday.jpg".into()),
             };
             st.catching = Some((1, c));

@@ -95,7 +95,7 @@ fn catch(f: &mut Flow, to: &Catch) {
     let c = f.c;
     let (glyph, ink, text) = match to {
         Catch::Near(_) => (g::STASH, c.text, tr("Stash")),
-        Catch::Above => (g::STASH, c.accent, tr("Let go to keep it")),
+        Catch::Above(_) => (g::STASH, c.accent, tr("Let go to keep it")),
         Catch::Kept(_) => (g::CHECK, c.text, tr("Kept")),
     };
     f.gap(EDGE);

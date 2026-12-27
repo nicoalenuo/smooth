@@ -71,6 +71,8 @@ pub enum Tick {
     Reveal,
     /// What is dragged from another program has rested on an app.
     Spring,
+    /// Is something still being dragged somewhere?
+    Carried,
     /// It has left the bar and did not come back at once, or has been in the stash for a moment.
     Astray,
     Dropped,
@@ -639,6 +641,7 @@ impl App {
             Tick::Hop => self.hop(),
             Tick::Spring => self.sprung(),
             Tick::Astray => self.astray(),
+            Tick::Carried => self.carried(wins::dragging()),
             Tick::Apps => {
                 self.apps_at = None;
                 self.refresh_apps();
@@ -909,6 +912,11 @@ impl App {
             wins::Change::Volume => self.volume_shown(None),
             wins::Change::List => self.after(Tick::Windows, 40),
             wins::Change::Held => self.held = true,
+            wins::Change::Drag => {
+                if self.st.cfg.home.stash && !crate::take::OURS.load(Relaxed) {
+                    self.carried(true);
+                }
+            }
             wins::Change::Dropped => {
                 self.held = false;
                 self.dropped = true;

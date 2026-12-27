@@ -716,7 +716,7 @@ impl Overlay {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(st, &s.what, s.rect.h) * k) as i32));
         }
-        if let Some(r) = self.catcher().filter(|_| st.catches(self.m.id).is_some()) {
+        if let Some(r) = self.catcher().filter(|_| st.carried || st.catches(self.m.id).is_some()) {
             // What is dragged is felt from further away than a click, or the clock could not see it come.
             let r = px(r.inset(-REACH, -REACH), k);
             v.push((r.x.max(0.0) as i32, r.y.max(0.0) as i32, r.right() as i32, r.bottom() as i32, 0));

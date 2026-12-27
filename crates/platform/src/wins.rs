@@ -456,6 +456,14 @@ pub enum Change {
     Banner,
     /// Windows was about to show the volume.
     Volume,
+    /// Something is being dragged from one program to another.
+    Drag,
+}
+
+/// Is the button still down with which something is dragged?
+pub fn dragging() -> bool {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{GetAsyncKeyState, VK_LBUTTON, VK_RBUTTON};
+    [VK_LBUTTON, VK_RBUTTON].iter().any(|k| unsafe { GetAsyncKeyState(k.0 as i32) } < 0)
 }
 
 /// While a window is dragged it moves with every step of the mouse; this often is enough.
@@ -494,6 +502,8 @@ pub fn watch(post: Post<Change>) {
                 MOVED.set(Some(now));
                 Change::Moved
             }
+            // The picture under the pointer, which the shell draws for all programs.
+            EVENT_OBJECT_SHOW if class(h) == "SysDragImage" => Change::Drag,
             EVENT_OBJECT_SHOW => {
                 if !matches!(class(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
                     return;

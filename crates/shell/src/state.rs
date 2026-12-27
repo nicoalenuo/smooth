@@ -348,10 +348,10 @@ pub struct Shot {
 /// What the island of the clock turns into for something that is dragged there and can be kept.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Catch {
-    /// It is on its way: 0 for far away, 1 for almost there.
+    /// It is on its way: 0 for far away, 1 for right there.
     Near(f32),
-    /// Letting go now keeps it.
-    Above,
+    /// The same, but close enough that letting go keeps it.
+    Above(f32),
     /// It is in the stash, by this name.
     Kept(String),
 }
@@ -359,8 +359,7 @@ impl Catch {
     /// How far the island opens up.
     pub fn open(&self) -> f32 {
         match self {
-            Catch::Near(k) => *k,
-            Catch::Above => 1.0,
+            Catch::Near(k) | Catch::Above(k) => *k,
             Catch::Kept(_) => 0.0,
         }
     }
@@ -479,6 +478,8 @@ pub struct State {
     pub timing: bool,
     /// On which screen something is caught, and how that goes.
     pub catching: Option<(isize, Catch)>,
+    /// Something is being dragged somewhere, so the clock feels it from afar.
+    pub carried: bool,
     /// What the row under the pointer is about. Only that one shows how to get rid of it.
     pub pointed: Option<Menu>,
     pub drafts: BTreeMap<Field, TextBox>,
@@ -578,6 +579,7 @@ impl State {
             month: false,
             timing: false,
             catching: None,
+            carried: false,
             pointed: None,
             drafts: Default::default(),
             field: None,

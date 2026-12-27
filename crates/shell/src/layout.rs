@@ -329,7 +329,7 @@ mod tests {
         let mut row = |st: &State| islands(st, &sh, &mut ctx, None);
         let of = |v: &[(Island, Rect)], i: Island| v.iter().find(|x| x.0 == i).unwrap().1;
         let (usual, mut last) = (row(&st), 0.0);
-        for c in [Catch::Near(0.0), Catch::Near(0.5), Catch::Above] {
+        for c in [Catch::Near(0.0), Catch::Near(0.5), Catch::Above(1.0)] {
             st.catching = Some((0, c));
             let now = of(&row(&st), Island::Status);
             assert!(now.w > last && now.w >= of(&usual, Island::Status).w);
@@ -338,7 +338,7 @@ mod tests {
         let open = row(&st);
         assert!(of(&open, Island::Status).h > bar::H);
         assert_ne!(of(&open, Island::Apps).x, of(&usual, Island::Apps).x, "the others make room");
-        st.catching = Some((7, Catch::Above));
+        st.catching = Some((7, Catch::Above(1.0)));
         assert_eq!(row(&st), usual, "on another screen");
     }
 

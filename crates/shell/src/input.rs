@@ -1420,23 +1420,34 @@ impl App {
         let stash = good && self.st.cfg.home.stash;
         // The clock turns into the stash, and opens up the closer it gets.
         let close = self.screens[n].catcher().filter(|_| stash && self.shown.panel.is_none()).map(|r| closeness(r, x, y));
+        let spot = hit.and_then(|(slot, p)| self.screens[n].spot(slot, p?)).map(|(s, r)| (s.act.clone(), r));
+        // An app only opens the way to its windows.
+        let passes = matches!(spot, Some((Act::App(_) | Act::Window(_), _)));
         // In steps, as it is painted anew with each.
-        let catch = close.map(|k| if k >= 1.0 { Catch::Above } else { Catch::Near((k * 8.0).floor() / 8.0) });
+        let catch = close.map(|k| (k, (k * 8.0).floor() / 8.0)).map(|(k, step)| if k >= CATCHES && !passes { Catch::Above(step) } else { Catch::Near(step) });
         self.catching(catch.map(|c| (self.screens[n].m.id, c)));
         // The list itself takes it as well.
         let listed = hit.and_then(|(s, _)| self.screens[n].surface(s)).is_some_and(|s| s.what == What::Home);
-        crate::drop::TAKES.store(stash && (listed || matches!(self.st.catching, Some((_, Catch::Above)))), Relaxed);
+        crate::drop::TAKES.store(stash && (listed || matches!(self.st.catching, Some((_, Catch::Above(_))))), Relaxed);
         self.cancel(Tick::Unhover);
-        let spot = hit.and_then(|(slot, p)| self.screens[n].spot(slot, p?));
-        self.over(spot.and_then(|(s, r)| match &s.act {
-            Act::App(id) => Some(Over::App(id.clone(), self.screens[n].m.id, r)),
-            Act::Window(w) => Some(Over::Window(*w)),
+        self.over(spot.and_then(|(act, r)| match act {
+            Act::App(id) => Some(Over::App(id, self.screens[n].m.id, r)),
+            Act::Window(w) => Some(Over::Window(w)),
             _ => None,
         }));
     }
     fn catching(&mut self, c: Option<(isize, Catch)>) {
         if self.st.catching != c {
             (self.st.catching, self.dirty) = (c, self.dirty | topic::CLOCK);
+        }
+    }
+    /// Something is dragged anywhere on the desktop, or no longer. Nobody tells when it ends, so look at the button.
+    pub fn carried(&mut self, on: bool) {
+        if on {
+            self.later(Tick::Carried, 250);
+        }
+        if std::mem::replace(&mut self.st.carried, on) != on {
+            self.dirty |= topic::CLOCK;
         }
     }
     /// The clock is itself again.
@@ -1511,6 +1522,8 @@ impl App {
     }
 }
 
+/// From how close on letting go keeps what is dragged; see `closeness`.
+const CATCHES: f32 = 0.35;
 /// How close a point is to the clock: 1 above it or as good as that, 0 from where it feels nothing.
 fn closeness(r: Rect, x: f32, y: f32) -> f32 {
     let away = (r.x - x).max(x - r.right()).max(0.0).hypot((r.y - y).max(y - r.bottom()).max(0.0));

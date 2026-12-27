@@ -151,7 +151,8 @@ impl Palette {
         let strength = strength.clamp(0.3, 0.95);
         let on_accent = if accent.contrast(rgb(0x101014)) >= accent.contrast(Color::WHITE) { rgb(0x101014) } else { Color::WHITE };
         if dark {
-            let base = Color::from_hsl(h, 0.06, 0.10);
+            // Nearly black, so that the most tint is as dark as it gets.
+            let base = Color::from_hsl(h, 0.06, 0.02);
             Self {
                 dark,
                 text: rgb(0xf6f6f8),
