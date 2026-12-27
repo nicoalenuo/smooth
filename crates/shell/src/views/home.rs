@@ -165,8 +165,9 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(on) = tab(st) else { return in_use(ui, &mut a) };
     let name = |t: Tab| match t {
-        Tab::Stash => tr("Stash"),
-        Tab::Notes => tr("Notifications"),
+        Tab::Stash => tr("Stash").to_string(),
+        Tab::Notes if st.unread() > 0 => format!("{}  {}", tr("Notifications"), st.unread()),
+        Tab::Notes => tr("Notifications").to_string(),
     };
     let mut head = a.cut_top(NAMES).inset(ROW, 0.0);
     head.h = space::BUTTON;
@@ -180,7 +181,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     }
     let all = tabs(st);
     if all.len() > 1 {
-        let items: Vec<_> = all.iter().map(|t| (name(*t).to_string(), *t == on, Act::Tab(*t))).collect();
+        let items: Vec<_> = all.iter().map(|t| (name(*t), *t == on, Act::Tab(*t))).collect();
         let from = ui.out.spots.len();
         ui.tabs(head, &items);
         for (s, t) in ui.out.spots[from..].iter_mut().zip(all) {
@@ -191,7 +192,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
             s.tile = Some(t);
         }
     } else {
-        ui.text(name(on), head, font::TITLE, 600, c.text);
+        ui.text(&name(on), head, font::TITLE, 600, c.text);
     }
     in_use(ui, &mut a);
     let list = a;

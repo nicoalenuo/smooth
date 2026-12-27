@@ -31,8 +31,8 @@ const AROUND: f32 = 14.0;
 const REPLY: f32 = 360.0;
 /// How tall a notification is, without its buttons.
 const TOAST: f32 = 62.0;
-/// The dot that says that there are notifications.
-const DOT: f32 = 7.0;
+/// How tall the number of notifications is.
+const BUBBLE: f32 = 18.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of a screenshot in the pill.
@@ -474,9 +474,17 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(7.0);
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), font::BODY, 400, c.dim);
                 // Only for what the panel behind it shows.
-                if st.cfg.home.notifications && st.unread() > 0 {
+                let n = st.unread();
+                if st.cfg.home.notifications && n > 0 {
+                    let n = if n > 99 { "99+".into() } else { n.to_string() };
                     f.gap(7.0);
-                    f.add(DOT, |ui, r| ui.p.circle(r.cx(), r.cy(), DOT / 2.0, c.accent));
+                    // Round with one digit, longer with more.
+                    let w = (f.sh.measure(&n, font::TINY, 600, None).0 + 10.0).max(BUBBLE).ceil();
+                    f.add(w, |ui, r| {
+                        let r = r.center(w, BUBBLE);
+                        ui.p.fill(r, BUBBLE / 2.0, c.accent);
+                        ui.p.middle(&n, r, Ui::style(font::TINY, 600, c.on_accent, Align::Center));
+                    });
                 }
             });
             f.gap(END);
