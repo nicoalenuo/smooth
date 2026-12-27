@@ -179,7 +179,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
             Island::System | Island::Batteries => Some(s.detail.clone()),
             Island::ShowDesktop => Some(s.label.clone()),
             Island::Ai if st.cfg.ai.detail != Detail::Names => Some(s.detail.clone()),
-            Island::Music if st.track.as_ref().is_some_and(|t| long(sh, t)) => Some(s.label.clone()),
+            Island::Music if music(&mut Flow { ui: None, sh, c, x: 0.0, h, last: 0.0 }, st) => Some(s.label.clone()),
             _ => None,
         };
     }
@@ -430,7 +430,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let day = Date::of(st.now);
     match i {
         Island::Pill => return pill(f, st),
-        Island::Music => return music(f, st),
+        Island::Music => {
+            music(f, st);
+            return;
+        }
         Island::Apps => return apps(f, st, ctx),
         Island::Timer => return timer(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 17.0, c.text)),
@@ -752,17 +755,22 @@ fn timer(f: &mut Flow, st: &State) {
     f.lead(space::KEY);
 }
 
-/// The longest title that is shown whole, and the most room for who it is by.
-const SONG: f32 = 240.0;
-const ARTIST: f32 = 140.0;
-/// How wide its title is, and who it is by.
-fn song_widths(sh: &Shared, t: &smooth_platform::media::Track) -> (f32, f32) {
-    (sh.measure(&t.title, font::BODY, 600, None).0.ceil() + 2.0, sh.measure(&t.artist, font::BODY, 400, None).0.ceil() + 1.0)
+/// Between a title and who it is by.
+const BY: f32 = 8.0;
+/// Shares `room` between a title and who it is by. Of two that are too long the title gets more, as it can pass by.
+fn share_out(room: f32, title: f32, artist: f32) -> (f32, f32) {
+    if title + artist <= room {
+        return (title, artist);
+    }
+    let artist = artist.min((room - title).max(room * 0.35));
+    (title.min(room - artist), artist)
 }
-/// Is there more to it than the bar has room for?
-fn long(sh: &Shared, t: &smooth_platform::media::Track) -> bool {
-    let (title, artist) = song_widths(sh, t);
-    title > SONG || artist > ARTIST
+#[test]
+fn a_title_and_an_artist_share_what_there_is() {
+    assert_eq!(share_out(200.0, 80.0, 60.0), (80.0, 60.0));
+    assert_eq!(share_out(200.0, 500.0, 60.0), (140.0, 60.0));
+    assert_eq!(share_out(200.0, 90.0, 500.0), (90.0, 110.0));
+    assert_eq!(share_out(200.0, 500.0, 500.0), (130.0, 70.0));
 }
 /// How large the covers of the other players are, the nearest first.
 const BEHIND: [f32; 2] = [26.0, 22.0];
@@ -774,10 +782,11 @@ fn on_top(ui: &mut Ui, q: Rect, behind: Option<&f32>) {
     ui.p.fill(edge, edge.h * space::ICON, ui.c.solid);
     ui.p.unclip();
 }
-/// The music, which has an island of its own so that nothing else ever takes its place.
-fn music(f: &mut Flow, st: &State) {
+/// The music, which has an island of its own so that nothing else ever takes its place. It is never
+/// wider than what it opens. Says whether that has cut something off.
+fn music(f: &mut Flow, st: &State) -> bool {
     let c = f.c;
-    let Some(t) = &st.track else { return };
+    let Some(t) = &st.track else { return false };
     f.lead(30.0);
     // The covers of the other players look out from behind this one, so that one can tell there are more.
     let others = super::music::others(st);
@@ -811,10 +820,12 @@ fn music(f: &mut Flow, st: &State) {
         f.text(&format!("+{}", others.len() - more), font::SMALL, 600, c.dim);
     }
     f.gap(10.0);
-    let (w, artist) = song_widths(f.sh, t);
-    // A name that almost fits gets the little more it needs, as passing by would be for nothing.
-    let shown = if w <= SONG { w } else { 210.0 };
-    f.add(shown, |ui, r| {
+    let whole = (f.sh.measure(&t.title, font::BODY, 600, None).0.ceil() + 2.0, f.sh.measure(&t.artist, font::BODY, 400, None).0.ceil() + 1.0);
+    let by = if t.artist.is_empty() { 0.0 } else { BY };
+    // The bars, the button and what is around them.
+    let after = 12.0 + 26.0 + 6.0 + space::KEY + (f.h - space::KEY) / 2.0;
+    let fits = share_out(space::WIDE - f.x - by - after, whole.0, if by > 0.0 { whole.1 } else { 0.0 });
+    f.add(fits.0, |ui, r| {
         let full = ui.p.measure(&t.title, font::BODY, 600);
         let style = Ui::style(font::BODY, 600, c.text, Align::Left);
         if full > r.w && st.cfg.look.marquee && st.look.animations {
@@ -824,8 +835,8 @@ fn music(f: &mut Flow, st: &State) {
         }
     });
     if !t.artist.is_empty() {
-        f.gap(8.0);
-        f.add(artist.min(ARTIST), |ui, r| ui.text(&t.artist, r, font::BODY, 400, c.dim));
+        f.gap(BY);
+        f.add(fits.1, |ui, r| ui.text(&t.artist, r, font::BODY, 400, c.dim));
     }
     f.gap(12.0);
     f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
@@ -835,6 +846,7 @@ fn music(f: &mut Flow, st: &State) {
         ui.icon_button(r.center(space::KEY, space::KEY), gl, l, Act::Media(smooth_platform::media::Cmd::Toggle)).glow = Some(space::KEY / 2.0);
     });
     f.lead(space::KEY);
+    fits.0 < whole.0 || by > 0.0 && fits.1 < whole.1
 }
 
 /// How loud it is, or one app.

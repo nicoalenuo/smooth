@@ -390,6 +390,9 @@ mod tests {
             assert_eq!(pill.x > music.unwrap().x, music_first);
             smooth_core::layout::move_to(&mut st.cfg.bar.order, &Island::Music, &Island::Pill);
         }
+        let t = st.track.as_mut().unwrap();
+        (t.title, t.artist) = ("A very long name ".repeat(9), "Someone and all of their friends ".repeat(4));
+        assert_eq!(place(&st, Island::Music).unwrap().w, crate::ui::space::WIDE, "as wide as what it opens, and no wider");
     }
 
     #[test]

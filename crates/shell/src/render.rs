@@ -141,6 +141,7 @@ const VIEWS: &[&str] = &[
     "widget-ai",
     "pill-music",
     "pill-players",
+    "long-song",
     "pill-toast",
     "pill-buttons",
     "pill-reply",
@@ -257,6 +258,12 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             };
             st.catching = Some((1, c));
             What::Island(Island::Status)
+        }
+        "long-song" => {
+            players(st)?;
+            let t = st.track.as_mut()?;
+            (t.title, t.artist) = ("Northern Lights over a harbour that never sleeps (live)".into(), "The Quiet Hours and the Harbour Choir".into());
+            What::Island(Island::Music)
         }
         "bluetooth-off" => {
             st.net.bluetooth = Some(false);
