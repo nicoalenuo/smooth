@@ -13,6 +13,8 @@ pub const W: f32 = 880.0;
 pub const H: f32 = 620.0;
 const NAV: f32 = 216.0;
 const ROW_PAD: f32 = space::ROW;
+const HEAD: f32 = 42.0;
+const HEAD_SLACK: f32 = space::slack(HEAD, space::SIGN - 4.0);
 const ROW_RADIUS: f32 = space::ROW_ROUND;
 
 fn page(p: Page) -> (char, &'static str) {
@@ -30,8 +32,13 @@ fn page(p: Page) -> (char, &'static str) {
 pub fn draw(ui: &mut Ui, p: Page) {
     let c = ui.c;
     let mut a = ui.p.area();
-    let mut nav = a.cut_left(NAV).inset(space::SIDE, space::PAD);
-    let mut top = nav.cut_top(42.0);
+    // The name on the left and that of the page are in the middle of their line.
+    let within = |r: Rect| {
+        let r = r.inset(space::SIDE, space::PAD);
+        rect(r.x, r.y - HEAD_SLACK, r.w, r.h + HEAD_SLACK)
+    };
+    let mut nav = within(a.cut_left(NAV));
+    let mut top = nav.cut_top(HEAD);
     // In line with the signs of the pages below.
     top.cut_left(ROW_PAD);
     mark(ui, top.cut_left(space::SIGN).center(20.0, 20.0));
@@ -49,8 +56,8 @@ pub fn draw(ui: &mut Ui, p: Page) {
         ui.row(r, Sign::Glyph(gl, if on { c.accent } else { c.dim }), name, ("", c.dim), 0.0);
     }
     ui.p.fill(rect(a.x, a.y + space::PAD, 1.0, a.h - 2.0 * space::PAD), 0.0, c.line);
-    let mut a = a.inset(space::SIDE, space::PAD);
-    let mut head = a.cut_top(42.0);
+    let mut a = within(a);
+    let mut head = a.cut_top(HEAD);
     ui.icon_button(head.cut_right(34.0).center(32.0, 32.0), g::CLOSE, tr("Close"), Act::Close);
     ui.text(page(p).1, head.inset(ROW_PAD, 0.0), font::HEAD, 600, c.text);
     a.cut_top(space::GAP);

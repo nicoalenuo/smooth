@@ -19,7 +19,7 @@ struct Item {
 const ROW: f32 = 34.0;
 const GAP: f32 = 9.0;
 /// From the edge of the menu to its rows.
-const EDGE: f32 = 5.0;
+const EDGE: f32 = space::SIDE;
 /// Marks a line that only says something.
 const QUESTION: char = ' ';
 const TASKS: &str = "taskmgr.exe";
@@ -252,7 +252,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, m: &Menu) -> (f32, f32) {
     let v = items(st, ctx.monitor, m);
     let w = v.iter().flatten().map(|i| sh.measure(&i.label, font::BODY, if i.glyph == QUESTION { 600 } else { 400 }, None).0 - if i.glyph == QUESTION { 28.0 } else { 0.0 });
     let w = w.fold(120.0, f32::max).min(320.0);
-    (w.ceil() + 64.0, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 2.0 * EDGE)
+    (w.ceil() + 54.0 + 2.0 * EDGE, v.iter().map(|i| if i.is_some() { ROW } else { GAP }).sum::<f32>() + 2.0 * EDGE)
 }
 
 pub fn draw(ui: &mut Ui, m: &Menu) {

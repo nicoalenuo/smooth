@@ -84,43 +84,49 @@ fn brightness_never_controls_a_different_screen() {
     assert_eq!(brightness(&st, ctx).unwrap().level, 0.3);
 }
 
-/// What is empty at the end of each page.
-fn slack(st: &State, q: Quick) -> f32 {
+/// What is empty at the beginning and the end of each page.
+fn slack(st: &State, q: Quick) -> (f32, f32) {
+    // The switch in the heading is taller than the name.
+    let switch = space::slack(space::HEAD, 24.0);
     match q {
-        Quick::Main if foot(st).is_some() => space::slack(LINE, 16.0),
-        Quick::Main => space::slack(SLIDER, 16.0),
+        Quick::Main if foot(st).is_some() => (0.0, space::slack(LINE, 10.0)),
+        Quick::Main => (0.0, space::slack(SLIDER, 12.0)),
+        Quick::Wifi if st.net.wifi.is_some() => (switch, 0.0),
+        Quick::Bluetooth if st.net.bluetooth.is_some() => (switch, 0.0),
         // Below its slider, or below the line that says that there is nothing.
-        Quick::Sound if !st.sound.sessions.is_empty() => space::SLIDER,
-        Quick::Sound => space::slack(space::LINE, 20.0),
-        _ => 0.0,
+        Quick::Sound if !st.sound.sessions.is_empty() => (space::HEAD_SLACK, space::SLIDER),
+        Quick::Sound => (space::HEAD_SLACK, space::slack(space::LINE, 10.0)),
+        _ => (space::HEAD_SLACK, 0.0),
     }
 }
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
+    let (above, below) = slack(st, q);
+    let whole = PAD * 2.0 - above - below;
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let foot = if foot(st).is_some() { GAP + LINE } else { 0.0 };
             let tiles = st.cfg.quick.tiles.len().div_ceil(COLS) as f32 * (TILE + GAP);
-            PAD * 2.0 + tiles + sliders * SLIDER + foot - slack(st, q)
+            whole + tiles + sliders * SLIDER + foot
         }
         Quick::Wifi | Quick::Bluetooth => {
             let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
-            (PAD * 2.0 + HEAD + if list > 0.0 { list } else { NOTHING } + GAP + space::BUTTON).min(480.0)
+            (whole + HEAD + if list > 0.0 { list } else { NOTHING } + GAP + space::BUTTON).min(480.0)
         }
-        Quick::Sound => (PAD * 2.0 + HEAD + sound_height(st) - slack(st, q)).min(620.0),
+        Quick::Sound => (whole + HEAD + sound_height(st)).min(620.0),
         Quick::Power => {
             let battery = if st.battery.is_some() { 64.0 + GAP } else { 0.0 };
             let mode = if st.mode.is_some() { space::LABEL + space::BUTTON + GAP } else { 0.0 };
             let plans = if plans(st).is_empty() { 0.0 } else { space::LABEL + st.plans.len() as f32 * space::LINE + GAP };
-            PAD * 2.0 + HEAD + battery + mode + plans + space::BUTTON
+            whole + HEAD + battery + mode + plans + space::BUTTON
         }
     };
     (W, h.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui, q: Quick) {
-    let a = ui.panel_to(slack(ui.st, q));
+    let a = ui.panel_in(slack(ui.st, q));
     match q {
         Quick::Main => main(ui, a),
         Quick::Wifi => wifi(ui, a),

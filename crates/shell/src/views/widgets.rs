@@ -12,16 +12,16 @@ use smooth_platform::wins::Win;
 use space::{GAP, PAD, ROUND, ROW, ROW_ROUND, RULE};
 
 /// The name of a panel and what follows it.
-const NAME: f32 = space::HEAD + GAP;
+const NAME: f32 = space::HEAD + GAP - space::HEAD_SLACK;
 const TOP: usize = 6;
-const TRANSPORT: f32 = 44.0;
+const TRANSPORT: f32 = 40.0;
 /// One window among those of an app.
 pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
-        What::Weather => (space::WIDE, PAD * 2.0 + NAME + NOW + RULE + HOURS + RULE + 5.0 * DAY_ROW - space::slack(DAY_ROW, 16.0)),
+        What::Weather => (space::WIDE, PAD * 2.0 + NAME + NOW + RULE + HOURS + RULE + 5.0 * DAY_ROW - WEATHER_SLACK),
         What::Windows(id) => {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let cols = n.min(4) as f32;
@@ -31,8 +31,8 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(i) => match i {
             Island::Timer => (space::WIDE, (PAD * 2.0 + NAME + super::home::timers_height(st)).min(max)),
             Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st)).min(max)),
-            Island::Network => (space::WIDE, PAD * 2.0 + NAME + TRAFFIC + GAP + 40.0),
-            Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max).min(620.0)),
+            Island::Network => (space::WIDE, PAD * 2.0 + NAME + TRAFFIC + GAP + 39.0),
+            Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) } - limits_slack(st)).min(max).min(620.0)),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 2.0 * TILES, (n.div_ceil(5) as f32 * 86.0 + 2.0 * TILES).min(max))
@@ -50,6 +50,7 @@ const TILES: f32 = PAD - 2.0;
 const NOW: f32 = 48.0;
 const HOURS: f32 = 78.0;
 const DAY_ROW: f32 = 32.0;
+const WEATHER_SLACK: f32 = space::slack(DAY_ROW, 14.0);
 /// The chart of the network.
 const TRAFFIC: f32 = 120.0;
 
@@ -61,9 +62,14 @@ fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
 
 pub fn draw(ui: &mut Ui, w: &What) {
     let (st, c) = (ui.st, ui.c);
-    let mut a = ui.panel();
+    let below = match w {
+        What::Weather => WEATHER_SLACK,
+        What::Widget(Island::Ai) => limits_slack(st),
+        _ => 0.0,
+    };
+    let mut a = ui.panel_in((space::HEAD_SLACK, below));
     let i = match w {
-        What::Weather => return weather(ui, ui.panel_to(space::slack(DAY_ROW, 16.0))),
+        What::Weather => return weather(ui, a),
         What::Windows(id) => return app_windows(ui, id),
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {
@@ -245,6 +251,7 @@ fn plans(st: &State) -> impl Iterator<Item = &Plan> {
     st.accounts.iter().zip(seats(&st.cfg.ai, &st.accounts)).filter(|x| x.1 != Seat::Hidden).map(|x| x.0)
 }
 const HEAD: f32 = 30.0;
+/// Its text and its bar take 29 of them.
 const LIMIT: f32 = 44.0;
 const LINE: f32 = 20.0;
 /// The worst that is about to happen to an account.
@@ -255,6 +262,10 @@ fn trouble(p: &Plan, now: i64) -> Option<String> {
 fn plan_height(p: &Plan, now: i64) -> f32 {
     let lines = trouble(p, now).is_some() as u8 + (p.spare > 0) as u8;
     HEAD + p.windows.len() as f32 * LIMIT + lines as f32 * LINE
+}
+/// What is empty at the end of the last account: below a line of text, or below a bar.
+fn limits_slack(st: &State) -> f32 {
+    plans(st).last().map_or(0.0, |p| if trouble(p, utc(st)).is_some() || p.spare > 0 { space::slack(LINE, 14.0) } else { LIMIT - 29.0 })
 }
 fn plans_height(st: &State) -> f32 {
     let (n, all) = plans(st).fold((0, 0.0), |(n, h), p| (n + 1, h + plan_height(p, utc(st))));
@@ -356,7 +367,7 @@ fn app_windows(ui: &mut Ui, id: &str) {
     let mut area = ui.p.area();
     let player = preview_player(st, id);
     if let Some(p) = player {
-        let keys = area.cut_bottom(TRANSPORT).offset(0.0, -10.0);
+        let keys = area.cut_bottom(TRANSPORT).offset(0.0, -7.0);
         super::music::transport_keys(ui, keys, p);
     }
     let rows = list.len().div_ceil(4).max(1);
@@ -373,7 +384,7 @@ fn app_windows(ui: &mut Ui, id: &str) {
 }
 /// The name of a window and what it looks like now. `closes`: with a button for that.
 fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>) {
-    let mut h = rect(r.x + 10.0, r.y + 4.0, r.w - 14.0, 28.0);
+    let mut h = rect(r.x + 10.0, r.y + 1.0, r.w - 14.0, 28.0);
     let x = h.cut_right(26.0);
     if closes {
         ui.icon_button(x.center(24.0, 24.0), g::CLOSE, &format!("{} {}", tr("Close"), w.title), Act::CloseWindow(w.hwnd));

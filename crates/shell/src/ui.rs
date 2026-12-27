@@ -66,11 +66,13 @@ pub mod space {
     /// How thick bars are, and those that can be dragged.
     pub const BAR: f32 = 4.0;
     pub const SLIDER: f32 = 8.0;
-    /// What a row leaves empty below what it shows in its middle. A panel that ends in a row is that much shorter, so that
-    /// all of them have `PAD` below the last thing there is to see.
+    /// What a row leaves empty above and below what it shows in its middle. A panel that begins or ends in a row is that
+    /// much shorter there, so that all of them have `PAD` around what there is to see.
     pub const fn slack(row: f32, shown: f32) -> f32 {
         (row - shown) / 2.0
     }
+    /// That of the name of a panel. The capitals count, not the line they stand on.
+    pub const HEAD_SLACK: f32 = slack(HEAD, 12.0);
 }
 
 pub mod g {
@@ -307,11 +309,10 @@ impl<'a, 'p> Ui<'a, 'p> {
     pub fn panel(&self) -> Rect {
         self.p.area().inset(space::SIDE, space::PAD)
     }
-    /// The same in one that ends in a row with this slack.
-    pub fn panel_to(&self, slack: f32) -> Rect {
-        let mut a = self.panel();
-        a.h += slack;
-        a
+    /// The same in one that begins and ends in rows with this slack.
+    pub fn panel_in(&self, (above, below): (f32, f32)) -> Rect {
+        let a = self.panel();
+        rect(a.x, a.y - above, a.w, a.h + above + below)
     }
     /// A thin line between two parts of a panel.
     pub fn rule(&self, a: &mut Rect) {

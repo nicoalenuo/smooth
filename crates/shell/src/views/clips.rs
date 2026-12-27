@@ -61,24 +61,28 @@ pub fn tile(ui: &Ui, i: &StashItem, r: Rect, radius: f32) {
     ui.p.icon(sign, r, (r.h * 0.4).min(22.0), c.dim);
 }
 
-const SHOT_W: f32 = 380.0;
-const SHOT_PAD: f32 = 10.0;
+const SHOT_W: f32 = 396.0;
 const SHOT_FOOT: f32 = 40.0;
+/// What is empty below the text there, and next to the sign of the last button.
+const SHOT_SLACK: f32 = 6.0;
+const SHOT_OUT: f32 = space::slack(36.0, 15.0);
 
 fn shot_item(st: &State) -> Option<&StashItem> {
     st.stash.get(st.shot?.id)
 }
 pub fn shot_size(st: &State) -> (f32, f32) {
     let shape = shot_item(st).and_then(|i| i.picture).map_or(0.6, |p| p.h as f32 / p.w.max(1) as f32);
-    (SHOT_W, SHOT_PAD + ((SHOT_W - 2.0 * SHOT_PAD) * shape).clamp(96.0, 250.0).round() + 8.0 + SHOT_FOOT + SHOT_PAD)
+    (SHOT_W, 2.0 * space::PAD + ((SHOT_W - 2.0 * space::PAD) * shape).clamp(96.0, 250.0).round() + 8.0 + SHOT_FOOT - SHOT_SLACK)
 }
 /// The screenshot preview, ready to drag away, draw on, keep or delete.
 pub fn shot(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
     let Some(i) = shot_item(st) else { return };
     let Some(p) = i.face() else { return };
-    let mut a = ui.p.area().inset(SHOT_PAD, SHOT_PAD);
+    let mut a = ui.p.area().inset(space::PAD, space::PAD);
+    a.h += SHOT_SLACK;
     let mut foot = a.cut_bottom(SHOT_FOOT);
+    foot.w += SHOT_OUT;
     a.cut_bottom(8.0);
     ui.p.fill(a, space::ROUND, c.well);
     if let Some(b) = st.icon(&format!("{BIG}{p}")) {
@@ -101,7 +105,6 @@ pub fn shot(ui: &mut Ui) {
     ] {
         ui.icon_button(foot.cut_right(36.0).center(34.0, 34.0), glyph, label, act);
     }
-    foot.cut_left(8.0);
     foot.cut_right(4.0);
     ui.text(tr("Drag it anywhere"), rect(foot.x, foot.y + 3.0, foot.w, 19.0), font::BODY, 600, c.text);
     let size = i.picture.map_or(String::new(), |p| format!("{} × {}", p.w, p.h));

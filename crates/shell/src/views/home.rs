@@ -72,29 +72,32 @@ fn cards(st: &State) -> Vec<(Card, f32)> {
     h.cards.iter().filter_map(|c| Some((*c, tall(*c)?))).collect()
 }
 
-/// What is empty at the end of the last part.
-fn slack(st: &State, ctx: Ctx) -> f32 {
-    if super::quick::tray_height(st, ctx).is_some() {
-        return super::quick::TRAY_SLACK;
-    }
-    match cards(st).last().map(|c| c.0) {
-        Some(Card::Calendar) if agenda_height(st) > 0.0 => space::slack(EVENT, MARK),
-        Some(Card::Calendar) => space::slack(DAY, DAY_LIT),
-        Some(Card::Lists) if tab(st).is_none() => space::slack(USE, space::SIGN),
-        _ => 0.0,
-    }
+/// What is empty above the time, and at the end of the last part.
+fn slack(st: &State, ctx: Ctx) -> (f32, f32) {
+    let below = if super::quick::tray_height(st, ctx).is_some() {
+        super::quick::TRAY_SLACK
+    } else {
+        match cards(st).last().map(|c| c.0) {
+            Some(Card::Calendar) if agenda_height(st) > 0.0 => space::slack(EVENT, MARK),
+            Some(Card::Calendar) => space::slack(DAY, DAY_LIT),
+            Some(Card::Lists) if tab(st).is_none() => space::slack(USE, space::SIGN),
+            _ => 0.0,
+        }
+    };
+    (space::slack(NOW, 18.0), below)
 }
 
 /// The day and the time, at the top.
 const NOW: f32 = 40.0;
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    (W, (2.0 * PAD + NOW + cards(st).iter().map(|c| c.1).chain(super::quick::tray_height(st, ctx)).map(|h| RULE + h).sum::<f32>() - slack(st, ctx)).min(ctx.h - 24.0))
+    let (above, below) = slack(st, ctx);
+    (W, (2.0 * PAD + NOW + cards(st).iter().map(|c| c.1).chain(super::quick::tray_height(st, ctx)).map(|h| RULE + h).sum::<f32>() - above - below).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let mut a = ui.panel_to(slack(st, ui.ctx));
+    let mut a = ui.panel_in(slack(st, ui.ctx));
     let mut now = a.cut_top(NOW).inset(ROW, 0.0);
     let time = st.clock(minutes(st.now));
     let w = ui.p.measure(&time, font::BIG, 600).ceil() + 4.0;
