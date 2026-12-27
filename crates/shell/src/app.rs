@@ -196,7 +196,8 @@ pub struct App {
     /// A timer keeps things quiet, and whether it was the one that turned do not disturb on.
     hush: Option<bool>,
     visible: bool,
-    listening: bool,
+    /// The player whose sound moves the bars.
+    listening: Option<String>,
     /// The last notification shown, and when.
     said: (String, Instant),
     /// What the pill has said about the computer; see `hints`.
@@ -301,7 +302,7 @@ impl App {
             spring: None,
             hush: None,
             visible: true,
-            listening: false,
+            listening: None,
             said: (String::new(), Instant::now()),
             told: Default::default(),
             failed: 0,
@@ -553,14 +554,16 @@ impl App {
             self.at(Tick::Pill, t);
         }
         let dance = self.visible && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
-        if dance != self.listening {
-            self.listening = dance;
-            if dance {
-                audio::listen(self.link.post(Msg::Levels));
+        let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
+        if player != self.listening {
+            self.listening.clone_from(&player);
+            if let Some(app) = player {
+                audio::listen(app, self.link.post(Msg::Levels));
             } else {
                 audio::stop_listening();
+                self.st.levels = [0.0; audio::BANDS];
                 for s in &self.screens {
-                    s.levels(&[0.0; 5], Duration::from_millis(250));
+                    s.levels(&self.st.levels, Duration::from_millis(250));
                 }
             }
         }

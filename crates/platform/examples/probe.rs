@@ -54,7 +54,7 @@ fn main() {
             "audio" => {
                 let tx = audio::start(show("sound"), show("volume of an app"));
                 let _ = tx.send(audio::Cmd::Watch(true));
-                audio::listen(show("levels"));
+                audio::listen(String::new(), show("levels"));
                 wait(700);
                 audio::stop_listening();
             }
