@@ -56,6 +56,8 @@ pub enum Tick {
     Look,
     Cover,
     Tip,
+    /// A device has stayed away.
+    Gone,
     /// The pointer left a preview.
     Unhover,
     /// Nothing has come of what was started.
@@ -620,6 +622,7 @@ impl App {
                 }
             }
             Tick::Cover => taskbar::cover_again(),
+            Tick::Gone => self.devices_gone(),
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft && self.kept.is_none() {

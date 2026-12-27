@@ -1,6 +1,6 @@
 //! What has just changed on this computer, told in the pill for a moment like the volume: no sound, no list, nothing to
 //! close. Windows reports all of it, so nothing here asks again and again.
-use crate::app::App;
+use crate::app::{App, Tick};
 use crate::overlay::{in_the_middle, Side, Slot};
 use crate::state::*;
 use crate::ui::g;
@@ -26,6 +26,7 @@ pub struct Told {
     online: Option<bool>,
     caps: bool,
     songs: Songs,
+    links: Links,
 }
 
 /// The output in use, if it is another one than before.
@@ -36,13 +37,44 @@ fn output<'a>(old: &Sound, new: &'a Sound) -> Option<&'a Device> {
 fn microphone(old: &Sound, new: &Sound) -> Option<bool> {
     (!new.input.is_empty() && old.input == new.input && old.input_muted != new.input_muted).then_some(new.input_muted)
 }
-/// The devices that came or went. At the first look those that are there may have been there all along; later, one that
-/// was not in the list is new, or Bluetooth was off.
-fn devices<'a>(old: &'a Net, new: &'a Net) -> impl Iterator<Item = &'a Bluetooth> {
-    new.devices.iter().filter(|d| match old.devices.iter().find(|o| o.id == d.id && o.name == d.name) {
-        Some(o) => o.connected != d.connected,
-        None => old.listed && d.connected,
-    })
+/// Which devices are connected, as far as it was told, and when each came. `None` until the first look: those that are
+/// there then may have been there all along.
+///
+/// A connection often drops and comes back while it is being made, and turning Bluetooth on lists everything anew. So a
+/// device that comes is told at once, but one that goes only when it has stayed away.
+#[derive(Default)]
+struct Links(Option<HashMap<String, Option<Instant>>>);
+impl Links {
+    /// How long a device has to stay away.
+    const AWAY: Duration = Duration::from_secs(4);
+    /// How long after a device its sound may follow.
+    const SOUND: Duration = Duration::from_secs(15);
+
+    /// Those that have come, and whether one is away that was there.
+    fn look<'a>(&mut self, new: &'a Net, now: Instant) -> (Vec<&'a Bluetooth>, bool) {
+        if !new.listed {
+            return (vec![], false);
+        }
+        let on = || new.devices.iter().filter(|d| d.connected);
+        let Some(known) = &mut self.0 else {
+            self.0 = Some(on().map(|d| (d.name.clone(), None)).collect());
+            return (vec![], false);
+        };
+        let came = on().filter(|d| !known.contains_key(&d.name)).collect::<Vec<_>>();
+        known.extend(came.iter().map(|d| (d.name.clone(), Some(now))));
+        (came, known.keys().any(|k| !on().any(|d| d.name == *k)))
+    }
+    /// Those that have stayed away. With Bluetooth off there is no list, and nothing to tell about each.
+    fn gone<'a>(&mut self, new: &'a Net) -> Vec<&'a Bluetooth> {
+        let Some(known) = &mut self.0 else { return vec![] };
+        let gone = new.devices.iter().filter(|d| !d.connected && known.contains_key(&d.name)).collect();
+        known.retain(|k, _| new.devices.iter().any(|d| d.connected && d.name == *k));
+        gone
+    }
+    /// Does this output belong to a device that has just been told?
+    fn brought(&self, output: &str, now: Instant) -> bool {
+        self.0.iter().flatten().any(|(name, came)| output.contains(name.as_str()) && came.is_some_and(|t| now - t < Self::SOUND))
+    }
 }
 /// The devices whose battery has just run low.
 fn emptied<'a>(new: &'a Net, told: &mut HashSet<String>) -> Vec<(&'a str, u8)> {
@@ -153,18 +185,19 @@ impl App {
             let (glyph, text) = if muted { (g::MIC_OFF, tr("Microphone muted")) } else { (g::MIC, tr("Microphone on")) };
             self.hint(glyph, text, "", to.clone());
         }
-        if let Some(d) = output(&self.st.sound, new) {
+        if let Some(d) = output(&self.st.sound, new).filter(|d| !self.told.links.brought(&d.name, Instant::now())) {
             self.hint(g::SPEAKER, &d.name, tr("Output"), to);
         }
     }
     pub fn net_changes(&mut self, new: &Net) {
-        let changed: Vec<_> = devices(&self.st.net, new).cloned().collect();
-        for d in &changed {
-            let more = match d.battery {
-                Some(b) if d.connected => format!("{b}%"),
-                _ => tr(if d.connected { "Connected" } else { "Disconnected" }).into(),
-            };
-            self.hint(bar::device_glyph(d), &d.name, &more, Act::Toggle(What::Quick(Quick::Bluetooth)));
+        let (came, away) = self.told.links.look(new, Instant::now());
+        for d in came {
+            self.device_hint(d, &d.battery.map_or(tr("Connected").into(), |b| format!("{b}%")));
+        }
+        if away {
+            self.after(Tick::Gone, Links::AWAY.as_millis() as u64);
+        } else {
+            self.cancel(Tick::Gone);
         }
         for (name, b) in emptied(new, &mut self.told.empty) {
             self.say(tr("Low battery"), &format!("{name}: {b}%"));
@@ -173,6 +206,15 @@ impl App {
             let (glyph, text) = if new.online { (g::GLOBE, tr("Internet is back")) } else { (g::OFFLINE, tr("No internet")) };
             self.hint(glyph, text, "", Act::Toggle(What::Quick(Quick::Wifi)));
         }
+    }
+    pub fn devices_gone(&mut self) {
+        let net = self.st.net.clone();
+        for d in self.told.links.gone(&net) {
+            self.device_hint(d, tr("Disconnected"));
+        }
+    }
+    fn device_hint(&mut self, d: &Bluetooth, more: &str) {
+        self.hint(bar::device_glyph(d), &d.name, more, Act::Toggle(What::Quick(Quick::Bluetooth)));
     }
     pub fn song_changes(&mut self, new: Option<&Track>) {
         if let Some(t) = new.filter(|_| self.told.songs.begins(new)) {
@@ -229,11 +271,37 @@ mod tests {
     }
     #[test]
     fn devices_that_come_and_go_are_told() {
-        let step = |old: &Net, new: &Net| devices(old, new).count();
-        let (on, off) = (net(&[("H", Kind::Headphones, true, None), ("M", Kind::Mouse, true, None)]), net(&[("H", Kind::Headphones, false, None), ("M", Kind::Mouse, false, None)]));
-        assert_eq!([step(&Net::default(), &off), step(&Net::default(), &on)], [0, 0], "the first look");
-        assert_eq!([step(&net(&[]), &on), step(&net(&[]), &off), step(&on, &net(&[]))], [2, 0, 0], "Bluetooth was off");
-        assert_eq!([step(&off, &on), step(&on, &on), step(&on, &off)], [2, 0, 2]);
+        let now = Instant::now();
+        let at = |on| net(&[("H", Kind::Headphones, on, None), ("M", Kind::Mouse, true, None)]);
+        let (on, off, none) = (at(true), at(false), net(&[]));
+        let mut l = Links::default();
+        let look = |l: &mut Links, n: &Net| {
+            let (came, away) = l.look(n, now);
+            (came.iter().map(|d| d.name.clone()).collect::<String>(), away)
+        };
+        assert_eq!(look(&mut l, &Net::default()), ("".into(), false), "not looked yet");
+        assert_eq!(look(&mut l, &off), ("".into(), false), "the first look");
+        assert_eq!(look(&mut l, &on), ("H".into(), false));
+        // It drops out while it is being connected, and Bluetooth lists everything anew.
+        for n in [&off, &on, &none, &on] {
+            assert_eq!(look(&mut l, n).0, "", "told already");
+        }
+        assert_eq!(look(&mut l, &off), ("".into(), true));
+        assert_eq!(l.gone(&off).len(), 1);
+        assert_eq!((l.gone(&off).len(), look(&mut l, &off).1), (0, false), "told once");
+        assert_eq!(look(&mut l, &on).0, "H");
+        assert_eq!((look(&mut l, &none).1, l.gone(&none).len()), (true, 0), "Bluetooth is off");
+        assert_eq!(look(&mut l, &on).0, "HM");
+    }
+    #[test]
+    fn an_output_that_a_device_brings_is_not_told_too() {
+        let now = Instant::now();
+        let mut l = Links::default();
+        l.look(&net(&[("Old", Kind::Speaker, true, None)]), now);
+        l.look(&net(&[("Old", Kind::Speaker, true, None), ("H", Kind::Headphones, true, None)]), now);
+        assert!(l.brought("Headphones (H)", now + Duration::from_secs(5)));
+        assert!(!l.brought("Headphones (H)", now + Duration::from_secs(60)), "chosen by the user");
+        assert!(!l.brought("Speakers (Old)", now) && !l.brought("Screen", now));
     }
     #[test]
     fn a_low_battery_is_told_once_until_it_is_charged() {
