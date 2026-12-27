@@ -73,7 +73,7 @@ pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
     }
     run.extend(place(st, id));
     if let Some((family, _)) = id.split_once('!') {
-        run.push((g::SETTINGS, tr("App settings"), Act::Url(format!("ms-settings:appsfeatures-app?{family}"))));
+        run.push((g::SETTINGS, tr("Settings"), Act::Url(format!("ms-settings:appsfeatures-app?{family}"))));
     }
     let mut v = vec![];
     // Windows lets nobody else pin something in its Start menu.
@@ -350,7 +350,7 @@ mod tests {
         // Nothing goes without a question.
         assert!(with_app(&st, "notepad")[2].iter().all(|m| matches!(&m.2, Act::Open(What::Menu(Menu::Uninstall(id))) if id == "notepad")));
         (st.apps[1].id, st.apps[1].place) = ("Notion_x!App".into(), r"C:\Apps\Notion".into());
-        assert!([at, "App settings"].iter().all(|t| what(&st, "Notion_x!App").contains(t)));
+        assert!([at, "Settings"].iter().all(|t| what(&st, "Notion_x!App").contains(t)));
         assert!(what(&st, r"D:\tool.exe").contains(&at));
     }
     /// Reads the sources, so that no text of the interface is forgotten.

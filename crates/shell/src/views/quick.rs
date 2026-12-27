@@ -218,7 +218,7 @@ fn menu(t: Switch) -> Menu {
     match t {
         Switch::Network => Menu::Network,
         Switch::Bluetooth => Menu::Bluetooth,
-        Switch::Airplane => Menu::Page(tr("Network settings"), "ms-settings:network-airplanemode"),
+        Switch::Airplane => Menu::Page(tr("Network"), "ms-settings:network-airplanemode"),
         Switch::Project | Switch::Cast => Menu::display(),
         Switch::Power => Menu::power(),
         Switch::Microphone => Menu::Sound,

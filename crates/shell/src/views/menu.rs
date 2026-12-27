@@ -43,13 +43,13 @@ impl Menu {
         })
     }
     pub fn power() -> Menu {
-        Menu::Page(tr("Power settings"), "ms-settings:powersleep")
+        Menu::Page(tr("Power"), "ms-settings:powersleep")
     }
     pub fn display() -> Menu {
-        Menu::Page(tr("Display settings"), "ms-settings:display")
+        Menu::Page(tr("Display"), "ms-settings:display")
     }
     pub fn notifications() -> Menu {
-        Menu::Page(tr("Notification settings"), "ms-settings:notifications")
+        Menu::Page(tr("Notifications"), "ms-settings:notifications")
     }
 }
 
@@ -69,7 +69,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
     match m {
         Menu::OnBar(m) => {
             let mut v = items(st, monitor, m);
-            v.extend([None, i(g::SETTINGS, tr("Smooth settings"), Act::Open(What::Settings(Page::General)))]);
+            v.extend([None, i(g::SETTINGS, smooth_core::APP, Act::Open(What::Settings(Page::General)))]);
             v
         }
         Menu::Page(label, to) => vec![page(label, to)],
@@ -82,7 +82,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 }
                 v.push(None);
             }
-            v.push(page(tr("Network settings"), if st.net.wireless { "ms-settings:network-wifi" } else { "ms-settings:network" }));
+            v.push(page(tr("Network"), if st.net.wireless { "ms-settings:network-wifi" } else { "ms-settings:network" }));
             v
         }
         Menu::Wifi(ssid) => {
@@ -97,12 +97,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::Bluetooth => {
             let on = st.net.bluetooth.map(|on| switch(g::BLUETOOTH, on, "Bluetooth", Act::Bluetooth(!on)));
-            on.into_iter().chain([page(tr("Bluetooth settings"), "ms-settings:bluetooth")]).collect()
+            on.into_iter().chain([page("Bluetooth", "ms-settings:bluetooth")]).collect()
         }
         Menu::Device(id) => {
             let d = st.net.devices.iter().find(|d| d.id == *id && d.sounds());
             let link = d.map(|d| i(g::BLUETOOTH, if d.connected { tr("Disconnect") } else { tr("Connect") }, Act::Link(*id, !d.connected)));
-            link.into_iter().chain([page(tr("Bluetooth settings"), "ms-settings:bluetooth")]).collect()
+            link.into_iter().chain([page("Bluetooth", "ms-settings:bluetooth")]).collect()
         }
         Menu::Sound => {
             let (muted, silent) = (st.sound.muted, st.sound.input_muted);
@@ -111,20 +111,20 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 let label = if silent { tr("Unmute microphone") } else { tr("Mute microphone") };
                 v.push(i(if silent { g::MIC } else { g::MIC_OFF }, label, Act::MuteMicrophone(!silent)));
             }
-            v.extend([None, i(g::SPEAKER, tr("Volume mixer"), Act::Open(What::Quick(Quick::Sound))), page(tr("Sound settings"), "ms-settings:sound")]);
+            v.extend([None, i(g::SPEAKER, tr("Volume mixer"), Act::Open(What::Quick(Quick::Sound))), page(tr("Sound"), "ms-settings:sound")]);
             v
         }
         Menu::SoundOf(exe) => {
             let muted = st.sound.sessions.iter().any(|s| s.exe == *exe && s.muted);
             let mute = i(if muted { g::VOLUME[3] } else { g::MUTE }, if muted { tr("Unmute") } else { tr("Mute") }, Act::MuteApp(exe.clone(), !muted));
-            vec![mute, page(tr("Sound settings"), "ms-settings:apps-volume")]
+            vec![mute, page(tr("Sound"), "ms-settings:apps-volume")]
         }
         Menu::Clock => {
             let mut v = vec![switch(g::BELL, st.quiet, tr("Do not disturb"), Act::Quiet(!st.quiet))];
             if st.unread() > 0 {
                 v.push(i(g::CLOSE, tr("Clear notifications"), Act::NotesClear));
             }
-            v.extend([None, page(tr("Date and time settings"), "ms-settings:dateandtime"), page(tr("Notification settings"), "ms-settings:notifications")]);
+            v.extend([None, page(tr("Date and time"), "ms-settings:dateandtime"), page(tr("Notifications"), "ms-settings:notifications")]);
             v
         }
         Menu::Timer(id) => {
@@ -190,7 +190,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
                 let from = n.aumid.clone();
                 v.push(i(g::BELL, &tr("Do not show those of {}").replace("{}", &n.app), Act::Set(Rc::new(move |c| c.alerts.muted.push(from.clone())))));
             }
-            v.push(page(tr("Notification settings"), "ms-settings:notifications"));
+            v.push(page(tr("Notifications"), "ms-settings:notifications"));
             v
         }
         Menu::App(id) => {
