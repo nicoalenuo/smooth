@@ -1,11 +1,13 @@
 //! The icons other programs keep, their menus, and what programs tell the taskbar.
 use super::*;
+use windows::Win32::Foundation::RECT;
 impl App {
     pub(super) fn tray_icon(&mut self, i: usize, at: At, c: tray::Click) {
         // Keyboard users can have their pointer on an entirely different monitor.
         if let (Some(t), Some(screen)) = (self.st.tray.get(i).cloned(), self.screen(at.monitor)) {
-            let x = screen.m.x + (at.x * screen.scale).round() as i32;
-            let y = screen.m.y + (at.y * screen.scale).round() as i32;
+            let point = |x: f32, y: f32| (screen.m.x + (x * screen.scale).round() as i32, screen.m.y + (y * screen.scale).round() as i32);
+            let (x, y) = point(at.x, at.y);
+            let ((left, top), (right, bottom)) = (point(at.from.x, at.from.y), point(at.from.right(), at.from.bottom()));
             let input = screen.input;
             self.tray_used = Some((Instant::now(), tray::owner_pid(&t)));
             // Some programs open their menu with the left button too.
@@ -15,7 +17,7 @@ impl App {
             if c == tray::Click::Right {
                 self.keep_tray(i);
             }
-            tray::click(&t, c, x, y);
+            tray::click(&t, c, x, y, RECT { left, top, right, bottom });
         }
     }
     /// Whether the tray icons are shown in a panel, which has the keyboard. On the bar they leave it where it is.

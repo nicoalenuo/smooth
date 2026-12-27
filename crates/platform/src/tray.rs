@@ -6,6 +6,7 @@ use crate::Post;
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering::Relaxed};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 use windows::core::*;
 use windows::Win32::Foundation::*;
@@ -115,6 +116,28 @@ fn parse(b: &[u8]) -> Option<Request> {
         title: s(N + 804, 64),
         guid: b.get(N + 936..N + 952).map_or(0, |x| u128::from_le_bytes(x.try_into().unwrap())),
     })
+}
+
+/// The icon clicked last, by its window and number, and its place on the screen.
+static CLICKED: Mutex<Option<(isize, u32, RECT)>> = Mutex::new(None);
+
+/// A program asks where its icon is (`Shell_NotifyIconGetRect`), often to put a menu there. It asks twice, for the corner
+/// and for the size. Explorer would name a place on its hidden taskbar, but for others than the icon clicked last, and for
+/// those that are gone or hidden, it has to do.
+fn whereabouts(b: &[u8], icons: &[Icon], (window, number, place): (isize, u32, RECT)) -> Option<isize> {
+    let u = |at: usize| b.get(at..at + 4).map(|x| u32::from_le_bytes(x.try_into().unwrap()));
+    if u(0)? != 0x3475_3423 {
+        return None;
+    }
+    let guid = u128::from_le_bytes(b.get(24..40)?.try_into().unwrap());
+    let it = |i: &&Icon| if guid != 0 { i.guid == guid } else { (i.hwnd, Some(i.uid)) == (u(16).unwrap_or(0) as i32 as isize, u(20)) };
+    icons.iter().find(it).filter(|i| !i.hidden && (i.hwnd, i.uid) == (window, number))?;
+    let (x, y) = match u(4)? {
+        1 => (place.left, place.top),
+        2 => (place.right - place.left, place.bottom - place.top),
+        _ => return None,
+    };
+    Some(((y as i16 as i32) << 16 | x as u16 as i32) as isize)
 }
 
 const ADD: u32 = 0;
@@ -318,6 +341,13 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
         match m {
             WM_COPYDATA => {
                 let c = &*(l.0 as *const COPYDATASTRUCT);
+                if c.dwData == 3 && !c.lpData.is_null() {
+                    let bytes = std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize);
+                    let clicked = *CLICKED.lock().unwrap();
+                    if let Some(at) = clicked.and_then(|c| HOST.with_borrow(|host| whereabouts(bytes, &host.as_ref()?.icons, c))) {
+                        return LRESULT(at);
+                    }
+                }
                 let through = forward(m, w, l);
                 if c.dwData != 1 || c.lpData.is_null() {
                     return through;
@@ -474,8 +504,8 @@ pub enum Click {
     Middle,
 }
 
-/// Tell the icon's owner it was clicked at a point on screen.
-pub fn click(i: &Icon, c: Click, x: i32, y: i32) {
+/// Tell the icon's owner it was clicked at a point on screen. `place`: where the icon itself is.
+pub fn click(i: &Icon, c: Click, x: i32, y: i32, place: RECT) {
     unsafe {
         if !IsWindow(Some(hwnd(i.hwnd))).as_bool() {
             return;
@@ -494,6 +524,7 @@ pub fn click(i: &Icon, c: Click, x: i32, y: i32) {
             }
             return;
         }
+        *CLICKED.lock().unwrap() = Some((i.hwnd, i.uid, place));
         let _ = AllowSetForegroundWindow(pid);
         let modern = i.version >= 4;
         let send = |msg: u32| {
@@ -539,6 +570,31 @@ pub fn double_click_time() -> Duration {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_program_learns_where_its_icon_was_clicked() {
+        let ask = |what: u32, window: u32, uid: u32, guid: u128| {
+            let mut b: Vec<u8> = [0x3475_3423, what, 40, 0, window, uid].iter().flat_map(|v: &u32| v.to_le_bytes()).collect();
+            b.extend(guid.to_le_bytes());
+            b
+        };
+        // On a screen to the left of the main one.
+        let clicked = (-256, 7, RECT { left: -300, top: 1030, right: -268, bottom: 1062 });
+        let icon = Icon { hwnd: -256, uid: 7, ..Default::default() };
+        let pair = |b: &[u8], i: &Icon| whereabouts(b, std::slice::from_ref(i), clicked).map(|v| (v as i16, (v >> 16) as i16));
+        let (corner, size) = (ask(1, 0xFFFF_FF00, 7, 0), ask(2, 0xFFFF_FF00, 7, 0));
+        assert_eq!((pair(&corner, &icon), pair(&size, &icon)), (Some((-300, 1030)), Some((32, 32))));
+        assert_eq!(pair(&ask(1, 0, 0, 5), &Icon { guid: 5, ..icon.clone() }), Some((-300, 1030)));
+        for (b, i) in [
+            (&ask(1, 0xFFFF_FF00, 8, 0)[..], icon.clone()),
+            (&ask(1, 0, 0, 5), icon.clone()),
+            (&corner, Icon { uid: 8, ..icon.clone() }),
+            (&corner, Icon { hidden: true, ..icon.clone() }),
+            (&corner[..30], icon.clone()),
+            (&[], icon.clone()),
+        ] {
+            assert_eq!(pair(b, &i), None, "another icon, one that is not there, or rubbish");
+        }
+    }
     fn wire(what: u32, uid: u32, flags: u32, tip: &str) -> Vec<u8> {
         let mut b = vec![0u8; 8 + 956];
         let mut put = |at: usize, v: u32| b[at..at + 4].copy_from_slice(&v.to_le_bytes());

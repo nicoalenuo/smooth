@@ -683,7 +683,13 @@ impl App {
                     util::give_back();
                 }
             }
-            Tick::TrayClick => self.tray_click = None,
+            Tick::TrayClick => {
+                self.tray_click = None;
+                // It was left open for a second click, see `Ev::Active`.
+                if self.tray_in_panel() && !self.active && !self.soft && self.tray_menu.is_none() {
+                    self.close(false);
+                }
+            }
             Tick::TrayMenu => self.tray_foreground(true),
         }
     }
@@ -706,6 +712,10 @@ impl App {
                 }
                 // What is typed now goes elsewhere.
                 self.set_field(None);
+                // The first click on a tray icon may bring its program forward, and the second one still needs the icon.
+                if self.tray_click.is_some() && self.tray_in_panel() {
+                    return;
+                }
                 // Clicking anywhere else closes what is open. Only what is in the middle of the screen stays next to the
                 // other windows.
                 if !self.soft && self.panel().is_some_and(|w| !in_the_middle(w)) {
