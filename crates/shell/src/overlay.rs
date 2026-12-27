@@ -407,9 +407,9 @@ impl Overlay {
         let first = self.bar.is_empty();
         let unseen = std::mem::take(&mut self.unseen);
 
-        // The pill is not there while it has nothing to say. It comes over the edge, alone or beside the others, and goes
+        // Some islands are only there while they have something to say. They come over the edge, the pill also alone, and go
         // back that way.
-        let mut rises = None;
+        let mut rises = vec![];
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
@@ -461,9 +461,9 @@ impl Overlay {
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtTop(&c.visual)?;
                     let alone = self.side == Side::Pill;
-                    let comes = !first && *i == Island::Pill && (alone || self.side.shows(*i) && matches!(what, What::Island(_)));
+                    let comes = !first && self.side.shows(*i) && (alone || matches!(what, What::Island(_)));
                     if comes {
-                        rises = Some(r.cx());
+                        rises.push((*i, r.cx()));
                     }
                     if first || comes || !self.side.shows(*i) {
                         c.stow()?;
@@ -478,7 +478,7 @@ impl Overlay {
         }
         for (i, s) in old {
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
-            if let Some(c) = c.as_ref().filter(|c| i == Island::Pill && self.side.shows(i) && matches!(s.what, What::Island(_)) && c.leaving().is_none()) {
+            if let Some(c) = c.as_ref().filter(|c| self.side.shows(i) && matches!(s.what, What::Island(_)) && c.leaving().is_none()) {
                 c.leave(Away { x: 0.0, y: self.beyond(st), scale: 0.3 }, motion.sink(), Duration::ZERO, motion.sinking())?;
             }
             let sinks = c.as_ref().is_some_and(|c| c.leaving().is_some());
@@ -488,9 +488,10 @@ impl Overlay {
 
         if first {
             self.carry(st, motion, None, |i| self.side.shows(i).then_some(true));
-        } else if rises.is_some() {
+        }
+        for (new, x) in rises {
             // Straight from above its place, or from below.
-            self.carry(st, motion, rises, |i| (i == Island::Pill).then_some(true));
+            self.carry(st, motion, Some(x), |i| (i == new).then_some(true));
         }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
