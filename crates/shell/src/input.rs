@@ -4,7 +4,7 @@ use crate::app::{App, Tick};
 use crate::overlay::{Cargo, Panel, Side, Slot, REACH};
 use crate::state::*;
 use crate::surface::{Place, Poke};
-use crate::ui::{g, Role, Spot};
+use crate::ui::{Role, Spot};
 use crate::uia::Ask;
 use crate::views::{self, topic};
 use crate::win::{self, Button, Ev};
@@ -1416,18 +1416,16 @@ impl App {
         }
         let (x, y) = self.screens[n].point(x, y);
         let hit = self.screens[n].hit(&self.st, x, y);
-        self.above = hit.map(|(s, p)| (h, s, p));
         self.cancel(Tick::Astray);
         let stash = good && self.st.cfg.home.stash;
-        // The pill comes out for it, and grows the closer it gets.
-        let close = self.screens[n].pill().map_or(0.0, |r| closeness(r, x, y));
-        self.catching((stash && self.shown.panel.is_none()).then_some(close >= 1.0));
-        if self.st.catching.is_some() {
-            self.screens[n].reach_out(&self.st, close, self.motion, self.motion.follow());
-        }
+        // The clock turns into the stash, and opens up the closer it gets.
+        let close = self.screens[n].catcher().filter(|_| stash && self.shown.panel.is_none()).map(|r| closeness(r, x, y));
+        // In steps, as it is painted anew with each.
+        let catch = close.map(|k| if k >= 1.0 { Catch::Above } else { Catch::Near((k * 8.0).floor() / 8.0) });
+        self.catching(catch.map(|c| (self.screens[n].m.id, c)));
         // The list itself takes it as well.
         let listed = hit.and_then(|(s, _)| self.screens[n].surface(s)).is_some_and(|s| s.what == What::Home);
-        crate::drop::TAKES.store(stash && (listed || self.st.catching == Some(true)), Relaxed);
+        crate::drop::TAKES.store(stash && (listed || matches!(self.st.catching, Some((_, Catch::Above)))), Relaxed);
         self.cancel(Tick::Unhover);
         let spot = hit.and_then(|(slot, p)| self.screens[n].spot(slot, p?));
         self.over(spot.and_then(|(s, r)| match &s.act {
@@ -1436,23 +1434,14 @@ impl App {
             _ => None,
         }));
     }
-    fn catching(&mut self, c: Option<bool>) {
+    fn catching(&mut self, c: Option<(isize, Catch)>) {
         if self.st.catching != c {
-            (self.st.catching, self.dirty) = (c, self.dirty | topic::PILL);
+            (self.st.catching, self.dirty) = (c, self.dirty | topic::CLOCK);
         }
     }
-    /// It is no longer above the bar, or was let go. The pill is as it was, and swings back if it has `caught` something.
-    fn calm_pill(&mut self, caught: bool) {
-        self.cancel(Tick::Astray);
-        self.above = None;
-        self.catching(None);
-        let on = if caught { self.motion.bounce() } else { self.motion.retreat() };
-        for s in &self.screens {
-            s.reach_out(&self.st, 0.0, self.motion, on);
-        }
-    }
+    /// The clock is itself again.
     pub fn astray(&mut self) {
-        self.calm_pill(false);
+        self.catching(None);
     }
     /// Windows tells where it is again and again, also when it rests.
     fn over(&mut self, o: Option<Over>) {
@@ -1484,18 +1473,19 @@ impl App {
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;
         crate::drop::TAKES.store(false, Relaxed);
-        let by_pill = self.st.catching.is_some();
+        let place = self.st.catching.as_ref().map(|c| c.0);
         let kind = if files.is_empty() { text.filter(|t| !t.trim().is_empty()).map(StashKind::Text) } else { Some(StashKind::Files(files)) };
-        let caught = kind.is_some();
+        self.after(Tick::Astray, 0);
         if let Some(k) = kind {
             self.keep(k);
-        }
-        self.calm_pill(caught);
-        if let Some(i) = self.st.stash.items.first().filter(|_| by_pill && caught) {
-            // It says so for a moment, and leads to it.
-            let title = views::clips::title(i);
-            self.st.tab = Tab::Stash;
-            self.hint(g::CHECK, tr("Kept"), &title, Act::Toggle(What::Home));
+            let name = self.st.stash.items.first().map(views::clips::title);
+            if let Some((m, name)) = place.zip(name) {
+                // It says so for a moment, and leads to it.
+                self.st.tab = Tab::Stash;
+                crate::uia::announce(self, &format!("{} {name}", tr("Kept")));
+                self.catching(Some((m, Catch::Kept(name))));
+                self.later(Tick::Astray, 1800);
+            }
         }
         self.after(Tick::Unhover, 1200);
     }
@@ -1521,7 +1511,7 @@ impl App {
     }
 }
 
-/// How close a point is to the pill: 1 above it or as good as that, 0 from where it feels nothing.
+/// How close a point is to the clock: 1 above it or as good as that, 0 from where it feels nothing.
 fn closeness(r: Rect, x: f32, y: f32) -> f32 {
     let away = (r.x - x).max(x - r.right()).max(0.0).hypot((r.y - y).max(y - r.bottom()).max(0.0));
     (1.0 - (away - 6.0) / (REACH - 6.0)).clamp(0.0, 1.0)
@@ -1536,7 +1526,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_pill_feels_what_comes_close() {
+    fn the_clock_feels_what_comes_close() {
         let r = Rect { x: 100.0, y: 8.0, w: 90.0, h: 40.0 };
         assert_eq!((closeness(r, 140.0, 20.0), closeness(r, 195.0, 20.0)), (1.0, 1.0));
         assert_eq!((closeness(r, 140.0, 48.0 + REACH), closeness(r, 900.0, 20.0)), (0.0, 0.0));

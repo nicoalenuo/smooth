@@ -200,6 +200,8 @@ pub struct Home {
     pub calendar: bool,
     /// All of them, in the order the user gave them.
     pub cards: Vec<Card>,
+    /// Under a name of its own since notifications come first: the order from before was hardly ever chosen by anybody.
+    #[serde(rename = "lists")]
     pub tabs: Vec<Tab>,
 }
 
@@ -469,9 +471,10 @@ mod tests {
     }
     #[test]
     fn every_tile_has_exactly_one_place() {
-        let c = Config::parse("[home]\ncards = [\"calendar\", \"calendar\"]\ntabs = [\"notes\"]\n[quick]\nwide = [\"sound\"]\ntiles = [\"cast\", \"night-light\"]\n");
+        let c = Config::parse("[home]\ncards = [\"calendar\", \"calendar\"]\nlists = [\"stash\"]\ntabs = [\"stash\", \"notes\"]\n[quick]\nwide = [\"sound\"]\ntiles = [\"cast\", \"night-light\"]\n");
         assert_eq!(c.home.cards, [Card::Calendar, Card::Timer, Card::Lists]);
-        assert_eq!(c.home.tabs, [Tab::Notes, Tab::Stash]);
+        assert_eq!(c.home.tabs, [Tab::Stash, Tab::Notes]);
+        assert_eq!(Config::parse("[home]\ntabs = [\"stash\", \"notes\"]\n").home.tabs, [Tab::Notes, Tab::Stash], "the old order is gone");
         assert_eq!((c.quick.tiles[0], c.quick.tiles[1], c.quick.tiles.len()), (Switch::Cast, Switch::Network, Switch::ALL.len()));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }

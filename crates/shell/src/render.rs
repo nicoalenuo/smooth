@@ -150,9 +150,9 @@ const VIEWS: &[&str] = &[
     "pill-mic",
     "pill-drive",
     "pill-song",
-    "pill-catch",
-    "pill-above",
-    "pill-kept",
+    "catch",
+    "above",
+    "kept",
     "pill-network",
     "pill-timer",
     "pill-timers",
@@ -243,6 +243,15 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "home" => {
             st.tab = Tab::Stash;
             What::Home
+        }
+        "catch" | "above" | "kept" => {
+            let c = match name {
+                "catch" => Catch::Near(0.25),
+                "above" => Catch::Above,
+                _ => Catch::Kept("holiday.jpg".into()),
+            };
+            st.catching = Some((1, c));
+            What::Island(Island::Status)
         }
         "bluetooth-off" => {
             st.net.bluetooth = Some(false);
@@ -405,12 +414,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     }
                     "volume" => st.volume_until = Some(soon),
                     "app" => (st.volume_until, st.volume_of) = (Some(soon), Some(("Microsoft.Windows.Explorer".into(), 0.4))),
-                    "catch" | "above" => st.catching = Some(mode == "above"),
-                    "device" | "mic" | "drive" | "song" | "kept" | "network" => {
+                    "device" | "mic" | "drive" | "song" | "network" => {
                         let (glyph, text, more, act) = match mode {
                             "device" => (g::HEADPHONES, "WH-1000XM5", "80%", Act::None),
                             "mic" => (g::MIC_OFF, tr("Microphone muted"), "", Act::None),
-                            "kept" => (g::CHECK, tr("Kept"), "holiday.jpg", Act::None),
                             "network" => (g::WIFI[4], "Lighthouse", tr("Connected"), Act::None),
                             "drive" => (g::USB, "Backup (E:)", tr("Connected"), Act::None),
                             _ => (g::MUSIC, "Morning radio", "The Harbour Lights", Act::Toggle(What::Music)),

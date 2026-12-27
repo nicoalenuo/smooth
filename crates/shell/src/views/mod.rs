@@ -133,6 +133,7 @@ pub fn key(st: &State, w: &What) -> Key {
             String::new(),
         ),
         What::Island(I::Music) => (format!("music{}", st.track.as_ref().map_or("", |t| t.title.as_str())), String::new()),
+        What::Island(i @ I::Status) => (format!("{i:?}{:?}", st.catching.as_ref().map(|c| std::mem::discriminant(&c.1))), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         // The results are chrome, not a list: a page change.

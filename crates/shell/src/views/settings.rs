@@ -339,7 +339,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Clock menu"));
             l.note(tr("Drag the cards and tabs of the panel to arrange them."));
             l.toggle(tr("Timer"), "", cfg.home.timer, |c| c.home.timer ^= true);
-            l.toggle(tr("Stash"), tr("Keeps screenshots and what you drop on the pill"), cfg.home.stash, |c| c.home.stash ^= true);
+            l.toggle(tr("Stash"), tr("Keeps screenshots and what you drop on the clock"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
             l.section(tr("Calendars"));

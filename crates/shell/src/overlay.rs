@@ -11,7 +11,7 @@ use smooth_compose::play::{Away, Carrier, Held};
 use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
-use smooth_motion::{Motion, Spring};
+use smooth_motion::Motion;
 use smooth_platform::taskbar::Strip;
 use smooth_platform::util::Monitor;
 use smooth_platform::wins::Landing;
@@ -79,7 +79,7 @@ pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_))
 }
 
-/// From how far away the pill feels what is dragged towards it.
+/// From how far away the clock feels what is dragged towards it.
 pub const REACH: f32 = 110.0;
 
 /// How much of the bar a screen shows.
@@ -444,6 +444,8 @@ impl Overlay {
                     // Growing swings a little, going back does not.
                     let spring = match panel {
                         _ if held || unseen => None,
+                        // It has swallowed something.
+                        _ if *i == Island::Status && matches!(st.catches(self.m.id), Some(Catch::Kept(_))) => motion.bounce(),
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
@@ -714,8 +716,8 @@ impl Overlay {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(st, &s.what, s.rect.h) * k) as i32));
         }
-        if let Some(r) = self.pill().filter(|_| st.catching.is_some()) {
-            // What is dragged is felt from further away than a click, or the pill could not see it come.
+        if let Some(r) = self.catcher().filter(|_| st.catches(self.m.id).is_some()) {
+            // What is dragged is felt from further away than a click, or the clock could not see it come.
             let r = px(r.inset(-REACH, -REACH), k);
             v.push((r.x.max(0.0) as i32, r.y.max(0.0) as i32, r.right() as i32, r.bottom() as i32, 0));
         }
@@ -921,16 +923,9 @@ impl Overlay {
         let dy = if st.cfg.bar.edge == Edge::Bottom { -3.0 } else { 3.0 } * self.scale;
         let _ = s.glass.lift(if up && !motion.reduced { dy.round() } else { 0.0 }, motion.follow());
     }
-    /// Where the pill is, if it can be seen and nothing has grown out of it.
-    pub fn pill(&self) -> Option<Rect> {
-        self.bar.iter().find(|b| b.0 == Island::Pill && self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| b.1.rect)
-    }
-    /// The pill grows and stretches out towards what comes close to it: 0 for far away, 1 for right above it.
-    pub fn reach_out(&self, st: &State, close: f32, motion: Motion, on: Option<Spring>) {
-        let Some(s) = self.surface(Slot::Bar(Island::Pill)).filter(|_| self.pill().is_some()) else { return };
-        let close = if motion.reduced { 0.0 } else { close };
-        let dy = if st.cfg.bar.edge == Edge::Bottom { -8.0 } else { 8.0 } * self.scale;
-        let _ = s.glass.lift((dy * close).round(), on).and_then(|_| s.glass.swell(1.0 + 0.18 * close, on));
+    /// Where the clock is, if it can be seen and nothing has grown out of it.
+    pub fn catcher(&self) -> Option<Rect> {
+        self.bar.iter().find(|b| b.0 == Island::Status && self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| b.1.rect)
     }
     /// Would something of this size show here, with the pointer there on the desktop?
     pub fn touches(&self, (w, h): (f32, f32), at: (i32, i32)) -> bool {

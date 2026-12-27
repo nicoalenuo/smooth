@@ -83,7 +83,31 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: H, last: 0.0 };
     island(&mut f, st, ctx, i);
-    (f.x.ceil(), H)
+    let Some(c) = st.catches(ctx.monitor).filter(|_| i == Island::Status) else { return (f.x.ceil(), H) };
+    // It opens up the closer it gets, and the others make room. It is never smaller than it was.
+    let mut g = Flow { x: 0.0, ..f };
+    let usual = f.x;
+    catch(&mut g, c);
+    (usual.max(g.x).ceil() + 64.0 * c.open(), H + 16.0 * c.open())
+}
+/// What the island of the clock says instead while something is dragged there.
+fn catch(f: &mut Flow, to: &Catch) {
+    let c = f.c;
+    let (glyph, ink, text) = match to {
+        Catch::Near(_) => (g::STASH, c.text, tr("Stash")),
+        Catch::Above => (g::STASH, c.accent, tr("Let go to keep it")),
+        Catch::Kept(_) => (g::CHECK, c.text, tr("Kept")),
+    };
+    f.gap(EDGE);
+    f.icon(glyph, SIGN, ink);
+    f.gap(space::GAP);
+    f.text(text, font::BODY, 600, c.text);
+    if let Catch::Kept(name) = to {
+        f.gap(8.0);
+        let w = f.sh.measure(name, font::SMALL, 400, None).0.min(140.0).ceil() + 1.0;
+        f.add(w, |ui, r| ui.text(name, r, font::SMALL, 400, c.dim));
+    }
+    f.gap(EDGE);
 }
 /// The middle of the clock, from the left end of its island.
 pub fn clock(st: &State, sh: &Shared, ctx: Ctx) -> f32 {
@@ -136,6 +160,15 @@ fn note_opens(t: &Toast) -> (String, Act) {
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
     let sh = ui.p.shared();
+    if let Some(to) = st.catches(ctx.monitor).filter(|_| i == Island::Status) {
+        let a = ui.p.area();
+        ui.spot(a, tr("Stash"), super::radius(st, &What::Island(i), a.h), Act::Toggle(What::Home));
+        // In the middle of the place it has made.
+        let mut f = Flow { ui: None, sh, c, x: 0.0, h, last: 0.0 };
+        catch(&mut f, to);
+        let x = ((a.w - f.x) / 2.0).round();
+        return catch(&mut Flow { ui: Some(ui), sh, c, x, h, last: 0.0 }, to);
+    }
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, super::radius(st, &What::Island(i), a.h), whole.1);
@@ -224,7 +257,6 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
     match i {
         Island::Pill => Some(match st.pill() {
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
-            Pill::Catch(_) => (tr("Stash").to_string(), Act::Toggle(What::Home)),
             Pill::Idle => (tr("Home").to_string(), Act::Toggle(What::Home)),
             Pill::Volume => (tr("Sound").to_string(), Act::Toggle(What::Quick(Quick::Sound))),
             Pill::Hint => st.hint.as_ref().map(|h| (format!("{} {}", h.text, h.more), h.act.clone()))?,
@@ -838,13 +870,6 @@ fn note(f: &mut Flow, t: &Toast) {
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
-        Pill::Catch(above) => {
-            f.lead(SIGN);
-            f.icon(g::STASH, SIGN, if above { c.accent } else { c.text });
-            f.gap(space::GAP);
-            f.text(if above { tr("Let go to keep it") } else { tr("Stash") }, font::BODY, 600, c.text);
-            f.gap(EDGE);
-        }
         Pill::Idle => {
             f.gap(EDGE);
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));

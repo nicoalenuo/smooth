@@ -345,11 +345,30 @@ pub struct Shot {
     pub away: bool,
 }
 
+/// What the island of the clock turns into for something that is dragged there and can be kept.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Catch {
+    /// It is on its way: 0 for far away, 1 for almost there.
+    Near(f32),
+    /// Letting go now keeps it.
+    Above,
+    /// It is in the stash, by this name.
+    Kept(String),
+}
+impl Catch {
+    /// How far the island opens up.
+    pub fn open(&self) -> f32 {
+        match self {
+            Catch::Near(k) => *k,
+            Catch::Above => 1.0,
+            Catch::Kept(_) => 0.0,
+        }
+    }
+}
+
 /// What the pill is showing while closed. Of what it says for a moment that is always the newest.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
-    /// Something is dragged along the bar that it can keep, and whether it is right above the pill.
-    Catch(bool),
     Volume,
     Hint,
     Shot,
@@ -458,8 +477,8 @@ pub struct State {
     pub month: bool,
     /// The panel of the clock asks how long a new timer should be.
     pub timing: bool,
-    /// See `Pill::Catch`.
-    pub catching: Option<bool>,
+    /// On which screen something is caught, and how that goes.
+    pub catching: Option<(isize, Catch)>,
     /// What the row under the pointer is about. Only that one shows how to get rid of it.
     pub pointed: Option<Menu>,
     pub drafts: BTreeMap<Field, TextBox>,
@@ -739,9 +758,7 @@ impl State {
     }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
-        if let Some(above) = self.catching {
-            Pill::Catch(above)
-        } else if self.volume_until.is_some_and(|t| t > now) {
+        if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
             Pill::Hint
@@ -757,7 +774,10 @@ impl State {
     pub fn news(&self) -> bool {
         let now = Instant::now();
         let ends = [self.volume_until, self.hint.as_ref().map(|h| h.until), self.shot.map(|s| s.until)];
-        self.catching.is_some() || ends.into_iter().flatten().any(|t| t > now)
+        ends.into_iter().flatten().any(|t| t > now)
+    }
+    pub fn catches(&self, monitor: isize) -> Option<&Catch> {
+        self.catching.as_ref().filter(|c| c.0 == monitor).map(|c| &c.1)
     }
     /// Are there notifications to show? Those of other programs are not shown over something full screen.
     pub fn notifies(&self, full: bool) -> bool {

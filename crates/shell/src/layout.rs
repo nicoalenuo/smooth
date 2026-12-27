@@ -70,6 +70,7 @@ pub fn around(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f3
     let place = |p: Placed<Island>| {
         let h = match grown {
             Some((i, s)) if i == p.kind => s.1,
+            _ if p.kind == Island::Status => bar::size(st, sh, *ctx, p.kind).1,
             _ => bar::H,
         };
         // Panels grow away from the edge.
@@ -316,11 +317,29 @@ mod tests {
         let mut there = |st: &State, grown: Option<(Island, (f32, f32))>| islands(st, &sh, &mut ctx, grown).iter().any(|i| i.0 == Island::Pill);
         assert!(st.cfg.home.stash && !there(&st, None), "not even with a stash");
         assert!(there(&st, Some((Island::Pill, (456.0, 700.0)))), "a panel grows out of it");
-        st.catching = Some(false);
-        assert!(there(&st, None), "it comes for what is dragged along the bar");
-        st.catching = None;
         st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
         assert!(there(&st, None));
+    }
+
+    #[test]
+    fn the_clock_opens_up_for_what_is_dragged_there() {
+        use crate::state::Catch;
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let mut row = |st: &State| islands(st, &sh, &mut ctx, None);
+        let of = |v: &[(Island, Rect)], i: Island| v.iter().find(|x| x.0 == i).unwrap().1;
+        let (usual, mut last) = (row(&st), 0.0);
+        for c in [Catch::Near(0.0), Catch::Near(0.5), Catch::Above] {
+            st.catching = Some((0, c));
+            let now = of(&row(&st), Island::Status);
+            assert!(now.w > last && now.w >= of(&usual, Island::Status).w);
+            last = now.w;
+        }
+        let open = row(&st);
+        assert!(of(&open, Island::Status).h > bar::H);
+        assert_ne!(of(&open, Island::Apps).x, of(&usual, Island::Apps).x, "the others make room");
+        st.catching = Some((7, Catch::Above));
+        assert_eq!(row(&st), usual, "on another screen");
     }
 
     #[test]
