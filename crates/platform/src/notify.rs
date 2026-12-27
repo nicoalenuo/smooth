@@ -149,6 +149,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         // What there was at the last look, words or not.
         let (mut looked, mut late): (Vec<u32>, u32) = (vec![], 0);
         let mut seen: Option<HashSet<u32>> = None;
+        // Those the user got rid of. Windows may go on listing them for a while, or for good.
+        let mut gone: HashSet<u32> = HashSet::new();
         // The change event only works for packaged apps. Without the count all there is left is to look all the time.
         let counted = crate::wnf::watch(COUNT, move |_| drop(own.send(Cmd::Look)));
         let calm = if counted { Duration::from_secs(60) } else { SOON };
@@ -156,12 +158,15 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         loop {
             match rx.recv_timeout(if std::mem::take(&mut soon) { SOON } else { calm }) {
                 Ok(Cmd::Remove(ids)) => {
-                    for id in ids {
-                        let _ = l.RemoveNotification(id);
+                    for id in &ids {
+                        let _ = l.RemoveNotification(*id);
                     }
+                    gone.extend(ids);
                 }
                 Ok(Cmd::Clear) => {
                     let _ = l.ClearNotifications();
+                    // Only what was there to be seen: one that came just now is news.
+                    gone.extend(last.iter().map(|n| n.id));
                 }
                 Ok(Cmd::Look) | Err(RecvTimeoutError::Timeout) => {}
                 Err(_) => break,
@@ -171,6 +176,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             }
             let Ok(list) = l.GetNotificationsAsync(NotificationKinds::Toast).and_then(|a| a.join()) else { continue };
             let ids: Vec<u32> = (&list).into_iter().filter_map(|n| n.Id().ok()).collect();
+            // Forgotten along with Windows, which may use the number again.
+            gone.retain(|id| ids.contains(id));
             if seen.is_some() && ids.len() == looked.len() && ids.iter().all(|i| looked.contains(i)) {
                 continue;
             }
@@ -187,7 +194,7 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
             late = if now.len() < ids.len() && late < 5 { late + 1 } else { 0 };
             soon = late > 0;
             looked = if late == 0 { ids } else { vec![] };
-            now.retain(|n| !n.title.is_empty() || !n.body.is_empty());
+            now.retain(|n| !(gone.contains(&n.id) || n.title.is_empty() && n.body.is_empty()));
             now.sort_by_key(|n| std::cmp::Reverse(n.at));
             let ids: HashSet<u32> = now.iter().map(|n| n.id).collect();
             // What was there before we started is not news.
