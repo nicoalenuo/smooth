@@ -7,14 +7,12 @@ impl App {
             let x = screen.m.x + (at.x * screen.scale).round() as i32;
             let y = screen.m.y + (at.y * screen.scale).round() as i32;
             let input = screen.input;
-            if !self.run.hands_off {
-                self.tray_used = Some((Instant::now(), tray::owner_pid(&t)));
-            }
+            self.tray_used = Some((Instant::now(), tray::owner_pid(&t)));
             // Some programs open their menu with the left button too.
             if c == tray::Click::Right || self.shown.panel.is_none() {
                 self.begin_tray_menu(input, t.hwnd, tray::owner_pid(&t));
             }
-            if c == tray::Click::Right && !self.run.hands_off {
+            if c == tray::Click::Right {
                 self.keep_tray(i);
             }
             tray::click(&t, c, x, y);
@@ -27,7 +25,7 @@ impl App {
     /// A tray app can only take focus for its menu if the foreground app grants it. Until the menu is gone the bar stays
     /// below it.
     pub fn begin_tray_menu(&mut self, input: isize, window: isize, pid: u32) {
-        if pid == 0 || self.run.hands_off {
+        if pid == 0 {
             return;
         }
         let panel = self.tray_in_panel();
@@ -39,7 +37,7 @@ impl App {
         self.later(Tick::TrayMenu, if panel { 500 } else { 3000 });
     }
     pub fn resume_tray_input(&mut self, input: isize) {
-        if !self.run.hands_off && self.tray_in_panel() && self.tray_menu.as_ref().is_some_and(|menu| menu.input == input) && wins::foreground() != input {
+        if self.tray_in_panel() && self.tray_menu.as_ref().is_some_and(|menu| menu.input == input) && wins::foreground() != input {
             win::focus(input);
         }
     }

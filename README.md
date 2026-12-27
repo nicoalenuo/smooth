@@ -8,7 +8,7 @@ Smooth takes the place of the taskbar, the Start menu and the quick settings. It
 written in Rust, drawn by the compositor that Windows itself uses. No browser engine, no background service, no account.
 
 > **State: 0.5, early.** It runs, and it is careful with your taskbar, but it is young, so expect
-> rough edges. `smooth --try` starts it next to the normal taskbar and changes nothing.
+> rough edges.
 
 ## What it does
 
@@ -99,7 +99,6 @@ Replacing a part of the system is only acceptable if it can never leave you with
 Download `smooth.exe` from the [latest release](https://github.com/fursonek/smooth/releases/latest). It is one file:
 
 ```
-smooth.exe --try        beside the Windows taskbar, no keys taken
 smooth.exe              the real thing
 smooth.exe --install    copies it to your programs, with a shortcut
 ```

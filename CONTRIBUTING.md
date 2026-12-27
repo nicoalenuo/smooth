@@ -8,10 +8,9 @@ Start with [docs/DESIGN.md](docs/DESIGN.md); it is short and says which rules mu
 
 ```
 cargo build -p smooth-shell --profile fast     builds in seconds, runs like the release
-target\fast\smooth.exe --try                   beside your taskbar, no keys taken
 ```
 
-Please use `--try` while working. If you do hide the taskbar and something goes wrong, `smooth --restore` brings it back.
+If something goes wrong while the taskbar is hidden, `smooth --restore` brings it back.
 
 ## Before you send a change
 
@@ -40,7 +39,7 @@ cargo test --workspace
 
 ## Reporting a problem
 
-Say which build of Windows you have (`winver`), how many screens and at what scaling, and whether it also happens with `--try`. If Smooth ended by itself,
+Say which build of Windows you have (`winver`), and how many screens and at what scaling. If Smooth ended by itself,
 add `%LOCALAPPDATA%\Smooth\crash.txt`.
 
 ## Licence

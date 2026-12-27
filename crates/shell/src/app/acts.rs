@@ -227,10 +227,6 @@ impl App {
     }
 
     pub fn copy(&self, t: &str) -> bool {
-        // Automatic checks leave the user's clipboard alone.
-        if self.run.hands_off {
-            return true;
-        }
         clipboard::write(self.link_host(), &clipboard::Clip::Text(t.into()))
     }
     /// Enter in a field, or the button next to it.

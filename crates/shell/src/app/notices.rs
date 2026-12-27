@@ -106,9 +106,7 @@ impl App {
         let before = if self.screens.iter().any(|s| s.input == front) { self.before } else { front };
         self.close(false);
         self.before = before;
-        if !self.run.hands_off {
-            crate::win::focus(h);
-        }
+        crate::win::focus(h);
         self.st.drafts.insert(Field::Reply(key), TextBox::default());
         if let Some((old, _)) = self.replying.replace((key, w.note.clone())) {
             self.st.drafts.remove(&Field::Reply(old));

@@ -101,8 +101,7 @@ impl App {
                 if self.dropped {
                     self.still_at_edge();
                 }
-                // Automatic checks only pretend to have a pointer, so Windows says it is not here.
-                if matches!(self.grab, Grab::None) && !self.run.hands_off {
+                if matches!(self.grab, Grab::None) {
                     if let Some(n) = self.index(h) {
                         self.point(n, None);
                     }
@@ -297,9 +296,7 @@ impl App {
         self.dirty |= topic::VIEW;
         let Some((win, to)) = self.shown.cargo.take().and_then(|c| Some((c.win, c.to?))) else { return };
         if wins::move_to(win, &to) {
-            if !self.run.hands_off {
-                wins::front(win);
-            }
+            wins::front(win);
             self.after(Tick::Windows, 200);
         } else {
             self.say(tr("This window stays where it is"), tr("It runs as administrator, so Windows does not let others move it."));
@@ -1324,9 +1321,7 @@ impl App {
     fn keep_open(&mut self, h: isize) {
         self.soft = false;
         self.cancel(Tick::Unhover);
-        if !self.run.hands_off {
-            win::focus(h);
-        }
+        win::focus(h);
     }
 
     // Dragging from other programs.

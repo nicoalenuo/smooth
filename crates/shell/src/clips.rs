@@ -114,10 +114,6 @@ impl App {
 
     /// Put it on the clipboard, if it is still there.
     fn put(&mut self, k: &StashKind) -> bool {
-        // Automatic checks leave the user's clipboard alone.
-        if self.run.hands_off {
-            return true;
-        }
         let clip = match k {
             StashKind::Text(t) => Some(clipboard::Clip::Text(t.clone())),
             StashKind::Files(f) => Some(f.iter().filter(|f| std::path::Path::new(f).exists()).cloned().collect::<Vec<_>>()).filter(|f| !f.is_empty()).map(clipboard::Clip::Files),
@@ -159,7 +155,7 @@ impl App {
         let away = !self.motion.flight().is_zero();
         let until = now + Duration::from_secs(self.st.look.seconds as u64) + self.motion.flight();
         self.st.say_shot(Shot { id, until, away });
-        self.flight = away.then(|| Flight { picture: b, at: self.pointer(), width: 230.0, fresh: true });
+        self.flight = away.then(|| Flight { picture: b, at: util::cursor(), width: 230.0, fresh: true });
         self.dirty |= topic::PILL | topic::NOTES;
     }
     /// The pill knows where the picture goes, so off it flies.
@@ -273,16 +269,16 @@ impl App {
             self.stop_flight();
             self.dirty |= topic::PILL;
         }
-        self.taking = Some(Taking { id, look: Bitmap::new(pw, ph, bgra), size: (w, h), face, at: self.pointer(), when: Instant::now(), speed: 0.0, lean: 0.0 });
+        self.taking = Some(Taking { id, look: Bitmap::new(pw, ph, bgra), size: (w, h), face, at: util::cursor(), when: Instant::now(), speed: 0.0, lean: 0.0 });
         self.aside();
         self.hang();
-        if self.run.hands_off || !take::start(&self.link, load) {
+        if !take::start(&self.link, load) {
             self.taken(false);
         }
     }
     /// The pointer goes somewhere with it.
     pub fn drag_on(&mut self) {
-        let (at, calm) = (self.pointer(), self.motion.flight().is_zero());
+        let (at, calm) = (util::cursor(), self.motion.flight().is_zero());
         let Some(t) = self.taking.as_mut().filter(|t| t.at != at) else { return };
         let secs = t.when.elapsed().as_secs_f32().max(0.001);
         // Smoothed over some 50 ms, because single steps of a mouse say little.
@@ -328,7 +324,7 @@ impl App {
                 self.drop_shot();
             } else {
                 self.st.shot = Some(Shot { until: Instant::now() + AGAIN, away: back.is_some(), ..s });
-                self.flight = back.map(|picture| Flight { picture, at: self.pointer(), width: t.size.0, fresh: false });
+                self.flight = back.map(|picture| Flight { picture, at: util::cursor(), width: t.size.0, fresh: false });
                 self.dirty |= topic::PILL | topic::NOTES;
             }
         }

@@ -132,22 +132,10 @@ pub struct Services {
     pub loader: Loader,
 }
 
-/// How it was started.
-#[derive(Clone, Copy, Default)]
-pub struct Run {
-    /// Beside the Windows taskbar: no keys taken, nothing hidden.
-    pub trial: bool,
-    /// Never take the keyboard; for automatic checks.
-    pub hands_off: bool,
-    /// Only on these screens: the first is bit 0. None of them means whatever the settings say.
-    pub screens: u32,
-}
-
 pub struct App {
     pub gfx: Rc<Gfx>,
     pub st: State,
     pub motion: Motion,
-    pub run: Run,
     pub link: Link,
     rx: Receiver<Msg>,
     host: isize,
@@ -245,7 +233,7 @@ pub fn file(name: &str) -> PathBuf {
 }
 
 impl App {
-    pub fn new(run: Run) -> Result<App> {
+    pub fn new() -> Result<App> {
         let _ = std::fs::create_dir_all(util::data_dir());
         let cfg = Config::load(&file("config.toml"));
         let look = util::system_look();
@@ -274,7 +262,6 @@ impl App {
             gfx,
             st,
             motion: Motion::default(),
-            run,
             link,
             rx,
             host,
@@ -353,7 +340,7 @@ impl App {
             a.at(t, now);
         }
         crate::install::refresh();
-        if !a.st.cfg.general.welcomed && !run.hands_off {
+        if !a.st.cfg.general.welcomed {
             a.open(What::Welcome(0), None, None);
         }
         Ok(a)
@@ -431,7 +418,7 @@ impl App {
         self.hush();
         self.check_reply();
         // Shown twice they would be a nuisance. Those we cannot read Windows has to show, and over something full screen it decides.
-        os::banner::hide(self.st.cfg.alerts.in_pill && !self.st.notes_denied && !self.full() && !self.run.trial && !self.run.hands_off);
+        os::banner::hide(self.st.cfg.alerts.in_pill && !self.st.notes_denied && !self.full());
         let now = Instant::now();
         if self.screens.iter().any(|s| s.behind.is_some_and(|t| now >= t)) {
             self.dirty |= topic::CLOCK;
@@ -637,7 +624,7 @@ impl App {
             // The pointer may be here before the news that the window was let go of. If that never comes, never mind.
             Tick::Reveal if std::mem::take(&mut self.held) => self.after(Tick::Reveal, 300),
             Tick::Reveal => {
-                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s) && s.calls(self.pointer().0 - s.m.x)) {
+                if let Some(s) = self.screens.iter().find(|s| s.side != Side::Here && !self.covered.contains(&s.m.id) && self.at_edge(s) && s.calls(util::cursor().0 - s.m.x)) {
                     self.revealed = Some(s.m.id);
                     self.look_around();
                 }
@@ -763,9 +750,7 @@ impl App {
             Ev::Drive(..) => {}
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
-                if !self.run.trial {
-                    taskbar::cover_again();
-                }
+                taskbar::cover_again();
                 tray::restarted();
                 for s in &mut self.screens {
                     s.forget_strip();
@@ -909,10 +894,8 @@ impl App {
             wins::Change::Foreground => self.tray_foreground(false),
             wins::Change::Moved => self.after(Tick::Look, 60),
             wins::Change::Taskbar => {
-                if !self.run.trial {
-                    taskbar::cover();
-                    self.after(Tick::Cover, 300);
-                }
+                taskbar::cover();
+                self.after(Tick::Cover, 300);
             }
         }
     }
@@ -973,12 +956,11 @@ impl App {
     }
 
     fn monitors(&self) -> Vec<util::Monitor> {
-        let all = util::monitors();
-        match self.run.screens {
-            0 if self.st.cfg.bar.all_screens => all,
-            0 => all.into_iter().take(1).collect(),
-            bits => all.into_iter().enumerate().filter(|(n, _)| bits >> n & 1 == 1).map(|m| m.1).collect(),
+        let mut all = util::monitors();
+        if !self.st.cfg.bar.all_screens {
+            all.truncate(1);
         }
+        all
     }
     fn build(&mut self) -> Result<()> {
         self.screens.clear();
@@ -1025,7 +1007,7 @@ impl App {
         } else {
             self.after(Tick::Display, 2000);
             self.failed += 1;
-            if self.failed == GIVE_BACK && !self.run.trial {
+            if self.failed == GIVE_BACK {
                 // Nothing to show, so nobody should have to do without the real one.
                 keys::stop();
                 tray::stop();
@@ -1039,8 +1021,7 @@ impl App {
     /// Hide the taskbar, take the keys: whatever the settings say.
     pub fn take_over(&mut self) {
         let g = &self.st.cfg.general;
-        let on = !self.run.trial;
-        let (win, volume) = (on && g.win_key, on && g.media_keys);
+        let (win, volume) = (g.win_key, g.media_keys);
         keys::WIN.store(win, Relaxed);
         keys::VOLUME.store(volume, Relaxed);
         if win || volume {
@@ -1048,13 +1029,13 @@ impl App {
         } else {
             keys::stop();
         }
-        if on && g.replace_taskbar {
+        if g.replace_taskbar {
             taskbar::hide();
             self.after(Tick::Cover, 500);
             // Better before there is a tray host of ours in between, but not at any price.
             taskbar::finish(Duration::from_millis(300));
             tray::start(self.link.post(Msg::Tray));
-        } else if on {
+        } else {
             tray::stop();
             taskbar::give_back(Duration::ZERO);
             self.st.tray.clear();
@@ -1066,7 +1047,7 @@ impl App {
     /// Keep maximised windows off the bar.
     fn reserve(&mut self) {
         let c = &self.st.cfg;
-        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar && !self.run.trial;
+        let on = c.bar.reserve_space && c.bar.hide == Hide::Never && c.general.replace_taskbar;
         for s in &mut self.screens {
             s.reserve(&self.st, on);
         }
@@ -1180,22 +1161,14 @@ impl App {
             }
         }
     }
-    /// Where the pointer is on the desktop. Automatic checks only pretend to have one.
-    pub fn pointer(&self) -> (i32, i32) {
-        if self.run.hands_off {
-            self.last
-        } else {
-            util::cursor()
-        }
-    }
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
     pub fn depth(&self, s: &Overlay) -> Option<i32> {
-        let (x, y) = self.pointer();
+        let (x, y) = util::cursor();
         (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
     }
     /// Where along the bar the pointer is, if it is on that screen.
     fn along(&self, s: &Overlay) -> Option<f32> {
-        let (x, y) = self.pointer();
+        let (x, y) = util::cursor();
         (util::monitor_at(x, y) == s.m.id).then(|| s.point(x - s.m.x, 0).0)
     }
     pub fn at_edge(&self, s: &Overlay) -> bool {
@@ -1210,7 +1183,7 @@ impl App {
     }
     /// Is the pointer where it keeps the bar on show? Notifications reach further into the screen than the bar.
     fn near(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale || s.among(self.pointer()))
+        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale || s.among(util::cursor()))
     }
 
     /// Is the bar or a panel on show?
@@ -1304,15 +1277,13 @@ impl App {
             self.prepare(&what);
         }
         self.dirty |= topic::VIEW;
-        if !self.run.hands_off {
-            if let Some(h) = self.screen(monitor).map(|s| s.input) {
-                let front = wins::foreground();
-                if front != h {
-                    if !self.screens.iter().any(|s| s.input == front) {
-                        self.before = front;
-                    }
-                    win::focus(h);
+        if let Some(h) = self.screen(monitor).map(|s| s.input) {
+            let front = wins::foreground();
+            if front != h {
+                if !self.screens.iter().any(|s| s.input == front) {
+                    self.before = front;
                 }
+                win::focus(h);
             }
         }
     }
@@ -1414,12 +1385,10 @@ impl App {
         self.focus = None;
         self.shown.menu = Some(Panel { what, monitor, from: rect(x, y, 0.0, 0.0) });
         self.dirty |= topic::VIEW;
-        if !self.run.hands_off {
-            if let Some(h) = self.screen(monitor).map(|s| s.input) {
-                if wins::foreground() != h {
-                    self.before = wins::foreground();
-                    win::focus(h);
-                }
+        if let Some(h) = self.screen(monitor).map(|s| s.input) {
+            if wins::foreground() != h {
+                self.before = wins::foreground();
+                win::focus(h);
             }
         }
     }
@@ -1516,7 +1485,7 @@ impl App {
     }
     fn leave(&mut self) {
         self.save();
-        if self.hush == Some(true) && !self.run.hands_off {
+        if self.hush == Some(true) {
             os::quiet::set(false);
         }
         os::banner::hide(false);
@@ -1524,9 +1493,7 @@ impl App {
         keys::stop();
         tray::stop();
         self.screens.clear();
-        if !self.run.trial {
-            taskbar::give_back(Duration::from_secs(2));
-        }
+        taskbar::give_back(Duration::from_secs(2));
     }
 
     // For the parts of the program that live in other files.
@@ -1537,13 +1504,13 @@ impl App {
 }
 
 /// Start the interface and stay in it until the end.
-pub fn start(run: Run) -> Result<()> {
+pub fn start() -> Result<()> {
     unsafe { RoInitialize(RO_INIT_SINGLETHREADED)? };
     // Animations need it for as long as the thread runs.
     let _queue =
         unsafe { CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA })? };
     // For dragging things onto the bar.
     unsafe { windows::Win32::System::Ole::OleInitialize(None)? };
-    App::new(run)?.main_loop();
+    App::new()?.main_loop();
     Ok(())
 }

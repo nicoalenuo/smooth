@@ -27,9 +27,7 @@ impl App {
     pub fn set_quiet(&mut self, on: bool) {
         self.st.quiet = on;
         self.dirty |= topic::VIEW;
-        if !self.run.hands_off {
-            util::thread("quiet", move || os::quiet::set(on));
-        }
+        util::thread("quiet", move || os::quiet::set(on));
     }
     /// Do not disturb for as long as its timer runs. What was on before stays on.
     pub(super) fn hush(&mut self) {
