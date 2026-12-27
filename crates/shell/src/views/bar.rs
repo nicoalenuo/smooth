@@ -58,6 +58,10 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
         }
         self.x += w;
     }
+    /// What is before a picture, a ring or a button at an end, and after it: as much as above and below it.
+    fn lead(&mut self, wide: f32) {
+        self.gap((self.h - wide) / 2.0);
+    }
     fn gap(&mut self, w: f32) {
         self.x += w;
     }
@@ -385,9 +389,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Timer => return timer(f, st),
         Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 17.0, c.text)),
         Island::Batteries => {
-            // As far from the ends as from the top, so that one alone sits in the middle of a circle.
             for (n, (d, b)) in charged(st).enumerate() {
-                f.gap(if n == 0 { 6.0 } else { 7.0 });
+                if n == 0 {
+                    f.lead(28.0);
+                } else {
+                    f.gap(7.0);
+                }
                 f.add(28.0, |ui, r| {
                     let col = if b <= 15 {
                         c.bad
@@ -401,7 +408,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 });
             }
             if f.x > 0.0 {
-                f.gap(6.0);
+                f.lead(28.0);
             }
             return;
         }
@@ -482,7 +489,10 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         _ => {}
     }
-    f.gap(10.0);
+    match i {
+        Island::System => f.lead(24.0),
+        _ => f.gap(10.0),
+    }
     match i {
         Island::System => {
             let s = &st.stats;
@@ -674,7 +684,7 @@ pub fn shot_place(st: &State) -> Option<Rect> {
 fn timer(f: &mut Flow, st: &State) {
     let (c, Some(t)) = (f.c, st.timer()) else { return };
     let left = t.left().as_secs_f32();
-    f.gap(8.0);
+    f.lead(28.0);
     f.add(28.0, |ui, r| {
         ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, left / t.total.max(1) as f32, if t.paused.is_some() { c.dim } else { c.accent }, c.track);
         ui.p.icon(if t.focus { g::FOCUS } else { g::TIMER }, r, 11.0, c.dim);
@@ -692,7 +702,7 @@ fn timer(f: &mut Flow, st: &State) {
         let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
         ui.icon_button(r.center(space::KEY, space::KEY), gl, l, Act::TimerPause(t.id)).glow = Some(space::KEY / 2.0);
     });
-    f.gap(4.0);
+    f.lead(space::KEY);
 }
 
 /// The longest song that is shown whole.
@@ -704,7 +714,7 @@ fn song_width(sh: &Shared, t: &smooth_platform::media::Track) -> f32 {
 fn music(f: &mut Flow, st: &State) {
     let c = f.c;
     let Some(t) = &st.track else { return };
-    f.gap(8.0);
+    f.lead(30.0);
     // The covers of the other players look out from behind, so that one can tell there are more.
     let others = super::music::others(st);
     let more = others.len().min(2);
@@ -760,7 +770,7 @@ fn music(f: &mut Flow, st: &State) {
         let (gl, l) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
         ui.icon_button(r.center(space::KEY, space::KEY), gl, l, Act::Media(smooth_platform::media::Cmd::Toggle)).glow = Some(space::KEY / 2.0);
     });
-    f.gap(7.0);
+    f.lead(space::KEY);
 }
 
 /// How loud it is, or one app.
@@ -860,10 +870,15 @@ fn pill(f: &mut Flow, st: &State) {
         Pill::Volume => volume(f, st),
         Pill::Hint => {
             let Some(h) = &st.hint else { return };
-            f.gap(EDGE);
             match st.cover.as_ref().filter(|_| matches!(h.act, Act::Toggle(What::Music))) {
-                Some(cover) => f.add(26.0, |ui, r| ui.p.image(&cover.1, r.center(26.0, 26.0), space::ROUND, 1.0)),
-                None => f.icon(h.glyph, 16.0, c.text),
+                Some(cover) => {
+                    f.lead(26.0);
+                    f.add(26.0, |ui, r| ui.p.image(&cover.1, r.center(26.0, 26.0), space::ROUND, 1.0));
+                }
+                None => {
+                    f.gap(EDGE);
+                    f.icon(h.glyph, 16.0, c.text);
+                }
             }
             f.gap(space::GAP);
             let w = f.sh.measure(&h.text, font::BODY, 600, None).0.min(240.0).ceil() + 1.0;

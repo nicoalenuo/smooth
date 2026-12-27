@@ -508,8 +508,9 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.p.fill(r, space::ROUND, if on { self.c.raised } else { self.c.well });
         let mut a = r.inset(space::ROW, 0.0);
         if let Some(gl) = glyph {
-            self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
-            a.cut_left(8.0);
+            // As far from the side as from above and below.
+            self.p.icon(gl, rect(r.x, r.y, r.h, r.h), 15.0, self.c.dim);
+            a.cut_left(26.0);
         }
         let s = self.spot(r, placeholder, space::ROUND, Act::Field(f));
         s.role = Role::Field;
