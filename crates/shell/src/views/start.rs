@@ -11,7 +11,9 @@ const FIELD: f32 = 42.0;
 const COLS: usize = 6;
 const TILE: f32 = 84.0;
 /// The part below the line: who is signed in, and the buttons. They are in the middle of it.
-const FOOT: f32 = 56.0;
+const FOOT: f32 = 2.0 * PAD + space::SIGN;
+/// Below the last result.
+const SLACK: f32 = space::slack(space::LINE, space::SIGN);
 pub const ROWS: usize = 7;
 const CHIPS: f32 = 30.0;
 /// Where it says that there is nothing.
@@ -47,7 +49,7 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let list = tall(st, pinned(st).len().div_ceil(COLS).clamp(1, 3), 5.5);
     let whole = PAD + FIELD + GAP + list + FOOT;
     // What is found takes the place it needs.
-    let whole = if searching(st) { PAD + FIELD + GAP + CHIPS + GAP + found(st) + PAD } else { whole };
+    let whole = if searching(st) { PAD + FIELD + GAP + CHIPS + GAP + found(st) + PAD - SLACK } else { whole };
     (W.min(ctx.w - 24.0), whole.min(ctx.h - 24.0))
 }
 
@@ -58,6 +60,7 @@ pub fn draw(ui: &mut Ui) {
     ui.field(top, Field::Search, tr("Search apps, files and settings"), Some(g::SEARCH), font::TITLE);
     a.cut_top(GAP);
     if searching(st) {
+        a.h += SLACK;
         return results(ui, a);
     }
     // Down to the edge of the panel, so that there is as much above the buttons as below them.

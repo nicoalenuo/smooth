@@ -21,7 +21,7 @@ pub const PREVIEW: (f32, f32) = (230.0, 170.0);
 pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
     let max = ctx.h - 90.0;
     match w {
-        What::Weather => (space::WIDE, PAD * 2.0 + NAME + NOW + RULE + HOURS + RULE + 5.0 * DAY_ROW),
+        What::Weather => (space::WIDE, PAD * 2.0 + NAME + NOW + RULE + HOURS + RULE + 5.0 * DAY_ROW - space::slack(DAY_ROW, 16.0)),
         What::Windows(id) => {
             let n = st.windows_on(id, ctx.monitor).len().max(1);
             let cols = n.min(4) as f32;
@@ -31,7 +31,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(i) => match i {
             Island::Timer => (space::WIDE, (PAD * 2.0 + NAME + super::home::timers_height(st)).min(max)),
             Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st)).min(max)),
-            Island::Network => (space::WIDE, PAD * 2.0 + NAME + TRAFFIC + GAP + 44.0),
+            Island::Network => (space::WIDE, PAD * 2.0 + NAME + TRAFFIC + GAP + 40.0),
             Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) }).min(max).min(620.0)),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
@@ -63,7 +63,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let (st, c) = (ui.st, ui.c);
     let mut a = ui.panel();
     let i = match w {
-        What::Weather => return weather(ui, a),
+        What::Weather => return weather(ui, ui.panel_to(space::slack(DAY_ROW, 16.0))),
         What::Windows(id) => return app_windows(ui, id),
         What::Carried(h) => {
             if let Some(w) = st.wins.iter().find(|w| w.hwnd == *h) {

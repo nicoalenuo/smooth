@@ -16,6 +16,11 @@ const LIST: f32 = 3.0 * 62.0;
 const USE: f32 = space::LINE;
 /// An event of the day.
 const EVENT: f32 = 34.0;
+/// How tall the mark next to it is.
+const MARK: f32 = 16.0;
+/// A week of the calendar, and the light on one of its days.
+const DAY: f32 = 40.0;
+const DAY_LIT: f32 = 36.0;
 
 fn tabs(st: &State) -> Vec<Tab> {
     let h = &st.cfg.home;
@@ -62,21 +67,34 @@ fn cards(st: &State) -> Vec<(Card, f32)> {
             let used = uses(st).len() as f32 * USE;
             tab(st).map(|_| list_head(st) + LIST + used).or((used > 0.0).then_some(used))
         }
-        Card::Calendar => h.calendar.then(|| 34.0 + 22.0 + weeks(st) as f32 * 40.0 + agenda_height(st)),
+        Card::Calendar => h.calendar.then(|| 34.0 + 22.0 + weeks(st) as f32 * DAY + agenda_height(st)),
     };
     h.cards.iter().filter_map(|c| Some((*c, tall(*c)?))).collect()
+}
+
+/// What is empty at the end of the last part.
+fn slack(st: &State, ctx: Ctx) -> f32 {
+    if super::quick::tray_height(st, ctx).is_some() {
+        return super::quick::TRAY_SLACK;
+    }
+    match cards(st).last().map(|c| c.0) {
+        Some(Card::Calendar) if agenda_height(st) > 0.0 => space::slack(EVENT, MARK),
+        Some(Card::Calendar) => space::slack(DAY, DAY_LIT),
+        Some(Card::Lists) if tab(st).is_none() => space::slack(USE, space::SIGN),
+        _ => 0.0,
+    }
 }
 
 /// The day and the time, at the top.
 const NOW: f32 = 40.0;
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    (W, (2.0 * PAD + NOW + cards(st).iter().map(|c| c.1).chain(super::quick::tray_height(st, ctx)).map(|h| RULE + h).sum::<f32>()).min(ctx.h - 24.0))
+    (W, (2.0 * PAD + NOW + cards(st).iter().map(|c| c.1).chain(super::quick::tray_height(st, ctx)).map(|h| RULE + h).sum::<f32>() - slack(st, ctx)).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
     let (st, c) = (ui.st, ui.c);
-    let mut a = ui.panel();
+    let mut a = ui.panel_to(slack(st, ui.ctx));
     let mut now = a.cut_top(NOW).inset(ROW, 0.0);
     let time = st.clock(minutes(st.now));
     let w = ui.p.measure(&time, font::BIG, 600).ceil() + 4.0;
@@ -364,10 +382,10 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, font::SMALL, 400, c.faint);
     }
     for week in 0..weeks(st) {
-        for (i, r) in a.cut_top(40.0).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
+        for (i, r) in a.cut_top(DAY).inset(0.0, 1.0).columns(7, 4.0).into_iter().enumerate() {
             let d = first.add((week * 7 + i) as i64);
             let on = d == st.day;
-            let q = r.center(36.0, 36.0);
+            let q = r.center(DAY_LIT, DAY_LIT);
             if on {
                 ui.p.fill(q, space::ROUND, c.accent);
             }
@@ -394,7 +412,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         let mut r = a.cut_top(EVENT).inset(ROW, 0.0);
         let all_day = end - start >= 86400 || minutes(*start) == 0 && end > start && minutes(*end) == 0;
         let past = if all_day { st.day < today } else { *end.max(start) < st.now };
-        ui.p.fill(rect(r.x, r.cy() - 8.0, 3.0, 16.0), 1.5, if past { c.faint } else { c.accent });
+        ui.p.fill(rect(r.x, r.cy() - MARK / 2.0, 3.0, MARK), 1.5, if past { c.faint } else { c.accent });
         r.cut_left(13.0);
         let when = if all_day { tr("All day").to_string() } else { clock(minutes(*start), st.look.h24) };
         ui.text(&when, r.cut_left(62.0), font::SMALL, 400, c.dim);

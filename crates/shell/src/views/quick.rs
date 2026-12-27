@@ -20,6 +20,7 @@ const SLIDER: f32 = 36.0;
 /// The name of a page and what follows it.
 const HEAD: f32 = space::HEAD + GAP;
 const TRAY: f32 = 42.0;
+pub(super) const TRAY_SLACK: f32 = space::slack(TRAY, 16.0);
 const TRAY_COLS: usize = 8;
 const LINE: f32 = 24.0;
 /// Where a page says why there is no list.
@@ -83,19 +84,31 @@ fn brightness_never_controls_a_different_screen() {
     assert_eq!(brightness(&st, ctx).unwrap().level, 0.3);
 }
 
+/// What is empty at the end of each page.
+fn slack(st: &State, q: Quick) -> f32 {
+    match q {
+        Quick::Main if foot(st).is_some() => space::slack(LINE, 16.0),
+        Quick::Main => space::slack(SLIDER, 16.0),
+        // Below its slider, or below the line that says that there is nothing.
+        Quick::Sound if !st.sound.sessions.is_empty() => space::SLIDER,
+        Quick::Sound => space::slack(space::LINE, 20.0),
+        _ => 0.0,
+    }
+}
+
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let h = match q {
         Quick::Main => {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let foot = if foot(st).is_some() { GAP + LINE } else { 0.0 };
             let tiles = st.cfg.quick.tiles.len().div_ceil(COLS) as f32 * (TILE + GAP);
-            PAD * 2.0 + tiles + sliders * SLIDER + foot
+            PAD * 2.0 + tiles + sliders * SLIDER + foot - slack(st, q)
         }
         Quick::Wifi | Quick::Bluetooth => {
             let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
             (PAD * 2.0 + HEAD + if list > 0.0 { list } else { NOTHING } + GAP + space::BUTTON).min(480.0)
         }
-        Quick::Sound => (PAD * 2.0 + HEAD + sound_height(st)).min(620.0),
+        Quick::Sound => (PAD * 2.0 + HEAD + sound_height(st) - slack(st, q)).min(620.0),
         Quick::Power => {
             let battery = if st.battery.is_some() { 64.0 + GAP } else { 0.0 };
             let mode = if st.mode.is_some() { space::LABEL + space::BUTTON + GAP } else { 0.0 };
@@ -107,7 +120,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
 }
 
 pub fn draw(ui: &mut Ui, q: Quick) {
-    let a = ui.panel();
+    let a = ui.panel_to(slack(ui.st, q));
     match q {
         Quick::Main => main(ui, a),
         Quick::Wifi => wifi(ui, a),

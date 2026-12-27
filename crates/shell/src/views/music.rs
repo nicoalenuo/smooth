@@ -40,9 +40,8 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, mut a) = (ui.st, ui.panel());
     // What is below the last cover is part of its row.
-    a.h += ROW;
+    let (st, mut a) = (ui.st, ui.panel_to(ROW));
     ui.head(&mut a, tr("Music"), None);
     if players(st).next().is_none() {
         return ui.empty(a, g::PLAY, tr("Nothing is playing"), "");
