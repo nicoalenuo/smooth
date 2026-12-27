@@ -138,8 +138,6 @@ impl App {
             // From here on Windows tells when it leaves.
             return self.cancel(Tick::Dropped);
         }
-        let x = self.screens[n].point(self.last.0 - self.screens[n].m.x, 0).0;
-        self.screens[n].touched(&self.st, self.motion, x);
         self.after(Tick::Reveal, 30);
     }
     fn moved(&mut self, h: isize, x: i32, y: i32) {

@@ -203,6 +203,10 @@ fn controls(d: &IMMDevice) -> Result<Vec<Control>> {
             if c.GetState().is_ok_and(|s| s == AudioSessionStateExpired) {
                 continue;
             }
+            // We only listen, see `capture`: there is nothing to make louder.
+            if c.GetProcessId().is_ok_and(|p| p == std::process::id()) {
+                continue;
+            }
             let exe = if c.IsSystemSoundsSession().0 == 0 { String::new() } else { c.GetProcessId().ok().and_then(process_path).unwrap_or_default() };
             if exe.is_empty() && c.IsSystemSoundsSession().0 != 0 {
                 continue;
@@ -416,7 +420,9 @@ fn capture(me: u32, post: &Post<[f32; BANDS]>) -> Result<()> {
         let c: IAudioClient = d.Activate(CLSCTX_ALL, None)?;
         let f = c.GetMixFormat()?;
         let (channels, rate, bits) = ((*f).nChannels as usize, (*f).nSamplesPerSec as f32, (*f).wBitsPerSample);
-        let r = c.Initialize(AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_LOOPBACK, 2_000_000, 0, f, None);
+        // Windows takes whoever listens for a program with sound, and would have a slider for it.
+        let how = AUDCLNT_STREAMFLAGS_LOOPBACK | AUDCLNT_SESSIONFLAGS_DISPLAY_HIDE | AUDCLNT_SESSIONFLAGS_EXPIREWHENUNOWNED;
+        let r = c.Initialize(AUDCLNT_SHAREMODE_SHARED, how, 2_000_000, 0, f, None);
         CoTaskMemFree(Some(f as _));
         r?;
         // The shared mix is always 32-bit float.
