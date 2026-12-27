@@ -716,6 +716,10 @@ impl Overlay {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
         }
+        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).filter_map(|b| self.lintel(st, &b.1)) {
+            let r = px(s, k);
+            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
+        }
         if let Some(r) = self.catcher().filter(|_| st.carried || st.catches(self.m.id).is_some()) {
             // What is dragged is felt from further away than a click, or the clock could not see it come.
             let r = px(r.inset(-REACH, -REACH), k);
@@ -742,6 +746,11 @@ impl Overlay {
         }
     }
 
+    /// What is above the name of a panel that has grown out of the bar at the top of the screen.
+    fn lintel(&self, st: &State, s: &Surface) -> Option<Rect> {
+        let grown = !matches!(s.what, What::Island(_)) && self.bar.iter().any(|b| std::ptr::eq(&b.1, s));
+        (grown && st.cfg.bar.edge == Edge::Top).then(|| rect(s.rect.x, 0.0, s.rect.w, s.rect.y + space::SIDE))
+    }
     /// The places whose list changed under its chrome since anyone asked.
     pub fn swapped(&mut self) -> Vec<Slot> {
         let mut out = vec![];
@@ -797,7 +806,9 @@ impl Overlay {
                 let reach = matches!(f.what, What::Island(_) | What::Note(_)).then(|| self.to_the_edge(st, f))?;
                 reach.contains(x, y).then(|| ((x - f.rect.x).min(f.rect.w - 1.0), f.rect.h / 2.0))
             };
-            let (lx, ly) = f.local(x, y).or_else(below)?;
+            // The same of a panel that has grown out of one, down to its name. Where it was opened it can be closed.
+            let above = || self.lintel(st, f).filter(|r| r.contains(x, y)).map(|r| (x - r.x, space::SIDE + 1.0));
+            let (lx, ly) = above().or_else(|| f.local(x, y)).or_else(below)?;
             Some((s, f.page.hit(lx, ly)))
         })
     }

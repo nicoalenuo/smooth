@@ -92,8 +92,8 @@ fn brightness_never_controls_a_different_screen() {
 /// What is empty at the beginning and the end of each page.
 fn slack(st: &State, q: Quick) -> (f32, f32) {
     match q {
-        Quick::Main if foot(st).is_some() => (0.0, space::slack(LINE, 10.0)),
-        Quick::Main => (0.0, space::slack(SLIDER, 12.0)),
+        Quick::Main if foot(st).is_some() => (space::HEAD_SLACK, space::slack(LINE, 10.0)),
+        Quick::Main => (space::HEAD_SLACK, space::slack(SLIDER, 12.0)),
         _ => (space::HEAD_SLACK, page_slack(st, q)),
     }
 }
@@ -130,7 +130,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let sliders = 1.0 + brightness(st, ctx).is_some() as u8 as f32;
             let foot = if foot(st).is_some() { GAP + LINE } else { 0.0 };
             let tiles = st.cfg.quick.tiles.len().div_ceil(COLS) as f32 * (TILE + GAP);
-            whole + tiles + sliders * SLIDER + foot
+            whole + HEAD + tiles + sliders * SLIDER + foot
         }
         Quick::Wifi | Quick::Bluetooth => {
             let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
@@ -169,7 +169,6 @@ fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>, (se
     let mut h = ui.head(a, title, Some(Act::Open(What::Quick(Quick::Main))));
     ui.gear(&mut h, settings, Act::Url(page.into()));
     if let Some((on, act)) = switch {
-        h.cut_right(space::AFTER);
         ui.head_toggle(&mut h, on, title, act);
     }
 }
@@ -295,6 +294,8 @@ fn tile(ui: &mut Ui, r: Rect, t: Switch) {
 
 fn main(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
+    let mut h = ui.head(&mut a, tr("Quick settings"), None);
+    ui.gear(&mut h, tr("Windows settings"), Act::Url("ms-settings:".into()));
     for row in st.cfg.quick.tiles.chunks(COLS) {
         for (t, r) in row.iter().zip(a.cut_top(TILE).inset(ROW, 0.0).columns(COLS, GAP)) {
             let from = ui.out.spots.len();

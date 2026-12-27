@@ -35,7 +35,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) } - limits_slack(st)).min(max).min(620.0)),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
-                (n.min(5) as f32 * 84.0 + 2.0 * TILES, (n.div_ceil(5) as f32 * 86.0 + 2.0 * TILES).min(max))
+                (n.min(5) as f32 * 84.0 + 2.0 * TILES, (PAD + NAME - 2.0 + n.div_ceil(5) as f32 * 86.0 + TILES).min(max))
             }
             _ => (300.0, 200.0),
         },
@@ -112,10 +112,11 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         Island::Ai => limits(ui, a),
         Island::Apps => {
+            ui.head(&mut a, tr("More apps"), None);
             let tasks = st.tasks_on(ui.ctx.monitor);
             let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
             for (n, t) in rest.iter().enumerate() {
-                let r = rect(TILES + (n % 5) as f32 * 84.0, TILES + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
+                let r = rect(TILES + (n % 5) as f32 * 84.0, a.y - 2.0 + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
                 let name = st.app_name(&t.id);
                 let s = ui.spot(r, &name, ROUND, Act::App(t.id.clone()));
                 s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));

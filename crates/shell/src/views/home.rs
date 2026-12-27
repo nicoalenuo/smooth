@@ -91,35 +91,30 @@ fn slack(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
             _ => 0.0,
         }
     };
-    (space::slack(TIME, 20.0), below)
+    (space::HEAD_SLACK, below)
 }
-
-/// The time and the day, at the top.
-const TIME: f32 = 40.0;
-const NOW: f32 = TIME + 18.0;
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
     let (above, below) = slack(st, sh, ctx);
-    (W, (2.0 * PAD + NOW + cards(st, sh).iter().map(|c| c.1).chain(super::quick::tray_height(st, ctx)).map(|h| PART + h).sum::<f32>() - above - below).min(ctx.h - 24.0))
+    let parts: f32 = cards(st, sh).iter().map(|c| c.1).chain(super::quick::tray_height(st, ctx)).map(|h| h + PART).sum();
+    // The first one is as close to the head as in every panel.
+    (W, (2.0 * PAD + space::HEAD + (space::GAP + parts - PART).max(0.0) - above - below).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, c, sh) = (ui.st, ui.c, ui.p.shared());
+    let (st, sh) = (ui.st, ui.p.shared());
     let mut a = ui.panel_in(slack(st, sh, ui.ctx));
-    let mut now = a.cut_top(NOW).inset(ROW, 0.0);
-    now.w += space::slack(KEY, 16.0);
+    let mut now = ui.head(&mut a, &st.clock(minutes(st.now)), None);
     if st.cfg.home.timer {
         if !st.timers.iter().any(|t| t.focus) {
-            ui.icon_button(now.cut_right(KEY).center(KEY, KEY), g::FOCUS, &format!("{} {FOCUS} min", tr("Do not disturb")), Act::Focus);
-            now.cut_right(NEXT);
+            ui.head_key(&mut now, g::FOCUS, &format!("{} {FOCUS} min", tr("Do not disturb")), Act::Focus);
         }
-        ui.icon_button(now.cut_right(KEY).center(KEY, KEY), g::TIMER, tr("Set a timer"), Act::Timing).role = Role::Toggle(st.timing);
+        ui.head_key(&mut now, g::TIMER, tr("Set a timer"), Act::Timing).role = Role::Toggle(st.timing);
     }
-    ui.text(&st.clock(minutes(st.now)), now.cut_top(TIME), font::CLOCK, 600, c.text);
-    ui.text(&capital(&long_date(st.today())), now, font::BODY, 400, c.dim);
+    ui.text(&capital(&long_date(st.today())), now, font::BODY, 400, ui.c.dim);
     for (card, tall) in cards(st, sh) {
-        a.cut_top(PART);
         let r = a.cut_top(tall);
+        a.cut_top(PART);
         let from = ui.out.spots.len();
         // The ground of the part, to take it by.
         ui.spot(r, "", 0.0, Act::None).glow = None;
@@ -131,7 +126,6 @@ pub fn draw(ui: &mut Ui) {
         ui.tile(from, r, space::ROUND, Tile::Card(card));
     }
     if let Some(tall) = super::quick::tray_height(st, ui.ctx) {
-        a.cut_top(PART);
         super::quick::background(ui, a.cut_top(tall));
     }
 }

@@ -10,8 +10,8 @@ const W: f32 = space::WIDE;
 const FIELD: f32 = 42.0;
 const COLS: usize = 6;
 const TILE: f32 = 84.0;
-/// The part below the line: who is signed in, and the buttons. They are in the middle of it.
-const FOOT: f32 = 2.0 * PAD + space::SIGN;
+/// Down to the list: the name, and the field for the search.
+const TOP: f32 = PAD - space::HEAD_SLACK + space::HEAD + GAP + FIELD + GAP;
 /// Below the last result.
 const SLACK: f32 = space::slack(space::LINE, space::SIGN);
 pub const ROWS: usize = 7;
@@ -46,46 +46,27 @@ fn tall(st: &State, pins: usize, apps: f32) -> f32 {
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
     let list = tall(st, pinned(st).len().div_ceil(COLS).clamp(1, 3), 5.5);
-    let whole = PAD + FIELD + GAP + list + FOOT;
+    let whole = TOP + list + PAD;
     // What is found takes the place it needs.
-    let whole = if searching(st) { PAD + FIELD + GAP + space::BUTTON + GAP + found(st) + PAD - SLACK } else { whole };
+    let whole = if searching(st) { TOP + space::BUTTON + GAP + found(st) + PAD - SLACK } else { whole };
     (W.min(ctx.w - 24.0), whole.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
-    let mut a = ui.panel();
+    let st = ui.st;
+    // The list goes on down to the edge of the panel.
+    let mut a = ui.panel_in((space::HEAD_SLACK, if searching(st) { SLACK } else { PAD }));
+    let mut h = ui.head(&mut a, tr("Start"), None);
+    // Behind a menu, so that no single click turns the computer off.
+    ui.head_key(&mut h, g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));
+    ui.gear(&mut h, tr("Windows settings"), Act::Url("ms-settings:".into()));
     let top = a.cut_top(FIELD).inset(space::ROW, 0.0);
     ui.field(top, Field::Search, tr("Search apps, files and settings"), Some(g::SEARCH), font::TITLE);
     a.cut_top(GAP);
     if searching(st) {
-        a.h += SLACK;
         return results(ui, a);
     }
-    // Down to the edge of the panel, so that there is as much above the buttons as below them.
-    a.h += PAD;
-    let mut foot = a.cut_bottom(FOOT);
-    ui.p.fill(rect(foot.x + space::ROW, foot.y, foot.w - 2.0 * space::ROW, 1.0), 0.0, c.line);
-    ui.out.body = Some((a, tall(st, pinned(st).len().div_ceil(COLS).max(1), listed(st).len() as f32)));
-
-    let me = foot.cut_left(260.0);
-    let pic = rect(me.x + space::ROW, me.cy() - space::SIGN / 2.0, space::SIGN, space::SIGN);
-    ui.p.circle(pic.cx(), pic.cy(), space::SIGN / 2.0, c.track);
-    let name = if st.user.is_empty() { &st.cfg.general.name } else { &st.user };
-    let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
-    ui.center(&initial, pic, font::SMALL, 600, c.text);
-    ui.text(name, rect(pic.right() + space::AFTER, me.y, me.right() - pic.right() - space::AFTER - space::ROW, me.h), font::BODY, 400, c.text);
-    ui.spot(rect(me.x, me.cy() - 20.0, me.w, 40.0), tr("Account settings"), ROUND, Act::Url("ms-settings:yourinfo".into()));
-    for (gl, l, act) in [
-        // Behind a menu, so that no single click turns the computer off.
-        (g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
-        (g::SETTINGS, tr("Windows settings"), Act::Url("ms-settings:".into())),
-    ] {
-        // Their signs, not the invisible buttons, end where the line does.
-        let b = foot.cut_right(36.0);
-        foot.cut_right(4.0);
-        ui.icon_button(b.center(space::KEY, space::KEY), gl, l, act);
-    }
+    ui.out.body = Some((a, tall(st, pinned(st).len().div_ceil(COLS).max(1), listed(st).len() as f32) + PAD));
 }
 fn recent(st: &State) -> usize {
     if st.cfg.search.recent {

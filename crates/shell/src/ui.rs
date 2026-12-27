@@ -28,8 +28,6 @@ pub mod font {
     pub const HEAD: f32 = 20.0;
     /// The one number a panel is about.
     pub const BIG: f32 = 28.0;
-    /// The time in the panel of the clock.
-    pub const CLOCK: f32 = 34.0;
 }
 /// The distances and corners all panels share.
 pub mod space {
@@ -325,10 +323,13 @@ impl<'a, 'p> Ui<'a, 'p> {
         let a = self.panel();
         rect(a.x, a.y - above, a.w, a.h + above + below)
     }
-    /// The name of a panel at its top. Returns what is left of that line.
+    /// The name of a panel at its top, where the island was that it has grown out of. A click on that line makes it an
+    /// island again, except on what else there is. Returns what is left of it.
     pub fn head(&mut self, a: &mut Rect, title: &str, back: Option<Act>) -> Rect {
-        let mut h = a.cut_top(space::HEAD).inset(space::ROW, 0.0);
+        let line = a.cut_top(space::HEAD);
         a.cut_top(space::GAP);
+        self.spot(line, smooth_core::i18n::tr("Close"), space::ROUND, Act::Close);
+        let mut h = line.inset(space::ROW, 0.0);
         if let Some(act) = back {
             // The arrow, not the invisible button, lines up with what is below.
             self.icon_button(rect(h.x - space::slack(space::KEY, 16.0), h.y, h.h, h.h), g::BACK, smooth_core::i18n::tr("Back"), act);
@@ -338,10 +339,15 @@ impl<'a, 'p> Ui<'a, 'p> {
         self.text(title, h.cut_left(w.min(h.w)), font::TITLE, 600, self.c.text);
         h
     }
-    /// At the end of that line: the way to everything that is not on the panel.
-    pub fn gear(&mut self, h: &mut Rect, label: &str, act: Act) {
+    /// A sign at the end of that line. Another one goes before it.
+    pub fn head_key(&mut self, h: &mut Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
         let q = h.cut_right(space::SIGN);
-        self.icon_button(rect(q.right() + space::slack(space::KEY, 16.0) - space::KEY, h.y, space::KEY, space::KEY), g::SETTINGS, label, act);
+        h.cut_right(space::AFTER);
+        self.icon_button(rect(q.right() + space::slack(space::KEY, 16.0) - space::KEY, h.y, space::KEY, space::KEY), glyph, label, act)
+    }
+    /// The way to everything that is not on the panel.
+    pub fn gear(&mut self, h: &mut Rect, label: &str, act: Act) {
+        self.head_key(h, g::SETTINGS, label, act);
     }
     /// The heading of a group.
     pub fn label(&self, a: &mut Rect, s: &str) {
