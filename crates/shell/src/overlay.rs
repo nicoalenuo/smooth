@@ -155,8 +155,9 @@ pub struct Overlay {
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
-    /// The middle of the place they have, for this order of the bar. It stays where it is as long as there are any.
-    hang: Option<(Vec<Island>, f32)>,
+    /// The middle of the place they have, for this order of the bar and for whether it is on show. Until one of these
+    /// changes it stays where it is, as long as there are any.
+    hang: Option<((Vec<Island>, bool), f32)>,
     pub notes: Vec<(u32, Surface, Carrier)>,
     pop: Option<Surface>,
     sheet: Option<Surface>,
@@ -388,10 +389,12 @@ impl Overlay {
             Some((i, _)) => places.iter().find(|p| p.0 == i).map(|p| p.1),
             None => panel.as_ref().filter(|p| !in_the_middle(&p.what)).map(float),
         };
-        if self.hang.as_ref().is_some_and(|h| h.0 != st.cfg.bar.order) {
+        let here = self.side == Side::Here;
+        if self.hang.as_ref().is_some_and(|h| h.0 .0 != st.cfg.bar.order || h.0 .1 != here) {
             self.hang = None;
         }
-        let mid = self.hang.get_or_insert_with(|| (st.cfg.bar.order.clone(), layout::hang(st, ctx, &places))).1;
+        // Without the bar there is nothing to have a place at, so they are in the middle, as the pill is.
+        let mid = self.hang.get_or_insert_with(|| ((st.cfg.bar.order.clone(), here), if here { layout::hang(st, ctx, &places) } else { ctx.w / 2.0 })).1;
         let below = if self.side == Side::Gone { vec![] } else { layout::stack(st, &sh, ctx, mid, over) };
         if below.is_empty() {
             self.hang = None;
