@@ -135,6 +135,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, or without all of them, it says them when pointed at.
         s.tip = match i {
             Island::System | Island::Batteries => Some(s.detail.clone()),
+            Island::ShowDesktop => Some(s.label.clone()),
             Island::Ai if st.cfg.ai.detail != Detail::Names => Some(s.detail.clone()),
             Island::Music if st.track.as_ref().is_some_and(|t| song_width(sh, t) > SONG) => Some(s.label.clone()),
             _ => None,
@@ -225,6 +226,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Batteries => Some((tr("Device batteries").to_string(), Act::Toggle(What::Quick(Quick::Bluetooth)))),
+        Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Status | Island::Apps => None,
     }
 }
@@ -378,6 +380,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Music => return music(f, st),
         Island::Apps => return apps(f, st, ctx),
         Island::Timer => return timer(f, st),
+        Island::ShowDesktop => return f.add(H, |ui, r| ui.p.icon(g::SCREEN, r, 17.0, c.text)),
         Island::Batteries => {
             // As far from the ends as from the top, so that one alone sits in the middle of a circle.
             for (n, (d, b)) in charged(st).enumerate() {

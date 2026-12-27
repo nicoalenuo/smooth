@@ -190,6 +190,8 @@ pub enum Act {
     EndProcess(u32),
     Window(isize),
     CloseWindow(isize),
+    /// Hide all windows, or bring them back.
+    ShowDesktop,
     Media(os::media::Cmd),
     /// Go to the program of the player with this number.
     Player(u64),

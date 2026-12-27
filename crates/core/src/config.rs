@@ -93,10 +93,12 @@ pub enum Island {
     Ai,
     /// Wireless devices and how full their batteries are.
     Batteries,
+    /// A button that hides all windows, and brings them back.
+    ShowDesktop,
 }
 
 impl Island {
-    pub const ALL: &'static [Island] = &[Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries];
+    pub const ALL: &'static [Island] = &[Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries, Island::ShowDesktop];
     /// These are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Music | Island::Timer | Island::Apps | Island::Status)

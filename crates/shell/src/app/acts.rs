@@ -56,6 +56,8 @@ impl App {
                 self.after(Tick::Windows, 200);
             }
 
+            Act::ShowDesktop => self.show_desktop(),
+
             Act::Media(c) => self.media(c),
             Act::Player(key) => self.go_to_player(key),
             Act::Output(id) => self.use_output(id),
