@@ -161,6 +161,8 @@ pub struct App {
     pub turned: i32,
     pub grab: crate::input::Grab,
     pub focus_tray: bool,
+    /// The last key has pressed what has the focus, so the letter it makes is not for a field.
+    pub key_used: bool,
     pub focus: Option<(isize, Slot, Place)>,
     /// What the place with the focus is called.
     pub focus_name: String,
@@ -282,6 +284,7 @@ impl App {
             turned: 0,
             grab: crate::input::Grab::None,
             focus_tray: false,
+            key_used: false,
             focus: None,
             focus_name: String::new(),
             soft: false,
