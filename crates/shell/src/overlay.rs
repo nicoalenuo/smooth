@@ -154,10 +154,8 @@ pub struct Overlay {
     pub bar: Vec<(Island, Surface)>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
-    /// The middle of the place they have, for this order of the bar and for whether it is on show. Until one of these
-    /// changes it stays where it is, as long as there are any.
-    hang: Option<((Vec<Island>, bool), f32)>,
-    pub notes: Vec<(u32, Surface, Carrier)>,
+    /// Each with the number Windows has for it.
+    pub notes: Vec<(u32, Surface, Carrier, u32)>,
     pop: Option<Surface>,
     sheet: Option<Surface>,
     menu: Option<Surface>,
@@ -228,7 +226,6 @@ impl Overlay {
             strip: None,
             bar: vec![],
             carriers: vec![],
-            hang: None,
             notes: vec![],
             pop: None,
             sheet: None,
@@ -384,16 +381,11 @@ impl Overlay {
             Some((i, _)) => places.iter().find(|p| p.0 == i).map(|p| p.1),
             None => panel.as_ref().filter(|p| !in_the_middle(&p.what)).map(float),
         };
+        // Without the bar they are in the middle, as the pill is, and right at the edge unless that one is there.
         let here = self.side == Side::Here;
-        if self.hang.as_ref().is_some_and(|h| h.0 .0 != st.cfg.bar.order || h.0 .1 != here) {
-            self.hang = None;
-        }
-        // Without the bar there is nothing to have a place at, so they are in the middle, as the pill is.
-        let mid = self.hang.get_or_insert_with(|| ((st.cfg.bar.order.clone(), here), if here { layout::hang(st, ctx, &places) } else { ctx.w / 2.0 })).1;
-        let below = if self.side == Side::Gone { vec![] } else { layout::stack(st, &sh, ctx, mid, over) };
-        if below.is_empty() {
-            self.hang = None;
-        }
+        let mid = if here { layout::hang(st, &sh, ctx, &places) } else { ctx.w / 2.0 };
+        let far = if self.side.shows(Island::Pill) { layout::inset(st) } else { layout::MARGIN };
+        let below = if self.side == Side::Gone { vec![] } else { layout::stack(st, &sh, ctx, mid, far, over) };
         let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
@@ -491,11 +483,11 @@ impl Overlay {
         let (none, over) = (old.is_empty(), Away { x: 0.0, y: self.beyond(st), scale: 0.3 });
         for (k, r) in &below {
             let what = What::Note(*k);
-            let (s, c) = match old.iter().position(|n| n.0 == *k) {
+            let (s, c, id) = match old.iter().position(|n| n.0 == *k) {
                 Some(n) => {
-                    let (_, mut s, c) = old.remove(n);
+                    let (_, mut s, c, id) = old.remove(n);
                     s.update(&cx, &what, *r, dirty, motion.panel())?;
-                    (s, c)
+                    (s, c, id)
                 }
                 None => {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
@@ -510,18 +502,25 @@ impl Overlay {
                         // Out from behind the one before it.
                         s.glass.pop_in((r.cx() * self.scale, if bottom { r.bottom() } else { r.y } * self.scale), motion.popover())?;
                     }
-                    (s, c)
+                    (s, c, st.told_by(*k).map_or(0, |t| t.note.id))
                 }
             };
-            self.notes.push((*k, s, c));
+            self.notes.push((*k, s, c, id));
         }
-        for (_, s, c) in old {
-            // The last ones go back that way.
-            let last = below.is_empty();
-            if last {
-                c.leave(over, motion.sink(), Duration::ZERO, motion.sinking())?;
+        for (_, s, c, id) in old {
+            // One that stays in the list goes into the clock, which leads there. Without the bar the last ones go back over
+            // the edge. What was dismissed just goes.
+            let to = if here {
+                let clock = if bottom { ctx.h - s.rect.bottom() } else { s.rect.y } - layout::MARGIN - views::bar::H / 2.0;
+                let into = Away { x: (mid - s.rect.cx()) * self.scale, y: clock * if bottom { self.scale } else { -self.scale }, scale: 0.12 };
+                st.notes.iter().any(|n| n.id == id).then_some(into)
+            } else {
+                below.is_empty().then_some(over)
+            };
+            if let Some(to) = to {
+                c.leave(to, motion.sink(), Duration::ZERO, motion.sinking())?;
             }
-            s.glass.pop_out(if last { motion.sinking() } else { motion.popover() })?;
+            s.glass.pop_out(if to.is_some() { motion.sinking() } else { motion.popover() })?;
             self.leaving.push((s, Some(c)));
         }
 

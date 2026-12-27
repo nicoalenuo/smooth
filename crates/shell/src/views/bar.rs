@@ -17,6 +17,8 @@ pub const H: f32 = 40.0;
 pub const SLOT: f32 = 42.0;
 /// How wide the bar below an app is that shows how far something is.
 const FAR: f32 = 28.0;
+/// What is before the first button of the clock's island, and after the last.
+const END: f32 = 6.0;
 /// How far the buttons of a notification are from its edge.
 const AROUND: f32 = 14.0;
 /// How wide it is at least when it can be answered.
@@ -41,6 +43,8 @@ struct Flow<'u, 'a, 'p> {
     c: Palette,
     x: f32,
     h: f32,
+    /// Where the last button begins, if there are several.
+    last: f32,
 }
 impl<'a, 'p> Flow<'_, 'a, 'p> {
     fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
@@ -67,16 +71,22 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: H };
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: H, last: 0.0 };
     island(&mut f, st, ctx, i);
     (f.x.ceil(), H)
+}
+/// The middle of the clock, from the left end of its island.
+pub fn clock(st: &State, sh: &Shared, ctx: Ctx) -> f32 {
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: H, last: 0.0 };
+    island(&mut f, st, ctx, Island::Status);
+    (f.last + f.x - END) / 2.0
 }
 fn note_height(t: &Toast) -> f32 {
     let rows = t.note.offer.field.is_some() as u8 + !t.note.offer.buttons.is_empty() as u8;
     TOAST + rows as f32 * (space::BUTTON + space::SIDE) + if rows > 0 { space::ROW - space::SIDE } else { 0.0 }
 }
 pub fn note_size(st: &State, sh: &Shared, t: &Toast) -> (f32, f32) {
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: TOAST };
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: TOAST, last: 0.0 };
     note(&mut f, t);
     (f.x.ceil(), note_height(t))
 }
@@ -86,7 +96,7 @@ pub fn draw_note(ui: &mut Ui, key: u32) {
     let (a, c, (label, act)) = (ui.p.area(), ui.c, note_opens(t));
     ui.spot(a, &label, super::radius(&What::Note(key), a.h), act);
     let sh = ui.p.shared();
-    note(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h: TOAST }, t);
+    note(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h: TOAST, last: 0.0 }, t);
 }
 fn note_opens(t: &Toast) -> (String, Act) {
     (format!("{}: {}. {}", t.note.app, t.note.title, t.note.body), Act::NoteOpen(t.note.id))
@@ -107,7 +117,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
             _ => None,
         };
     }
-    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
+    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h, last: 0.0 }, st, ctx, i);
 }
 
 /// What the icons in the corner stand for.
@@ -192,7 +202,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Batteries => Some((tr("Device batteries").to_string(), Act::Toggle(What::Quick(Quick::Bluetooth)))),
-        Island::Status | Island::Apps | Island::Notes => None,
+        Island::Status | Island::Apps => None,
     }
 }
 
@@ -341,7 +351,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     let day = Date::of(st.now);
     match i {
-        Island::Notes => return,
         Island::Pill => return pill(f, st),
         Island::Music => return music(f, st),
         Island::Apps => return apps(f, st, ctx),
@@ -368,11 +377,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             return;
         }
         Island::Status => {
-            f.gap(6.0);
+            f.gap(END);
             // What comes and goes is at the end, and what is always there stays together.
             tray(f, st, ctx);
             let chunk = |f: &mut Flow, label: &str, detail: String, says: Vec<(String, Menu)>, act: Act, draw: &mut dyn FnMut(&mut Flow, &mut Vec<f32>)| {
                 let from = f.x;
+                f.last = from;
                 let mut cuts = vec![];
                 // The clickable area goes under what is drawn, so reserve it first.
                 f.gap(9.0);
@@ -436,7 +446,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     });
                 }
             });
-            f.gap(6.0);
+            f.gap(END);
             return;
         }
         _ => {}

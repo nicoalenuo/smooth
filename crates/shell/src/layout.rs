@@ -28,7 +28,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 pub fn around(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>, still: Option<Island>) -> Vec<(Island, Rect)> {
     let order = &st.cfg.bar.order;
     let mid = order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-    let mut items: Vec<_> = order.iter().filter(|i| **i != Island::Notes).map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
+    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).0 } }).collect();
     // Keep the user's position in the order even when all favourite apps are closed.
     items.retain(|i| !matches!(i.kind, Island::Music | Island::Timer | Island::Batteries) || i.w > 0.0 || grown.is_some_and(|g| g.0 == i.kind));
     if st.pill_rests() && grown.is_none_or(|g| g.0 != Island::Pill) {
@@ -90,7 +90,7 @@ pub fn around(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f3
 }
 
 /// How far from the edge that begins which opens from the bar.
-fn inset(st: &State) -> f32 {
+pub fn inset(st: &State) -> f32 {
     MARGIN + bar::H + if st.cfg.bar.magnify { 16.0 } else { 10.0 }
 }
 /// A panel always has the same place below its button. Notifications make room for it, see `stack`.
@@ -103,29 +103,23 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
     rect(x, y, w, h)
 }
 
-/// The middle of the place notifications have along the bar: between the islands next to it in the order, or in line with
-/// the first or the last one. The pill does not count, as it comes and goes.
-pub fn hang(st: &State, ctx: Ctx, places: &[(Island, Rect)]) -> f32 {
-    let at = |i: Island| st.cfg.bar.order.iter().position(|o| *o == i);
-    let Some(own) = at(Island::Notes) else { return ctx.w / 2.0 };
-    let (before, after): (Vec<&(Island, Rect)>, Vec<_>) = places.iter().filter(|p| p.0 != Island::Pill).partition(|p| at(p.0) < Some(own));
-    match (before.last(), after.first()) {
-        (Some(a), Some(b)) => (a.1.right() + b.1.x) / 2.0,
-        (Some(a), None) => a.1.cx(),
-        (None, Some(b)) => b.1.cx(),
-        (None, None) => ctx.w / 2.0,
+/// What notifications are in line with while the bar is there: the clock, as they are in the panel behind it afterwards.
+pub fn hang(st: &State, sh: &Shared, ctx: Ctx, places: &[(Island, Rect)]) -> f32 {
+    match places.iter().find(|p| p.0 == Island::Status) {
+        Some((_, r)) if r.h == bar::H => r.x + bar::clock(st, sh, ctx),
+        Some((_, r)) => r.cx(),
+        None => ctx.w / 2.0,
     }
 }
-/// Where notifications go: one after the other, away from the bar, around `mid`. Those that do not fit are left out.
-/// `over`: an open panel; where it would cover them they go next to it.
-pub fn stack(st: &State, sh: &Shared, ctx: Ctx, mid: f32, over: Option<Rect>) -> Vec<(u32, Rect)> {
+/// Where notifications go: one after the other, away from the bar, around `mid`, from `far` off the edge on. Those that do
+/// not fit are left out. `over`: an open panel; where it would cover them they go next to it.
+pub fn stack(st: &State, sh: &Shared, ctx: Ctx, mid: f32, mut far: f32, over: Option<Rect>) -> Vec<(u32, Rect)> {
     let sizes: Vec<_> = st.told().iter().map(|t| (t.key, bar::note_size(st, sh, t))).collect();
     let widest = sizes.iter().map(|s| s.1 .0).fold(0.0, f32::max);
     let place = |w: f32| (mid - w / 2.0).round().clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
     let over = over.filter(|p| p.x < place(widest) + widest + GAP && place(widest) - GAP < p.right());
     // On the right of it, or else on the left. Without room on either side it covers them.
     let beside = over.and_then(|p| if p.right() + GAP + widest <= ctx.w - MARGIN { Some((p, true)) } else { (p.x - GAP - widest >= MARGIN).then_some((p, false)) });
-    let mut far = inset(st);
     let mut out = vec![];
     for (key, (w, h)) in sizes {
         if far + h > ctx.h - MARGIN {
@@ -206,8 +200,8 @@ mod tests {
                 st.toast(note, std::time::Duration::from_secs(60));
             }
             let places = islands(&st, &sh, &mut ctx, None);
-            let mid = hang(&st, ctx, &places);
-            let list = stack(&st, &sh, ctx, mid, None);
+            let (mid, far) = (hang(&st, &sh, ctx, &places), inset(&st));
+            let list = stack(&st, &sh, ctx, mid, far, None);
             assert_eq!(list.iter().map(|n| n.0).collect::<Vec<_>>(), st.toasts.iter().map(|t| t.key).collect::<Vec<_>>());
             let all: Vec<Rect> = list.iter().map(|n| n.1).collect();
             // None of them reaches the bar.
@@ -220,14 +214,17 @@ mod tests {
             // A panel that opens there has its usual place, and they go next to it: on the right, or else on the left.
             for (x, right) in [(mid, true), (ctx.w, false)] {
                 let r = popover(&st, ctx, rect(x, 0.0, 0.0, 0.0), (400.0, 600.0));
-                let list = stack(&st, &sh, ctx, x, Some(r));
+                let list = stack(&st, &sh, ctx, x, far, Some(r));
                 assert!(list.len() == 3 && list.iter().all(|n| if right { n.1.x == r.right() + GAP } else { n.1.right() == r.x - GAP }));
                 assert!(if edge == Edge::Top { list[0].1.y == r.y } else { list[0].1.bottom() == r.bottom() });
             }
             // One at the side leaves them alone.
-            assert_eq!(stack(&st, &sh, ctx, mid, Some(rect(MARGIN, 60.0, 200.0, 600.0))), list);
+            assert_eq!(stack(&st, &sh, ctx, mid, far, Some(rect(MARGIN, 60.0, 200.0, 600.0))), list);
             // On a very low screen there is no room for all of them.
-            assert!(stack(&st, &sh, Ctx { h: 260.0, ..ctx }, mid, None).len() < 3);
+            assert!(stack(&st, &sh, Ctx { h: 260.0, ..ctx }, mid, far, None).len() < 3);
+            // Without the bar they begin right at the edge.
+            let first = stack(&st, &sh, ctx, mid, MARGIN, None)[0].1;
+            assert_eq!(if edge == Edge::Top { first.y } else { ctx.h - first.bottom() }, MARGIN);
             // From one to the next the pointer stays among them.
             let (low, high) = all.iter().fold((f32::MAX, 0f32), |a, r| (a.0.min(r.y), a.1.max(r.bottom())));
             assert!((low as i32..high as i32).all(|y| among(all.iter().copied(), all[0].cx(), y as f32)));
@@ -235,18 +232,18 @@ mod tests {
         }
     }
     #[test]
-    fn notifications_hang_below_their_place() {
+    fn notifications_hang_below_the_clock() {
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
-        st.cfg.bar.order = vec![Island::System, Island::Notes, Island::Pill, Island::Status];
-        let v = islands(&st, &sh, &mut ctx, None);
-        assert!(v.iter().map(|p| p.0).eq([Island::System, Island::Pill, Island::Status]), "it is no island");
-        assert_eq!(hang(&st, ctx, &v), (v[0].1.right() + v[2].1.x) / 2.0, "the pill does not count");
-        for (order, n) in [([Island::Notes, Island::System, Island::Status], 0), ([Island::System, Island::Status, Island::Notes], 1)] {
+        for order in [[Island::System, Island::Status, Island::Apps], [Island::Apps, Island::System, Island::Status]] {
             st.cfg.bar.order = order.to_vec();
             let v = islands(&st, &sh, &mut ctx, None);
-            assert_eq!(hang(&st, ctx, &v), v[n].1.cx());
+            let own = v.iter().find(|p| p.0 == Island::Status).unwrap().1;
+            let mid = hang(&st, &sh, ctx, &v);
+            // It is the last button of its island.
+            assert!(mid > own.cx() && mid < own.right(), "{mid} in {own:?}");
         }
+        assert_eq!(hang(&st, &sh, ctx, &[]), ctx.w / 2.0);
     }
     #[test]
     fn tray_only_takes_space_for_visible_pins() {

@@ -39,7 +39,7 @@ bar, unless the stash is on: then it stays, to drop things on. The clock has a d
 Drag the cards and the tabs to arrange them. The tiles of the quick settings move the same way.
 Start shows what is pinned in the Start menu of Windows; with *Same pins as Windows* switched off it has pins of its own, which can be moved too.
 
-**Notifications** appear one below the other under the bar, with their buttons and a field to answer. *Settings → Bar → Islands* says below which place. While the bar is hidden they are in the middle of the screen, and they move to their place when it comes.
+**Notifications** appear one below the other under the bar, with their buttons and a field to answer. They are in line with the clock, and go into it when their time is over: the panel behind it keeps them. While the bar is hidden they are at the edge, in the middle of the screen.
 
 **A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the stash if you need it later.

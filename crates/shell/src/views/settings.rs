@@ -210,7 +210,6 @@ pub fn island_name(i: Island) -> &'static str {
     match i {
         Island::Status => tr("Clock and status"),
         Island::Pill => tr("Pill"),
-        Island::Notes => tr("Notifications"),
         Island::Music => tr("Music"),
         Island::Timer => tr("Timer"),
         Island::Apps => tr("Apps"),
@@ -300,7 +299,7 @@ fn rows(l: &mut List, p: Page) {
                 Hide::Always => l.note(tr("Notifications and the volume are shown all the same.")),
             }
             l.section(tr("Islands"));
-            l.note(tr("Drag islands here or along the bar to arrange them. Notifications appear below their place."));
+            l.note(tr("Drag islands here or along the bar to arrange them."));
             let order = &cfg.bar.order;
             for i in order.iter().chain(Island::ALL.iter().filter(|i| !order.contains(i))) {
                 l.island(*i, order.contains(i));

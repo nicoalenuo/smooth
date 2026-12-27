@@ -589,7 +589,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         match list.first() {
             None => {
                 let all = layout::islands(st, sh, &mut ctx, None);
-                let below = layout::stack(st, sh, ctx, layout::hang(st, ctx, &all), None);
+                let below = layout::stack(st, sh, ctx, layout::hang(st, sh, ctx, &all), layout::inset(st), None);
                 for (what, r) in all.into_iter().map(|(i, r)| (What::Island(i), r)).chain(below.into_iter().map(|(k, r)| (What::Note(k), r))) {
                     let r = r.offset(0.0, h - ctx.h);
                     glass(p, st, r, views::radius(&what, r.h));
@@ -610,7 +610,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::System, Island::Status, Island::Music, Island::Notes, Island::Pill, Island::Timer, Island::Apps, Island::Ai];
+    cfg.bar.order = vec![Island::System, Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::Ai];
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     let mut st = State::new(cfg, os::util::SystemLook { dark, ..Default::default() });
     let day = Date::new(2026, 5, 14);
