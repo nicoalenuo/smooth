@@ -464,7 +464,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// The whole row is interactive. Padding positions only the switch itself.
     pub fn toggle(&mut self, r: Rect, pad: f32, radius: f32, on: bool, label: &str, act: Act) {
-        self.draw_toggle(r, pad, on);
+        self.draw_toggle(rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0), on);
         self.spot(r, label, radius, act).role = Role::Toggle(on);
     }
     /// A switch by itself, that ends where  does. What lights up is as wide on all sides of it.
@@ -472,11 +472,19 @@ impl<'a, 'p> Ui<'a, 'p> {
         let q = rect(r.right() - 42.0, r.cy() - 12.0, 42.0, 24.0).inset(-4.0, -4.0);
         self.toggle(q, 4.0, q.h / 2.0, on, label, act);
     }
-    fn draw_toggle(&self, r: Rect, pad: f32, on: bool) {
-        let t = rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0);
-        self.p.fill(t, 12.0, if on { self.c.accent } else { self.c.track });
-        let x = if on { t.right() - 12.0 } else { t.x + 12.0 };
-        self.p.circle(x, t.cy(), 8.5, if on { self.c.on_accent } else { self.c.dim });
+    /// A small one next to the name of a panel, as tall as the signs there. Cuts its place off the end of `h`.
+    pub fn head_toggle(&mut self, h: &mut Rect, on: bool, label: &str, act: Act) {
+        let t = h.cut_right(30.0).center(30.0, 16.0);
+        self.draw_toggle(t, on);
+        let q = t.inset(-6.0, -6.0);
+        let s = self.spot(q, label, q.h / 2.0, act);
+        (s.role, s.tip) = (Role::Toggle(on), Some(label.into()));
+    }
+    fn draw_toggle(&self, t: Rect, on: bool) {
+        let q = t.h / 2.0;
+        self.p.fill(t, q, if on { self.c.accent } else { self.c.track });
+        let x = if on { t.right() - q } else { t.x + q };
+        self.p.circle(x, t.cy(), q * 0.7, if on { self.c.on_accent } else { self.c.dim });
     }
     /// Something to set by dragging, in the middle of `r`.
     pub fn slider(&mut self, r: Rect, value: f32, label: &str, slide: Slide) {

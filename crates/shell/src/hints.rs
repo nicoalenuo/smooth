@@ -203,8 +203,12 @@ impl App {
             self.say(tr("Low battery"), &format!("{name}: {b}%"));
         }
         if self.told.online.replace(new.online).is_some_and(|was| was != new.online) {
-            let (glyph, text) = if new.online { (g::GLOBE, tr("Internet is back")) } else { (g::OFFLINE, tr("No internet")) };
-            self.hint(glyph, text, "", Act::Toggle(What::Quick(Quick::Wifi)));
+            let (glyph, text, more) = match new.name.as_str() {
+                _ if !new.online => (g::OFFLINE, tr("No internet"), ""),
+                "" => (g::GLOBE, tr("Internet is back"), ""),
+                name => (if new.wireless { g::WIFI[4] } else { g::ETHERNET }, name, tr("Connected")),
+            };
+            self.hint(glyph, text, more, Act::Toggle(What::Quick(Quick::Wifi)));
         }
     }
     pub fn devices_gone(&mut self) {

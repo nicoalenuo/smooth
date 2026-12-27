@@ -25,8 +25,6 @@ const TRAY_COLS: usize = 8;
 const LINE: f32 = 24.0;
 /// Where a page says why there is no list.
 const NOTHING: f32 = 72.0;
-/// The line with the switch of a page, and what is below it.
-const SWITCH: f32 = space::CHOICE + space::SIDE;
 /// How loud a program is: its name, and the number at the end.
 const NAME: f32 = 130.0;
 const LOUD: f32 = 44.0;
@@ -135,9 +133,8 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             whole + tiles + sliders * SLIDER + foot
         }
         Quick::Wifi | Quick::Bluetooth => {
-            let (list, there) = if q == Quick::Wifi { (networks_height(st), st.net.wifi.is_some()) } else { (devices_height(st), st.net.bluetooth.is_some()) };
-            let switch = if there { SWITCH } else { 0.0 };
-            (whole + HEAD + switch + if list > 0.0 { list } else { nothing(st, q) }).min(480.0)
+            let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
+            (whole + HEAD + if list > 0.0 { list } else { nothing(st, q) }).min(480.0)
         }
         Quick::Sound => (whole + HEAD + sound_height(st)).min(620.0),
         Quick::Power => {
@@ -159,24 +156,22 @@ pub fn draw(ui: &mut Ui, q: Quick) {
         Quick::Bluetooth => bluetooth(ui, a),
         Quick::Sound => {
             let mut a = a;
-            head(ui, &mut a, tr("Sound"), tr("Sound settings"), "ms-settings:sound");
+            head(ui, &mut a, tr("Sound"), None, (tr("Sound settings"), "ms-settings:sound"));
             ui.out.body = Some((a, sound_height(ui.st)));
         }
         Quick::Power => power(ui, a),
     }
 }
 
-/// The name of a page, the way back, and that to the page of Windows for all that is not on it.
-fn head(ui: &mut Ui, a: &mut Rect, title: &str, settings: &str, page: &str) {
+/// The name of a page, the way back, and that to the page of Windows for all that is not on it. `switch`: whether what it
+/// is about is on, and what changes that.
+fn head(ui: &mut Ui, a: &mut Rect, title: &str, switch: Option<(bool, Act)>, (settings, page): (&str, &str)) {
     let mut h = ui.head(a, title, Some(Act::Open(What::Quick(Quick::Main))));
     ui.gear(&mut h, settings, Act::Url(page.into()));
-}
-/// The line that switches what the page is about on and off.
-fn switch(ui: &mut Ui, a: &mut Rect, title: &str, on: bool, act: Act) {
-    let r = a.cut_top(SWITCH);
-    let r = rect(r.x, r.y, r.w, space::CHOICE);
-    ui.text(if on { tr("On") } else { tr("Off") }, r.inset(ROW, 0.0), font::BODY, 400, ui.c.text);
-    ui.toggle(r, ROW, ROW_ROUND, on, title, act);
+    if let Some((on, act)) = switch {
+        h.cut_right(space::AFTER);
+        ui.head_toggle(&mut h, on, title, act);
+    }
 }
 
 pub fn mode_name(m: Mode) -> &'static str {
@@ -358,10 +353,7 @@ pub(super) fn background(ui: &mut Ui, mut a: Rect) {
 fn wifi(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.wifi.unwrap_or(false);
-    head(ui, &mut a, "Wi-Fi", tr("Network settings"), "ms-settings:network-wifi");
-    if st.net.wifi.is_some() {
-        switch(ui, &mut a, "Wi-Fi", on, Act::Wifi(!on));
-    }
+    head(ui, &mut a, "Wi-Fi", st.net.wifi.map(|on| (on, Act::Wifi(!on))), (tr("Network settings"), "ms-settings:network-wifi"));
     if !on {
         ui.empty(a, g::WIFI[0], tr("Wi-Fi is off"), "");
     } else if st.net.blocked && st.net.networks.is_empty() {
@@ -376,10 +368,7 @@ fn wifi(ui: &mut Ui, mut a: Rect) {
 fn bluetooth(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.bluetooth.unwrap_or(false);
-    head(ui, &mut a, "Bluetooth", tr("Bluetooth settings"), "ms-settings:bluetooth");
-    if st.net.bluetooth.is_some() {
-        switch(ui, &mut a, "Bluetooth", on, Act::Bluetooth(!on));
-    }
+    head(ui, &mut a, "Bluetooth", st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))), (tr("Bluetooth settings"), "ms-settings:bluetooth"));
     if !on {
         ui.empty(a, g::BLUETOOTH, tr("Bluetooth is off"), "");
     } else if st.net.devices.is_empty() {
@@ -400,7 +389,7 @@ fn plans(st: &State) -> &[smooth_platform::power::Plan] {
 }
 fn power(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    head(ui, &mut a, tr("Power"), tr("Power settings"), "ms-settings:powersleep");
+    head(ui, &mut a, tr("Power"), None, (tr("Power settings"), "ms-settings:powersleep"));
     if let Some(b) = &st.battery {
         let mut r = a.cut_top(BATTERY).inset(ROW, 0.0);
         a.cut_top(GAP);
