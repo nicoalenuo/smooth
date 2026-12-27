@@ -173,7 +173,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     } else {
         let tall = match on {
             Tab::Stash => rows as f32 * space::LINE,
-            Tab::Notes => st.note_rows().iter().map(|(n, more)| message(ui, n, *more, list.w).1).sum(),
+            Tab::Notes => st.note_rows().iter().map(|(n, more)| message(ui, n, *more, list.w).1 + doing(n)).sum(),
         };
         ui.out.body = Some((list, tall + 34.0));
     }
@@ -241,12 +241,20 @@ const MORE: f32 = 38.0;
 fn keys(more: usize) -> f32 {
     28.0 + if more > 0 { MORE + NEXT } else { 0.0 }
 }
-/// What a notification says, and how tall its row is: one line or two, with the same room around them.
+/// What a notification says, and how tall that is: one line or two, with the same room around them. What can be done with
+/// it comes below.
 fn message(ui: &Ui, n: &smooth_platform::notify::Note, more: usize, w: f32) -> (String, f32) {
     let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
     let w = w - 2.0 * ROW + OUT - FACE - space::AFTER - GAP - keys(more);
     let two = ui.p.shared().measure(&body, font::SMALL, 400, Some(w)).1 > 20.0;
     (body, space::LINE + if two { 16.0 } else { 0.0 })
+}
+/// How much taller it is for what can be done with it.
+fn doing(n: &smooth_platform::notify::Note) -> f32 {
+    match super::bar::offer_height(&n.later) {
+        0.0 => 0.0,
+        h => h + space::SIDE,
+    }
 }
 pub fn ago(st: &State, utc: i64) -> String {
     let s = (super::bar::utc(st) - utc).max(0);
@@ -287,10 +295,12 @@ pub fn body(ui: &mut Ui) {
         Tab::Notes => {
             for (n, more) in st.note_rows() {
                 let (body, tall) = message(ui, n, more, a.w);
-                let q = a.cut_top(tall).inset(0.0, space::APART);
+                let mut q = a.cut_top(tall + doing(n)).inset(0.0, space::APART);
                 let first = ui.out.spots.len();
                 ui.spot(q, &format!("{}: {}. {}", n.app, n.title, n.body), space::ROW_ROUND, Act::NoteOpen(n.id));
-                let mut r = q.inset(ROW, 0.0);
+                let mut r = q.cut_top(tall - 2.0 * space::APART).inset(ROW, 0.0);
+                q.cut_top(space::SIDE);
+                super::bar::offer(ui, q.inset(ROW, 0.0), &n.later, Field::Answer(n.id), |b| Act::NoteAnswer(n.id, b));
                 r.w += OUT;
                 ui.sender(n, r.cut_left(FACE).center(32.0, 32.0));
                 r.cut_left(space::AFTER);

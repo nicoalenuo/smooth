@@ -193,8 +193,8 @@ mod tests {
                     body: String::new(),
                     at: 0,
                     face: None,
-                    link: None,
                     lasts: Default::default(),
+                    later: Default::default(),
                     offer,
                 };
                 st.toast(note, std::time::Duration::from_secs(60));

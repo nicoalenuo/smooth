@@ -36,8 +36,8 @@ pub enum Msg {
     Notes(os::notify::Event),
     /// The notifications Windows has on show at the moment.
     Shown(Vec<os::banner::Shown>),
-    /// A button of this one could not be pressed.
-    Unpressed(u32),
+    /// What was done with this one could not be told to its program.
+    Unpressed(os::notify::Note),
     /// The one with this key cannot be answered any more.
     Unheld(u32),
     /// A drive that was connected, and its name.

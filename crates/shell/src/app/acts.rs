@@ -100,7 +100,8 @@ impl App {
                 self.forget_pictures(gone);
             }
 
-            Act::NoteOpen(id) => self.open_note(id, at),
+            Act::NoteOpen(id) => self.answer_note(id, None, at),
+            Act::NoteAnswer(id, name) => self.answer_note(id, Some(&name), at),
             Act::NoteButton(key, name) => self.press_note(key, name),
             Act::NoteDismiss(id) => self.dismiss(vec![id]),
             Act::NotesDismiss(from) => self.dismiss_from(&from),
@@ -294,10 +295,14 @@ impl App {
             }
             Field::Reply(key) => {
                 let Some(o) = self.st.told_by(key).map(|t| &t.note.offer).filter(|_| !text.is_empty()) else { return };
-                // With one button it is clear what it is for.
-                let only = Some(&o.buttons).filter(|b| b.len() == 1).map(|b| b[0].clone());
-                if let Some(b) = o.send.clone().or(only) {
+                if let Some(b) = sends(o) {
                     self.press_note(key, b);
+                }
+            }
+            Field::Answer(id) => {
+                let Some(o) = self.st.notes.iter().find(|n| n.id == id).map(|n| &n.later).filter(|_| !text.is_empty()) else { return };
+                if let Some(b) = sends(o) {
+                    self.answer_note(id, Some(&b), self.keyboard());
                 }
             }
             Field::Name | Field::Font => self.set_field(None),
@@ -313,4 +318,8 @@ impl App {
             _ => {}
         }
     }
+}
+/// The button that goes with the field. With only one it is clear what it is for.
+fn sends(o: &smooth_core::toast::Offer) -> Option<String> {
+    o.send.clone().or_else(|| Some(&o.buttons).filter(|b| b.len() == 1).map(|b| b[0].clone()))
 }

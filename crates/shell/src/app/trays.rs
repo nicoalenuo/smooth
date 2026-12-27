@@ -120,7 +120,7 @@ impl App {
                 let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
                 if !self.st.cfg.alerts.muted.contains(&id) {
                     let app = self.st.app_name(&id);
-                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, lasts: Default::default(), offer: Default::default() });
+                    self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, lasts: Default::default(), offer: Default::default(), later: Default::default() });
                 }
             }
         }

@@ -1,13 +1,15 @@
 //! Notifications that other apps show.
 use crate::sqlite::Db;
 use crate::Post;
-use smooth_core::toast::{face, lasts, lines, link, offer, Face, Lasts, Offer};
+use smooth_core::toast::{self, face, lasts, later, lines, offer, Answer, Face, Lasts, Offer};
 use std::collections::HashSet;
 use std::ffi::CStr;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
 use windows::core::*;
+use windows::Win32::System::Com::{CoAllowSetForegroundWindow, CoCreateInstance, CLSCTX_LOCAL_SERVER};
+use windows::Win32::UI::Notifications::{INotificationActivationCallback, NOTIFICATION_USER_INPUT_DATA};
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
 
@@ -21,10 +23,10 @@ pub struct Note {
     /// Seconds since 1970, UTC.
     pub at: i64,
     pub face: Option<Face>,
-    /// Where a click leads, when the notification says so itself.
-    pub link: Option<String>,
     pub lasts: Lasts,
+    /// What can be done with it while Windows shows it, and afterwards.
     pub offer: Offer,
+    pub later: Offer,
 }
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
@@ -46,17 +48,45 @@ const COUNT: u64 = 0x0D83_063E_A3BC_1035;
 /// When something is still missing, or there is no other way to hear of news.
 const SOON: Duration = Duration::from_millis(1500);
 
+fn list() -> Option<Db> {
+    Db::open(&folder()?.join("wpndatabase.db"))
+}
+/// Its original text, who sent it and when.
+fn one(db: &Db, id: u32) -> Option<Option<[String; 3]>> {
+    const ONE: &CStr = c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
+    Some(db.rows(ONE, id as i64)?.pop().and_then(|r| r.try_into().ok()))
+}
+/// What it comes down to when somebody does something with a notification in the list. See `toast::answer`.
+pub fn answer(id: u32, button: Option<&str>, text: &str) -> Option<Answer> {
+    toast::answer(&one(&list()?, id)??[0], button, text)
+}
+/// Tell the program that sent a notification what was done with it, the way Windows does. It is started if need be, so
+/// this may take a while. `false`: there is nobody to tell.
+pub fn tell(sender: &str, to: &str, with: &[(String, String)]) -> bool {
+    crate::apps::activator(sender).is_some_and(|c| tell_to(&c, sender, to, with).is_ok())
+}
+fn tell_to(whom: &GUID, sender: &str, to: &str, with: &[(String, String)]) -> Result<()> {
+    let with: Vec<_> = with.iter().map(|(k, v)| (HSTRING::from(k), HSTRING::from(v))).collect();
+    let with: Vec<_> = with.iter().map(|(k, v)| NOTIFICATION_USER_INPUT_DATA { Key: PCWSTR(k.as_ptr()), Value: PCWSTR(v.as_ptr()) }).collect();
+    unsafe {
+        let program: INotificationActivationCallback = CoCreateInstance(whom, None, CLSCTX_LOCAL_SERVER)?;
+        // It may want to come forward.
+        let _ = CoAllowSetForegroundWindow(&program, None);
+        program.Activate(&HSTRING::from(sender), &HSTRING::from(to), &with)
+    }
+}
+
 /// Read them from the list that Windows itself keeps. The official way to the words of a notification brings
 /// some builds of Windows 11 down, along with whoever asked, as soon as there are three of them. It also leaves
 /// out the pictures. `None` when the list cannot be read or looks different than expected. `known` are those
 /// from the last time.
 fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
-    const ONE: &CStr = c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
-    let db = Db::open(&folder()?.join("wpndatabase.db"))?;
+    let db = list()?;
     let mut out = vec![];
     for id in ids {
-        let Some([xml, sender, at]) = db.rows(ONE, *id as i64)?.pop().and_then(|r| <[String; 3]>::try_from(r).ok()) else { continue };
-        let mut lines = lines(&xml);
+        let Some([xml, sender, at]) = one(&db, *id)? else { continue };
+        let (mut lines, offer) = (lines(&xml), offer(&xml));
+        let later = if offer == Offer::default() { Offer::default() } else { later(&xml, crate::apps::activator(&sender).is_some()) };
         let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
         out.push(Note {
             id: *id,
@@ -66,9 +96,9 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
             body: lines.join("\n"),
             at: at.parse::<i64>().unwrap_or(0) / 10_000_000 - 11_644_473_600,
             face: face(&xml),
-            link: link(&xml),
             lasts: lasts(&xml),
-            offer: offer(&xml),
+            later,
+            offer,
         });
     }
     Some(out)
@@ -95,9 +125,9 @@ fn ask(n: &UserNotification) -> Result<Note> {
         body: lines.join("\n"),
         at: n.CreationTime()?.UniversalTime / 10_000_000 - 11_644_473_600,
         face: None,
-        link: None,
         lasts: Lasts::default(),
         offer: Offer::default(),
+        later: Offer::default(),
     })
 }
 
@@ -113,6 +143,8 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         if !allowed(l.GetAccessStatus()) && !allowed(l.RequestAccessAsync().and_then(|a| a.join())) {
             post(Event::Denied);
         }
+        // Now, so that the first notification does not have to wait for it.
+        crate::apps::activator("");
         let mut last: Vec<Note> = vec![];
         // What there was at the last look, words or not.
         let (mut looked, mut late): (Vec<u32>, u32) = (vec![], 0);
@@ -168,4 +200,65 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
         }
     });
     tx
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::Mutex;
+    use windows::Win32::System::Com::*;
+    use windows::Win32::UI::Notifications::INotificationActivationCallback_Impl;
+    static HEARD: Mutex<Vec<String>> = Mutex::new(vec![]);
+    #[implement(INotificationActivationCallback)]
+    struct Program;
+    impl INotificationActivationCallback_Impl for Program_Impl {
+        fn Activate(&self, sender: &PCWSTR, to: &PCWSTR, with: *const NOTIFICATION_USER_INPUT_DATA, n: u32) -> Result<()> {
+            let mut heard = HEARD.lock().unwrap();
+            unsafe {
+                heard.extend([sender.to_string()?, to.to_string()?]);
+                for i in 0..n as usize {
+                    heard.extend([(*with.add(i)).Key.to_string()?, (*with.add(i)).Value.to_string()?]);
+                }
+            }
+            Ok(())
+        }
+    }
+    #[implement(IClassFactory)]
+    struct Maker;
+    impl IClassFactory_Impl for Maker_Impl {
+        fn CreateInstance(&self, _: Ref<IUnknown>, id: *const GUID, out: *mut *mut core::ffi::c_void) -> Result<()> {
+            unsafe { INotificationActivationCallback::from(Program).query(id, out).ok() }
+        }
+        fn LockServer(&self, _: BOOL) -> Result<()> {
+            Ok(())
+        }
+    }
+    #[test]
+    fn a_program_hears_what_was_done() {
+        let me = GUID::from_u128(0x6f1d0a52_7c3e_4b77_9d0c_52b1f0a7c9e4);
+        let with = [("r".to_string(), "Sí, a las 8".to_string())];
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+            assert!(tell_to(&me, "a.b", "x", &with).is_err(), "nobody is there yet");
+            let c = CoRegisterClassObject(&me, &IClassFactory::from(Maker), CLSCTX_LOCAL_SERVER, REGCLS_MULTIPLEUSE).unwrap();
+            tell_to(&me, "a.b", "send=7&x", &with).unwrap();
+            tell_to(&me, "a.b", "", &[]).unwrap();
+            CoRevokeClassObject(c).unwrap();
+        }
+        assert_eq!(*HEARD.lock().unwrap(), ["a.b", "send=7&x", "r", "Sí, a las 8", "a.b", ""]);
+    }
+    #[test]
+    #[ignore = "reads what is on this PC"]
+    fn who_can_be_told() {
+        unsafe {
+            let _ = CoInitializeEx(None, COINIT_MULTITHREADED);
+        }
+        let all = crate::apps::all();
+        let t = std::time::Instant::now();
+        let told: Vec<_> = all.iter().take(20).map(|a| crate::apps::activator(&a.id)).collect();
+        println!("{} us each", t.elapsed().as_micros() / told.len().max(1) as u128);
+        for a in all.iter().filter(|a| crate::apps::activator(&a.id).is_some()) {
+            println!("{} ({})", a.name, a.id);
+        }
+    }
 }

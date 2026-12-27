@@ -101,6 +101,7 @@ const VIEWS: &[&str] = &[
     "in-use",
     "notes",
     "notes-open",
+    "notes-answer",
     "start",
     "search",
     "shot",
@@ -242,6 +243,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Notes;
             st.in_use.microphone = vec![r"C:\Chat\Chat.exe".into()];
             st.in_use.camera = vec![r"C:\Chat\Chat.exe".into(), r"C:\Meet\Meeting.exe".into()];
+            What::Home
+        }
+        "notes-answer" => {
+            use smooth_core::toast::Offer;
+            st.tab = Tab::Notes;
+            st.notes[0].later = Offer { field: Some("Reply to Olek".into()), send: Some("Send".into()), buttons: vec!["Mark as read".into()] };
+            st.notes[1].later = Offer { buttons: vec!["Snooze".into(), "Join the meeting".into()], ..Default::default() };
+            let f = Field::Answer(st.notes[0].id);
+            st.field = Some(f);
+            st.drafts.insert(f, TextBox::new("Yes, at eight"));
             What::Home
         }
         "notes" | "notes-open" => {
@@ -748,9 +759,9 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         body: body.into(),
         at: utc - ago,
         face: None,
-        link: None,
         lasts: Default::default(),
         offer: Default::default(),
+        later: Default::default(),
     };
     st.notes = vec![
         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),

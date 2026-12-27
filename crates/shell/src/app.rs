@@ -830,7 +830,7 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Shown(v) => self.banners_seen(&v),
             Msg::Unheld(key) => self.unheld(key),
-            Msg::Unpressed(id) => self.unpressed(id),
+            Msg::Unpressed(n) => self.unpressed(&n),
             Msg::Drive(letter, label) => self.drive_named(letter, &label),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(c) => self.desktop_changes(c),

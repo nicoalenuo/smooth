@@ -138,6 +138,8 @@ pub enum Field {
     Limits,
     /// The answer to the notification with this key.
     Reply(u32),
+    /// The answer to the one with this number in the list.
+    Answer(u32),
     Name,
     Font,
 }
@@ -206,6 +208,8 @@ pub enum Act {
     NoteOpen(u32),
     /// Press this button of the notification.
     NoteButton(u32, String),
+    /// The same with one that is only in the list any more.
+    NoteAnswer(u32, String),
     NoteDismiss(u32),
     /// Everything one program has sent, by `sent_by`.
     NotesDismiss(String),
@@ -828,9 +832,9 @@ mod tests {
             body: String::new(),
             at: 0,
             face: None,
-            link: None,
             lasts: Default::default(),
             offer: Default::default(),
+            later: Default::default(),
         };
         for n in [note(7, "chat"), note(7, ""), note(0, "tray")] {
             st.toasts.clear();
@@ -878,9 +882,9 @@ mod tests {
                 body: String::new(),
                 at: 0,
                 face: None,
-                link: None,
                 lasts: Default::default(),
                 offer: Default::default(),
+                later: Default::default(),
             };
             st.toast(note, HOUR);
         }
@@ -926,9 +930,9 @@ mod tests {
             body: String::new(),
             at: 0,
             face: None,
-            link: None,
             lasts: Default::default(),
             offer: Default::default(),
+            later: Default::default(),
         };
         st.notes = vec![note(5, "Chat", "chat"), note(4, "Mail", ""), note(3, "Chat", "chat"), note(2, "Chat", "chat"), note(1, "Other", "")];
         let rows = |st: &State| st.note_rows().iter().map(|r| (r.0.id, r.1)).collect::<Vec<_>>();

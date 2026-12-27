@@ -4,7 +4,9 @@ use crate::util::{reg_bytes, reg_keys, reg_text, reg_u32, take};
 use crate::Post;
 use smooth_core::removal::{self, Entries, Entry, Remove};
 use smooth_core::tasks::{is_link, start_layout, Shortcut, StartPin};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::DeleteObject;
@@ -60,14 +62,20 @@ fn own_targets(v: Vec<(App, bool)>) -> Vec<App> {
 
 /// The shortcut in the Start menu that leads to this program.
 pub(crate) fn shortcut_to(target: &str) -> Option<PathBuf> {
-    [&FOLDERID_StartMenu, &FOLDERID_CommonStartMenu].into_iter().filter_map(known_dir).find_map(|d| shortcut_in(&d, target))
+    start_shortcuts().into_iter().find(|p| leads(p, target))
 }
-fn shortcut_in(dir: &Path, target: &str) -> Option<PathBuf> {
-    let all: Vec<PathBuf> = std::fs::read_dir(dir).ok()?.flatten().map(|f| f.path()).collect();
-    let leads = |p: &&PathBuf| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")) && link_target(&p.to_string_lossy()).is_some_and(|t| t.eq_ignore_ascii_case(target));
-    all.iter().find(leads).cloned().or_else(|| all.iter().filter(|p| p.is_dir()).find_map(|d| shortcut_in(d, target)))
+fn leads(p: &Path, target: &str) -> bool {
+    link_target(&p.to_string_lossy()).is_some_and(|t| t.eq_ignore_ascii_case(target))
 }
-
+fn start_shortcuts() -> Vec<PathBuf> {
+    [&FOLDERID_StartMenu, &FOLDERID_CommonStartMenu].into_iter().filter_map(known_dir).flat_map(|d| shortcuts(&d)).collect()
+}
+/// Those in a folder, and then those in the folders in it.
+fn shortcuts(dir: &Path) -> Vec<PathBuf> {
+    let (dirs, files): (Vec<PathBuf>, Vec<_>) = std::fs::read_dir(dir).into_iter().flatten().flatten().map(|f| f.path()).partition(|p| p.is_dir());
+    let own = files.into_iter().filter(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("lnk")));
+    own.chain(dirs.iter().flat_map(|d| shortcuts(d))).collect()
+}
 /// Everything in the Start menu's app list.
 pub fn all() -> Vec<App> {
     let read = || -> Result<Vec<(App, bool)>> {
@@ -265,17 +273,38 @@ pub fn draw_on(path: &str) -> bool {
         snip().is_ok() || crate::util::edit(path)
     }
 }
-/// What a program that sends notifications calls itself; empty if nobody knows.
-pub fn sender_name(id: &str) -> String {
+/// What a program that sends notifications has registered about itself.
+fn registered(id: &str, name: &str) -> Option<String> {
     let key = format!(r"Software\Classes\AppUserModelId\{id}");
-    let own = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().find_map(|root| reg_text(root, &key, "DisplayName"));
-    own.filter(|n| !n.is_empty() && !n.starts_with("ms-resource:") && !n.starts_with('@')).or_else(|| unsafe { item(id).ok()?.GetDisplayName(SIGDN_NORMALDISPLAY).ok().map(take) }).unwrap_or_default()
+    [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().find_map(|root| reg_text(root, &key, name))
 }
-/// The picture a program registered for its notifications, when it is no app Windows knows.
+/// What it calls itself; empty if nobody knows.
+pub fn sender_name(id: &str) -> String {
+    let own = registered(id, "DisplayName").filter(|n| !n.is_empty() && !n.starts_with("ms-resource:") && !n.starts_with('@'));
+    own.or_else(|| unsafe { item(id).ok()?.GetDisplayName(SIGDN_NORMALDISPLAY).ok().map(take) }).unwrap_or_default()
+}
+/// The picture it registered, when it is no app Windows knows.
 pub fn sender_icon(id: &str) -> Option<Pixels> {
-    let key = format!(r"Software\Classes\AppUserModelId\{id}");
-    let path = [HKEY_CURRENT_USER, HKEY_LOCAL_MACHINE].into_iter().find_map(|root| reg_text(root, &key, "IconUri"))?;
-    image::load(&path, 128).ok()
+    image::load(&registered(id, "IconUri")?, 128).ok()
+}
+/// Whom to tell what is done with its notifications. Programs say so in the registry, or in their shortcut. It takes a
+/// while to go through all of those, so that is only done for a program that has not been heard of yet.
+pub fn activator(id: &str) -> Option<GUID> {
+    static KNOWN: Mutex<BTreeMap<String, Option<GUID>>> = Mutex::new(BTreeMap::new());
+    let id = id.to_lowercase();
+    let mut known = KNOWN.lock().ok()?;
+    if !known.contains_key(&id) {
+        for p in start_shortcuts() {
+            let Ok(i) = (unsafe { SHCreateItemFromParsingName::<_, _, IShellItem2>(&HSTRING::from(p.as_path()), None) }) else { continue };
+            if let Ok(c) = unsafe { i.GetCLSID(&PKEY_AppUserModel_ToastActivatorCLSID) } {
+                known.insert(prop(&i, &PKEY_AppUserModel_ID).to_lowercase(), Some(c));
+            }
+        }
+        let own = registered(&id, "CustomActivator").and_then(|c| GUID::try_from(c.trim_matches(['{', '}'])).ok());
+        let c = own.or(known.get(&id).copied().flatten());
+        known.insert(id.clone(), c);
+    }
+    known[&id]
 }
 pub fn launch(id: &str, admin: bool) -> bool {
     if is_link(id) {
@@ -547,7 +576,7 @@ mod tests {
         std::fs::create_dir_all(dir.join("Games")).unwrap();
         let (exe, link) = (r"C:\Nowhere at all\Game.exe", dir.join("Games").join("My game.lnk"));
         write_link(&link, exe, "", "").unwrap();
-        let (found, other) = (shortcut_in(&dir, &exe.to_uppercase()), shortcut_in(&dir, r"C:\Other.exe"));
+        let (found, other) = (shortcuts(&dir).into_iter().find(|p| leads(p, &exe.to_uppercase())), shortcuts(&dir).into_iter().find(|p| leads(p, r"C:\Other.exe")));
         std::fs::remove_dir_all(&dir).unwrap();
         assert_eq!((found, other), (Some(link), None));
     }

@@ -75,17 +75,14 @@ pub fn offer(xml: &str) -> Offer {
     let mut out = Offer::default();
     let mut id = None;
     for (name, tag) in actions(xml) {
-        let text = |n: &str| attr(tag, n).map(|t| t.trim().to_string()).unwrap_or_default();
         if name == "input" {
-            if id.is_none() && text("type").eq_ignore_ascii_case("text") {
-                (id, out.field) = (attr(tag, "id"), Some(text("placeHolderContent")));
+            if id.is_none() && attr(tag, "type").is_some_and(|t| t.trim().eq_ignore_ascii_case("text")) {
+                (id, out.field) = (attr(tag, "id"), Some(attr(tag, "placeHolderContent").unwrap_or_default().trim().into()));
             }
             continue;
         }
-        let label = text("content");
-        if label.is_empty() || label.starts_with("ms-resource:") || text("placement").eq_ignore_ascii_case("contextMenu") {
-            continue;
-        }
+        let Some(label) = label(tag) else { continue };
+
         if id.is_some() && attr(tag, "hint-inputId") == id {
             out.send = Some(label);
         } else {
@@ -93,6 +90,11 @@ pub fn offer(xml: &str) -> Offer {
         }
     }
     out
+}
+/// What a button says, unless it is no real one or Windows has to give it a name.
+fn label(tag: &str) -> Option<String> {
+    let menu = attr(tag, "placement").is_some_and(|p| p.trim().eq_ignore_ascii_case("contextMenu"));
+    attr(tag, "content").map(|c| c.trim().to_string()).filter(|c| !menu && !c.is_empty() && !c.starts_with("ms-resource:"))
 }
 /// The fields come before the buttons.
 fn actions(xml: &str) -> Vec<(&str, &str)> {
@@ -133,14 +135,52 @@ pub fn lasts(xml: &str) -> Lasts {
         _ => Lasts::Usual,
     }
 }
-/// Where a click on it leads, if that is an address anybody can open. Everything else in `launch` is
-/// for the program that sent it.
-pub fn link(xml: &str) -> Option<String> {
-    let tag = head(xml)?;
-    if !attr(tag, "activationType")?.eq_ignore_ascii_case("protocol") {
-        return None;
+/// What it comes down to when somebody does something with a notification.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Answer {
+    /// An address anybody can open.
+    Link(String),
+    /// Words only the program that sent it understands, with what was written and chosen, each under its name.
+    Tell(String, Vec<(String, String)>),
+}
+/// `button`: one of its buttons, or else the notification itself. `text`: what was written in its field.
+pub fn answer(xml: &str, button: Option<&str>, text: &str) -> Option<Answer> {
+    let (tag, to) = match button {
+        None => (head(xml)?, "launch"),
+        Some(b) => (actions(xml).into_iter().find(|a| a.0 == "action" && label(a.1).as_deref() == Some(b))?.1, "arguments"),
+    };
+    let to = attr(tag, to).unwrap_or_default();
+    match attr(tag, "activationType").unwrap_or_default().to_ascii_lowercase().as_str() {
+        "protocol" => is_link(&to).then_some(Answer::Link(to)),
+        // To be reminded later: only Windows can do that.
+        "system" => None,
+        _ => Some(Answer::Tell(to, if button.is_some() { inputs(xml, text) } else { vec![] })),
     }
-    attr(tag, "launch").filter(|l| is_link(l))
+}
+/// Every field and list to choose from has a value. Only the first field is ever shown, see `offer`.
+fn inputs(xml: &str, text: &str) -> Vec<(String, String)> {
+    let mut text = Some(text);
+    let mut value = |tag: &str| {
+        let written = attr(tag, "type").filter(|t| t.trim().eq_ignore_ascii_case("text")).and_then(|_| text.take());
+        written.map(String::from).or_else(|| attr(tag, "defaultInput")).unwrap_or_default()
+    };
+    actions(xml).into_iter().filter(|a| a.0 == "input").filter_map(|a| Some((attr(a.1, "id")?, value(a.1)))).collect()
+}
+/// What can still be done once it is only in the list. `known`: the program that sent it can be told.
+pub fn later(xml: &str, known: bool) -> Offer {
+    let able = |b: &String| match answer(xml, Some(b), "") {
+        Some(Answer::Link(_)) => true,
+        Some(Answer::Tell(..)) => known,
+        None => false,
+    };
+    let mut o = offer(xml);
+    o.buttons.retain(able);
+    o.send = o.send.filter(able);
+    // What was written has to get somewhere.
+    if !known || o.send.is_none() && o.buttons.is_empty() {
+        (o.field, o.send) = (None, None);
+    }
+    o
 }
 /// What the notification as a whole says about itself.
 fn head(xml: &str) -> Option<&str> {
@@ -242,6 +282,7 @@ mod tests {
     }
     #[test]
     fn finds_where_a_click_leads() {
+        let link = |x: &str| answer(x, None, "").and_then(|a| if let Answer::Link(l) = a { Some(l) } else { None });
         let to = |l: &str| Some(l.to_string());
         assert_eq!(link(r#"<toast activationType="protocol" launch="ms-settings:printers"><visual/></toast>"#), to("ms-settings:printers"));
         assert_eq!(link("<?xml version='1.0'?><toast launch='https://example.com/?a=1&amp;b=>' scenario='reminder' activationType = 'Protocol'/>"), to("https://example.com/?a=1&b=>"));
@@ -281,6 +322,25 @@ mod tests {
         for x in ["", "<actions", "<actions><", "<actions><action", "<actions><action content=\"", "<actions/>", "<toast><action content=\"no\"/></toast>"] {
             assert_eq!(offer(x), Offer::default(), "{x}");
         }
+    }
+    #[test]
+    fn knows_what_to_say_to_whom() {
+        let tell = |to: &str, with: &[(&str, &str)]| Some(Answer::Tell(to.into(), with.iter().map(|w| (w.0.to_string(), w.1.to_string())).collect()));
+        let chat = r#"<toast launch="open&amp;7"><actions><input id="r" type="text"/><input id="when" type="selection" defaultInput="15"/><input id="s" type="text"/>
+            <action content="Send" hint-inputId="r" arguments="send=7"/><action content="Like" arguments="like>7" activationType="background"/>
+            <action content="Site" activationType="protocol" arguments="https://example.com/"/><action content="Bad" activationType="protocol" arguments="C:\a.exe"/>
+            <action content="Snooze" activationType="system" arguments="snooze"/><action content="Mute" placement="contextMenu" arguments="mute"/></actions></toast>"#;
+        assert_eq!(answer(chat, None, "Yes"), tell("open&7", &[]));
+        assert_eq!(answer(chat, Some("Send"), "Yes"), tell("send=7", &[("r", "Yes"), ("when", "15"), ("s", "")]));
+        assert_eq!(answer(chat, Some("Like"), ""), tell("like>7", &[("r", ""), ("when", "15"), ("s", "")]));
+        assert_eq!(answer(chat, Some("Site"), ""), Some(Answer::Link("https://example.com/".into())));
+        for b in ["Bad", "Snooze", "Mute", "None"] {
+            assert_eq!(answer(chat, Some(b), ""), None, "{b}");
+        }
+        assert_eq!(later(chat, true), Offer { field: Some(String::new()), send: Some("Send".into()), buttons: vec!["Like".into(), "Site".into()] });
+        // Without the program there is nobody to read an answer.
+        assert_eq!(later(chat, false), Offer { buttons: vec!["Site".into()], ..Default::default() });
+        assert_eq!(later(r#"<toast><actions><input id="r" type="text"/></actions></toast>"#, true), Offer::default());
     }
     #[test]
     fn knows_how_long_it_stays() {

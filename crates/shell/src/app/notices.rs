@@ -1,6 +1,6 @@
 //! Notifications: those of Windows, our own, and the answers to them.
 use super::*;
-use smooth_core::toast::Lasts;
+use smooth_core::toast::{Answer, Lasts};
 use smooth_platform::banner;
 impl App {
     pub(super) fn notes(&mut self, e: notify::Event) {
@@ -21,7 +21,16 @@ impl App {
                 }
             }
         }
+        self.forget_answers();
         self.dirty |= topic::NOTES;
+    }
+    /// What was being written for those that are gone.
+    fn forget_answers(&mut self) {
+        let gone = |f: &Field| matches!(f, Field::Answer(id) if !self.st.notes.iter().any(|n| n.id == *id));
+        if self.st.field.as_ref().is_some_and(gone) {
+            self.st.field = None;
+        }
+        self.st.drafts.retain(|f, _| !gone(f));
     }
     /// Show a notification.
     pub fn toast(&mut self, n: notify::Note) {
@@ -66,9 +75,9 @@ impl App {
             body: body.into(),
             at: util::now(),
             face: None,
-            link: None,
             lasts: Default::default(),
             offer: Default::default(),
+            later: Default::default(),
         };
         // Said again, it is not there twice.
         self.st.keep_toasts(|t| !t.ours() || (&t.note.title, &t.note.body) != (&n.title, &n.body));
@@ -94,7 +103,7 @@ impl App {
         let failed = self.link.post(crate::jobs::Msg::Unpressed);
         util::thread("press", move || {
             if !banner::press(&w, &name, text.as_deref()) {
-                failed(w.note.id);
+                failed(w.note);
             }
         });
     }
@@ -148,24 +157,52 @@ impl App {
         }
     }
     pub(super) fn dismiss(&mut self, mut ids: Vec<u32>) {
-        self.st.keep_toasts(|t| !ids.contains(&t.note.id));
+        self.put_away(&ids);
         // Our own messages are not in the list of Windows.
         ids.retain(|id| *id != 0);
         if !ids.is_empty() {
-            self.st.notes.retain(|n| !ids.contains(&n.id));
             let _ = self.to.notes.send(notify::Cmd::Remove(ids));
         }
+    }
+    /// Show them no longer. Windows still has them.
+    fn put_away(&mut self, ids: &[u32]) {
+        self.st.keep_toasts(|t| !ids.contains(&t.note.id));
+        self.st.notes.retain(|n| !ids.contains(&n.id));
+        self.forget_answers();
         self.dirty |= topic::NOTES;
     }
 
-    pub(super) fn open_note(&mut self, id: u32, at: At) {
-        let note = self.st.notes.iter().find(|n| n.id == id).or(self.st.toasts.iter().map(|t| &t.note).find(|n| n.id == id)).cloned();
+    /// Press a button of a notification that is only in the list, or click the notification itself. Either way the
+    /// program is told what Windows would tell it.
+    pub(super) fn answer_note(&mut self, id: u32, button: Option<&str>, at: At) {
+        let Some(note) = self.st.notes.iter().chain(self.st.toasts.iter().map(|t| &t.note)).find(|n| n.id == id).cloned() else { return };
         self.end_reply();
-        self.dismiss(vec![id]);
-        match note {
-            Some(notify::Note { link: Some(l), .. }) => self.act(Act::Url(l), at),
-            Some(n) if !n.aumid.is_empty() => self.show(&self.st.sender(&n)),
-            _ => {}
+        // It can only be read as long as it is there.
+        match notify::answer(id, button, self.st.draft(Field::Answer(id))) {
+            Some(Answer::Link(l)) => {
+                self.dismiss(vec![id]);
+                self.act(Act::Url(l), at);
+            }
+            Some(Answer::Tell(to, with)) => {
+                self.put_away(&[id]);
+                self.expect();
+                if button.is_none() {
+                    self.close(false);
+                }
+                let (failed, notes) = (self.link.post(crate::jobs::Msg::Unpressed), self.to.notes.clone());
+                util::thread("answer", move || {
+                    let told = notify::tell(&note.aumid, &to, &with);
+                    // Only now: a program may take one that goes for one that was dismissed, and not listen any more.
+                    let _ = notes.send(notify::Cmd::Remove(vec![id]));
+                    if !told {
+                        failed(note);
+                    }
+                });
+            }
+            None => {
+                self.dismiss(vec![id]);
+                self.unpressed(&note);
+            }
         }
     }
     pub(super) fn dismiss_from(&mut self, from: &str) {
@@ -181,6 +218,7 @@ impl App {
         let _ = self.to.notes.send(notify::Cmd::Clear);
         self.st.notes.clear();
         self.st.toasts.clear();
+        self.forget_answers();
         self.dirty |= topic::NOTES;
     }
     /// What Windows has on show at the moment.
@@ -214,10 +252,10 @@ impl App {
             self.dirty |= topic::NOTES;
         }
     }
-    /// It was gone already. The program itself is the next best thing.
-    pub(super) fn unpressed(&mut self, id: u32) {
-        if let Some(n) = self.st.notes.iter().find(|n| n.id == id && !n.aumid.is_empty()).cloned() {
-            self.show(&self.st.sender(&n));
+    /// Nobody could be told. The program itself is the next best thing.
+    pub(super) fn unpressed(&mut self, n: &notify::Note) {
+        if !n.aumid.is_empty() {
+            self.show(&self.st.sender(n));
         }
     }
 }

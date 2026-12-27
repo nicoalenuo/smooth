@@ -9,6 +9,7 @@ use smooth_core::date::{countdown, minutes, Date};
 use smooth_core::feeds::Sky;
 use smooth_core::i18n::{plural, tr, weekday_short};
 use smooth_core::tasks::Progress;
+use smooth_core::toast::Offer;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -82,8 +83,30 @@ pub fn clock(st: &State, sh: &Shared, ctx: Ctx) -> f32 {
     (f.last + f.x - END) / 2.0
 }
 fn note_height(t: &Toast) -> f32 {
-    let rows = t.note.offer.field.is_some() as u8 + !t.note.offer.buttons.is_empty() as u8;
-    TOAST + rows as f32 * (space::BUTTON + space::SIDE) + if rows > 0 { space::ROW - space::SIDE } else { 0.0 }
+    TOAST + offer_height(&t.note.offer)
+}
+/// How much taller a notification is for its field and buttons.
+pub(super) fn offer_height(o: &Offer) -> f32 {
+    let rows = o.field.is_some() as u8 + !o.buttons.is_empty() as u8;
+    rows as f32 * (space::BUTTON + space::SIDE) + if rows > 0 { space::ROW - space::SIDE } else { 0.0 }
+}
+/// The field, and below it the buttons: side by side and equally wide, as Windows has them.
+pub(super) fn offer(ui: &mut Ui, mut a: Rect, o: &Offer, f: Field, press: impl Fn(String) -> Act) {
+    if let Some(hint) = &o.field {
+        let mut r = a.cut_top(space::BUTTON);
+        if let Some(s) = o.send.as_ref().filter(|s| !s.is_empty()) {
+            let w = ui.p.measure(s, font::BODY, 600).clamp(40.0, 110.0).ceil() + 28.0;
+            ui.button(r.cut_right(w), None, s, Kind::Primary, Act::Submit(f));
+            r.cut_right(space::SIDE);
+        }
+        ui.field(r, f, hint, None, font::BODY);
+        a.cut_top(space::SIDE);
+    }
+    if !o.buttons.is_empty() {
+        for (r, b) in a.cut_top(space::BUTTON).columns(o.buttons.len(), space::SIDE).into_iter().zip(&o.buttons) {
+            ui.button(r, None, b, Kind::Normal, press(b.clone()));
+        }
+    }
 }
 pub fn note_size(st: &State, sh: &Shared, t: &Toast) -> (f32, f32) {
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: TOAST, last: 0.0 };
@@ -772,7 +795,6 @@ fn note(f: &mut Flow, t: &Toast) {
     f.gap(13.0);
     let body = n.body.replace('\n', " · ");
     let w = f.sh.measure(&n.title, font::BODY, 600, None).0.max(f.sh.measure(&body, font::SMALL, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
-    // Side by side and equally wide, as Windows has them.
     let widest = buttons.iter().map(|b| f.sh.measure(b, font::BODY, 400, None).0).fold(0.0, f32::max).min(150.0).ceil() + 20.0;
     let count = buttons.len() as f32;
     let all = if count > 0.0 { count * widest + (count - 1.0) * space::SIDE + 2.0 * AROUND } else { 0.0 };
@@ -788,26 +810,11 @@ fn note(f: &mut Flow, t: &Toast) {
         ui.icon_button(r.center(28.0, 28.0), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id)).glow = Some(14.0);
     });
     f.gap(12.0);
-    let one = (f.x - 2.0 * AROUND - (count - 1.0) * space::SIDE) / count;
-    let send = offer.send.as_ref().filter(|s| !s.is_empty()).map(|s| (s, f.sh.measure(s, font::BODY, 600, None).0.clamp(40.0, 110.0).ceil() + 28.0));
+    let w = f.x - 2.0 * AROUND;
     if let Some(ui) = &mut f.ui {
-        let mut top = TOAST;
-        if let Some(hint) = &offer.field {
-            let mut r = rect(AROUND, top, f.x - 2.0 * AROUND, space::BUTTON);
-            if let Some((s, w)) = send {
-                ui.button(r.cut_right(w), None, s, Kind::Primary, Act::Submit(Field::Reply(*key)));
-                r.cut_right(space::SIDE);
-            }
-            ui.field(r, Field::Reply(*key), hint, None, font::BODY);
-            top += space::BUTTON + space::SIDE;
-        }
-        for (i, b) in buttons.iter().enumerate() {
-            let r = rect(AROUND + i as f32 * (one + space::SIDE), top, one, space::BUTTON);
-            ui.button(r, None, b, Kind::Normal, Act::NoteButton(*key, b.clone()));
-        }
+        self::offer(ui, rect(AROUND, TOAST, w, 2.0 * (space::BUTTON + space::SIDE)), &n.offer, Field::Reply(*key), |b| Act::NoteButton(*key, b));
     }
 }
-
 fn pill(f: &mut Flow, st: &State) {
     let c = f.c;
     match st.pill() {
