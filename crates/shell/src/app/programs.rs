@@ -293,6 +293,7 @@ impl App {
         self.mend_pins();
         self.windows();
         self.refresh_search();
+        self.load_ahead();
         self.dirty |= topic::APPS | topic::SEARCH;
     }
     pub(super) fn uninstalled(&mut self, id: &str, name: &str) {

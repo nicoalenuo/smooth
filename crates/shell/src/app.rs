@@ -104,6 +104,8 @@ struct TrayMenu {
 
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
+/// How many pictures are kept. With more than that, it starts over.
+const MOST_ICONS: usize = 500;
 
 /// What must be written to disk.
 #[derive(Default)]
@@ -490,13 +492,24 @@ impl App {
         for k in wanted {
             // Remember that it is on its way, or it would be asked for with every repaint.
             if self.st.icons.borrow_mut().insert(k.clone(), None).is_none() {
-                let window = self.st.tasks.iter().find(|t| t.id == k).and_then(|t| t.windows.first().copied());
-                self.to.loader.load(k, window);
+                self.load_icon(k);
             }
         }
         self.check_focus();
         self.demand();
         crate::uia::publish(self);
+    }
+
+    fn load_icon(&self, key: String) {
+        let window = self.st.tasks.iter().find(|t| t.id == key).and_then(|t| t.windows.first().copied());
+        self.to.loader.load(key, window);
+    }
+    /// Have the icons of all apps before anybody scrolls through them. That is 16 KB each, and half a second for all.
+    fn load_ahead(&self) {
+        if self.st.cfg.search.all_apps {
+            let icons = self.st.icons.borrow();
+            self.st.apps.iter().take(MOST_ICONS / 2).filter(|a| !icons.contains_key(&a.id)).for_each(|a| self.load_icon(a.id.clone()));
+        }
     }
 
     /// Start and stop whatever costs something, depending on what is on show.
@@ -862,12 +875,17 @@ impl App {
             Msg::Dragged => self.drag_on(),
             Msg::Taken(yes) => self.taken(yes),
             Msg::Icon(k, p) => {
+                let mut icons = st.icons.borrow_mut();
                 // Whatever is still in use will be asked for again.
-                if st.icons.borrow().len() > 500 {
-                    st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
+                let full = icons.len() > MOST_ICONS;
+                if full {
+                    icons.retain(|k, _| k.starts_with("tray:"));
                 }
-                st.icons.borrow_mut().insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra)));
-                self.dirty |= topic::ICONS;
+                // One that was loaded ahead is not on show yet.
+                let asked = icons.insert(k, p.map(|p| Bitmap::new(p.w, p.h, p.bgra))).is_some();
+                if full || asked {
+                    self.dirty |= topic::ICONS;
+                }
             }
             Msg::Apps(v) => self.installed(v),
             Msg::AppsChanged => self.apps_changed(1200),
@@ -998,6 +1016,7 @@ impl App {
         let px = if self.screens.iter().any(|s| s.scale > 1.55) { 96 } else { 64 };
         if crate::icons::SIZE.swap(px, Relaxed) != px {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));
+            self.load_ahead();
         }
         self.restyle();
         self.reserve();
