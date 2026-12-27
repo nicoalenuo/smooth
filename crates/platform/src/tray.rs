@@ -298,8 +298,15 @@ static WINDOW: AtomicIsize = AtomicIsize::new(0);
 pub(crate) fn explorer() -> Option<HWND> {
     crate::taskbar::explorer_bars().into_iter().next()
 }
+/// Explorer sends this to whichever window is called `Shell_TrayWnd` while it starts its taskbar.
+const START_TASKBAR: u32 = 0x574;
 fn forward(m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     let Some(h) = explorer() else { return LRESULT(0) };
+    if m == START_TASKBAR {
+        // Waiting for the answer would have Explorer start within its own question, and it does not survive that.
+        let _ = unsafe { PostMessageW(Some(h), m, w, l) };
+        return LRESULT(0);
+    }
     let mut out = 0usize;
     unsafe {
         SendMessageTimeoutW(h, m, w, l, SMTO_ABORTIFHUNG | SMTO_NOTIMEOUTIFNOTHUNG, 1500, Some(&mut out));

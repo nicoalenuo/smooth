@@ -612,7 +612,7 @@ impl App {
                     self.after(Tick::Look, 10_000);
                 }
             }
-            Tick::Cover => taskbar::cover(),
+            Tick::Cover => taskbar::cover_again(),
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft && self.kept.is_none() {
