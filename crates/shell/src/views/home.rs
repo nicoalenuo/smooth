@@ -176,7 +176,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
         let (label, act) = (tr("Clear everything"), if on == Tab::Stash { Act::StashClear } else { Act::NotesClear });
         let r = head.cut_right(ui.p.measure(label, font::SMALL, 400).ceil() + 1.0);
         ui.right(label, r, font::SMALL, 400, c.dim);
-        ui.spot(r.center(r.w + 2.0 * NEXT, SMALL), label, space::ROW_ROUND, act);
+        ui.spot(r.center(r.w + 2.0 * NEXT, SMALL), label, space::ROUND, act);
         head.cut_right(2.0 * NEXT);
     }
     let all = tabs(st);
@@ -187,7 +187,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
         for (s, t) in ui.out.spots[from..].iter_mut().zip(all) {
             let t = Tile::Tab(t);
             if st.moving.as_ref() == Some(&t) {
-                ui.out.ring = Some((s.r, space::ROW_ROUND));
+                ui.out.ring = Some((s.r, space::ROUND));
             }
             s.tile = Some(t);
         }
@@ -289,7 +289,7 @@ fn since(ui: &mut Ui, r: &mut Rect, at: i64, on: bool, label: &str, act: Act) {
         ui.icon_button(key, g::CLOSE, label, act);
     } else {
         ui.right(&ago, q, font::SMALL, 400, ui.c.dim);
-        ui.spot(key, label, space::ROW_ROUND, act).tip = Some(label.into());
+        ui.spot(key, label, space::ROUND, act).tip = Some(label.into());
     }
     r.cut_right(NEXT);
 }
@@ -319,11 +319,11 @@ pub fn body(ui: &mut Ui) {
             for i in &st.stash.items {
                 let hit = Ui::next_row(&mut a);
                 let title = super::clips::title(i);
-                let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), space::ROW_ROUND, Act::StashCopy(i.id));
+                let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), space::ROUND, Act::StashCopy(i.id));
                 s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
                 s.take = Some(i.id);
                 let (sign, mut end) = ui.row(hit, Sign::Room(FACE), &title, ("", c.dim), 100.0);
-                super::clips::tile(ui, i, sign.center(FACE, FACE), space::ROW_ROUND);
+                super::clips::tile(ui, i, sign.center(FACE, FACE));
                 let menu = Menu::Stash(i.id);
                 let from = ui.out.spots.len();
                 since(ui, &mut end, i.at, st.pointed.as_ref() == Some(&menu), tr("Delete"), Act::StashDelete(i.id));
@@ -338,7 +338,7 @@ pub fn body(ui: &mut Ui) {
                 let (body, tall) = message(ui.p.shared(), n, more);
                 let mut q = a.cut_top(tall + doing(n)).inset(0.0, space::APART);
                 let first = ui.out.spots.len();
-                ui.spot(q, &format!("{}: {}. {}", n.app, n.title, n.body), space::ROW_ROUND, Act::NoteOpen(n.id));
+                ui.spot(q, &format!("{}: {}. {}", n.app, n.title, n.body), space::ROUND, Act::NoteOpen(n.id));
                 let mut r = q.cut_top(tall - 2.0 * space::APART).inset(ROW, 0.0);
                 q.cut_top(space::SIDE);
                 super::bar::offer(ui, q.inset(ROW, 0.0), &n.later, Field::Answer(n.id), |b| Act::NoteAnswer(n.id, b));
@@ -357,7 +357,7 @@ pub fn body(ui: &mut Ui) {
                     let q = r.cut_bottom(TEXT);
                     let q = rect(q.x, q.y, ui.p.measure(&says, font::SMALL, 400).ceil() + 1.0, q.h);
                     ui.text(&says, q, font::SMALL, 400, c.dim);
-                    let b = ui.spot(q.inset(-6.0, -1.0), &format!("{}: {says}", n.app), space::ROW_ROUND, Act::NotesFold(from));
+                    let b = ui.spot(q.inset(-6.0, -1.0), &format!("{}: {says}", n.app), space::ROUND, Act::NotesFold(from));
                     b.role = Role::Toggle(open);
                 }
                 ui.about(first, menu);
@@ -384,7 +384,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let title = if st.day.y == today.y { month(st.day.m).to_string() } else { format!("{} {}", month(st.day.m), st.day.y) };
     let w = ui.p.measure(&title, font::TITLE, 600) + 34.0;
     let mut t = head.cut_left(w);
-    ui.spot(t.inset(-ROW, 3.0), tr("Whole month"), space::ROW_ROUND, Act::Month).role = Role::Toggle(st.month);
+    ui.spot(t.inset(-ROW, 3.0), tr("Whole month"), space::ROUND, Act::Month).role = Role::Toggle(st.month);
     ui.p.icon(g::DOWN, t.cut_right(20.0), 10.0, c.dim);
     ui.text(&title, t, font::TITLE, 600, c.text);
 

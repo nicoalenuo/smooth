@@ -4,7 +4,7 @@ use crate::ui::*;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 
-use space::{GAP, PAD, ROUND, ROW_ROUND};
+use space::{GAP, PAD, ROUND};
 
 const W: f32 = space::WIDE;
 const FIELD: f32 = 42.0;
@@ -75,7 +75,7 @@ pub fn draw(ui: &mut Ui) {
     let initial: String = name.chars().next().unwrap_or('S').to_uppercase().collect();
     ui.center(&initial, pic, font::SMALL, 600, c.text);
     ui.text(name, rect(pic.right() + space::AFTER, me.y, me.right() - pic.right() - space::AFTER - space::ROW, me.h), font::BODY, 400, c.text);
-    ui.spot(rect(me.x, me.cy() - 20.0, me.w, 40.0), tr("Account settings"), ROW_ROUND, Act::Url("ms-settings:yourinfo".into()));
+    ui.spot(rect(me.x, me.cy() - 20.0, me.w, 40.0), tr("Account settings"), ROUND, Act::Url("ms-settings:yourinfo".into()));
     for (gl, l, act) in [
         // Behind a menu, so that no single click turns the computer off.
         (g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power))),
@@ -97,14 +97,14 @@ fn recent(st: &State) -> usize {
 
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
     let q = r.inset(2.0, 2.0);
-    let name = app(ui, q, ROUND, id);
+    let name = app(ui, q, id);
     ui.picture(&IconRef::App(id.into()), rect(q.cx() - 17.0, q.y + 12.0, 34.0, 34.0));
     ui.center(&name, rect(q.x + 1.0, q.bottom() - 28.0, q.w - 2.0, 20.0), font::SMALL, 400, ui.c.text);
 }
 /// Makes an area start an app. Returns what the app is called.
-fn app(ui: &mut Ui, r: Rect, round: f32, id: &str) -> String {
+fn app(ui: &mut Ui, r: Rect, id: &str) -> String {
     let name = ui.st.app_name(id);
-    ui.spot(r, &name, round, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
+    ui.spot(r, &name, ROUND, Act::Launch(id.into())).alt = Act::Open(What::Menu(Menu::StartApp(id.into())));
     name
 }
 
@@ -136,7 +136,7 @@ pub fn body(ui: &mut Ui) {
         for row in st.recent[..recent(st)].chunks(2) {
             for ((name, path), r) in row.iter().zip(rows.cut_top(space::LINE).columns(2, 0.0)) {
                 let r = r.inset(space::APART, space::APART);
-                ui.spot(r, name, space::ROW_ROUND, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
+                ui.spot(r, name, space::ROUND, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
                 ui.row(r.inset(-space::APART, 0.0), Sign::Picture(&IconRef::File(path.clone())), name, ("", c.dim), 0.0);
             }
         }
@@ -149,7 +149,7 @@ pub fn body(ui: &mut Ui) {
     ui.label(&mut a, tr("All apps"));
     for x in listed(st) {
         let r = Ui::next_row(&mut a);
-        let name = app(ui, r, space::ROW_ROUND, &x.id);
+        let name = app(ui, r, &x.id);
         ui.row(r, Sign::Picture(&IconRef::App(x.id.clone())), &name, ("", c.dim), 0.0);
     }
 }
@@ -203,10 +203,10 @@ fn results(ui: &mut Ui, mut a: Rect) {
         }
         let q = Ui::next_row(&mut a);
         if i == st.selected {
-            ui.out.ring = Some((q, space::ROW_ROUND));
+            ui.out.ring = Some((q, space::ROUND));
         }
         let menu = crate::search::menu(h).map(|m| Act::Open(What::Menu(m)));
-        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), space::ROW_ROUND, Act::Result(i));
+        let s = ui.spot(q, &format!("{}. {}", h.title, h.kind), space::ROUND, Act::Result(i));
         s.role = Role::Radio(i == st.selected);
         s.alt = menu.clone().unwrap_or(Act::None);
         let switch = crate::search::switch(st, &h.act);

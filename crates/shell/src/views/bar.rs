@@ -35,10 +35,10 @@ const TOAST: f32 = 62.0;
 const BUBBLE: f32 = 18.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
-/// The picture of a screenshot in the pill.
+/// The picture of a screenshot in the pill, which is as round as that.
 const SHOT_H: f32 = 30.0;
 const SHOT_GAP: f32 = 5.0;
-pub const SHOT_ROUND: f32 = space::ROUND;
+pub const SHOT_ROUND: f32 = SHOT_H / 2.0;
 /// How far the cover of another player looks out from behind.
 const PEEK: f32 = 16.0;
 
@@ -150,7 +150,7 @@ pub fn note_size(st: &State, sh: &Shared, t: &Toast) -> (f32, f32) {
 pub fn draw_note(ui: &mut Ui, key: u32) {
     let Some(t) = ui.st.told_by(key) else { return };
     let (a, c, (label, act)) = (ui.p.area(), ui.c, note_opens(t));
-    ui.spot(a, &label, super::radius(ui.st, &What::Note(key), a.h), act);
+    ui.spot(a, &label, super::radius(&What::Note(key), a.h), act);
     let sh = ui.p.shared();
     note(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h: TOAST, last: 0.0 }, t);
 }
@@ -162,7 +162,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
     let sh = ui.p.shared();
     if let Some(to) = st.catches(ctx.monitor).filter(|_| i == Island::Status) {
         let a = ui.p.area();
-        ui.spot(a, tr("Stash"), super::radius(st, &What::Island(i), a.h), Act::Toggle(What::Home));
+        ui.spot(a, tr("Stash"), super::radius(&What::Island(i), a.h), Act::Toggle(What::Home));
         // In the middle of the place it has made.
         let mut f = Flow { ui: None, sh, c, x: 0.0, h, last: 0.0 };
         catch(&mut f, to);
@@ -171,7 +171,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
     }
     if let Some(whole) = whole(st, i) {
         let a = ui.p.area();
-        let s = ui.spot(a, &whole.0, super::radius(st, &What::Island(i), a.h), whole.1);
+        let s = ui.spot(a, &whole.0, super::radius(&What::Island(i), a.h), whole.1);
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, or without all of them, it says them when pointed at.
@@ -406,7 +406,7 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
         f.add(36.0, |ui, r| {
             let q = r.center(36.0 - space::APART, 32.0);
             ui.center(&format!("+{}", rest.len()), q, font::SMALL, 600, ui.c.dim);
-            ui.spot(q, tr("In the background"), 11.0, Act::Open(What::Home));
+            ui.spot(q, tr("In the background"), space::ROUND, Act::Open(What::Home));
         });
     }
     if f.x > from {
@@ -840,7 +840,7 @@ fn note(f: &mut Flow, t: &Toast) {
     f.lead(32.0);
     f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
         _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
-        Some(picked) => ui.p.fill(r.center(30.0, 30.0), 9.0, picked),
+        Some(picked) => ui.p.fill(r.center(30.0, 30.0), 30.0 * space::ICON, picked),
         None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
         None => ui.p.icon(g::BELL, r, 20.0, c.dim),
     });

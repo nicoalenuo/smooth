@@ -11,7 +11,7 @@ pub mod welcome;
 pub mod widgets;
 
 use crate::state::*;
-use crate::ui::{font, Ctx, Ui};
+use crate::ui::{font, space, Ctx, Ui};
 use smooth_compose::painter::Shared;
 
 /// Parts of the state. A view is painted again only when one of its parts changed.
@@ -163,16 +163,10 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     }
 }
 
-/// Corner radius of the glass. What is on the bar is round, and stays so when it grows into a panel. What only floats is
-/// not.
-pub fn radius(st: &State, w: &What, h: f32) -> f32 {
-    match w {
-        What::Island(_) | What::Note(_) => (h / 2.0).min(24.0),
-        What::Menu(_) | What::Carried(_) => 10.0,
-        What::Tip(_) => 6.0,
-        w if !st.cfg.bar.floating_panels && crate::overlay::panel_owner(w).is_some() => bar::H / 2.0,
-        _ => 12.0,
-    }
+/// Corner radius of the glass.
+pub fn radius(w: &What, h: f32) -> f32 {
+    let q = if matches!(w, What::Tip(_)) { space::ROUND } else { space::GLASS };
+    q.min(h / 2.0)
 }
 
 pub fn draw(ui: &mut Ui, w: &What) {

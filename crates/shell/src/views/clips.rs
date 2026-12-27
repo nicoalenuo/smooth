@@ -30,7 +30,8 @@ pub fn title(i: &StashItem) -> String {
     }
 }
 /// The small picture of it: itself, its icon, its colour, or a sign.
-pub fn tile(ui: &Ui, i: &StashItem, r: Rect, radius: f32) {
+pub fn tile(ui: &Ui, i: &StashItem, r: Rect) {
+    let radius = r.h * space::ICON;
     let c = ui.c;
     if !ui.p.sees(r) {
         return;
@@ -89,7 +90,7 @@ pub fn shot(ui: &mut Ui) {
         let (w, h) = (b.w as f32, b.h as f32);
         let k = (a.w / w).min(a.h / h).min(2.0);
         let r = a.center(w * k, h * k);
-        ui.p.image(&b, r, if r.h > a.h - 2.0 && r.w > a.w - 2.0 { space::ROUND } else { 4.0 }, 1.0);
+        ui.p.image(&b, r, if r.h > a.h - 2.0 && r.w > a.w - 2.0 { space::ROUND } else { space::ROUND.min(r.h * space::ICON) }, 1.0);
     }
     let s = ui.spot(a, &format!("{}: {}", tr("Screenshot"), tr("Draw on it")), space::ROUND, Act::Edit(p.into()));
     s.alt = Act::Open(What::Menu(Menu::Shot(i.id)));

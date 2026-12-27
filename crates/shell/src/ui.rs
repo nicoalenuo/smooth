@@ -53,9 +53,12 @@ pub mod space {
     pub const SMALL: f32 = 28.0;
     /// How thick the rings around a sign are.
     pub const RING: f32 = 2.4;
-    /// The corners of buttons, fields and pictures, and of a row.
-    pub const ROUND: f32 = 8.0;
-    pub const ROW_ROUND: f32 = 6.0;
+    /// The corners of all glass: as round as an island, whatever it grows into.
+    pub const GLASS: f32 = 20.0;
+    /// Those of everything on it. A row lies `SIDE` inside the glass, so that both curves run side by side.
+    pub const ROUND: f32 = GLASS - SIDE;
+    /// Those of small pictures, as a part of their height: like an app icon.
+    pub const ICON: f32 = 0.26;
     /// How wide the panels are that open from the bar.
     pub const WIDE: f32 = 420.0;
     /// How tall the name of a panel is, with the buttons next to it.
@@ -401,7 +404,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             label: label.into(),
             detail: String::new(),
             role: Role::Button,
-            glow: Some(glow),
+            glow: Some(glow.min(r.w / 2.0).min(r.h / 2.0)),
             value: 0.0,
             tip: None,
             parts: vec![],
@@ -436,7 +439,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     /// A button that is only a sign, so pointing at it says what it does.
     pub fn icon_button(&mut self, r: Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
         self.p.icon(glyph, r, 15.0, self.c.dim);
-        let s = self.spot(r, label, space::ROW_ROUND, act);
+        let s = self.spot(r, label, space::ROUND, act);
         s.tip = Some(label.into());
         s
     }
@@ -510,7 +513,7 @@ impl<'a, 'p> Ui<'a, 'p> {
             let q = r.cut_left(w.min(r.w));
             self.text(label, q, font::TITLE, if *on { 600 } else { 400 }, if *on { self.c.text } else { self.c.dim });
             let light = q.center(q.w + space::TAB - 2.0, space::SMALL);
-            self.spot(light, label, space::ROW_ROUND, act.clone()).role = Role::Radio(*on);
+            self.spot(light, label, space::ROUND, act.clone()).role = Role::Radio(*on);
         }
         r
     }
@@ -590,7 +593,7 @@ impl<'a, 'p> Ui<'a, 'p> {
         let app = if n.aumid.is_empty() { IconRef::Glyph(g::BELL) } else { IconRef::App(self.st.sender(n)) };
         match n.face.as_ref().filter(|_| self.p.sees(r)).and_then(|f| Some((self.st.icon(&format!("{}{}", crate::icons::FACE, f.path))?, f.round))) {
             Some((b, round)) => {
-                self.p.image(&b, r, if round { r.h / 2.0 } else { r.h * 0.26 }, 1.0);
+                self.p.image(&b, r, if round { r.h / 2.0 } else { r.h * space::ICON }, 1.0);
                 if !n.aumid.is_empty() {
                     let s = (r.h * 0.5).round();
                     self.picture(&app, rect(r.right() - s + 3.0, r.bottom() - s + 3.0, s, s));
@@ -608,7 +611,7 @@ impl<'a, 'p> Ui<'a, 'p> {
 }
 
 pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
-    p.fill(r, r.h * 0.26, c.track);
+    p.fill(r, r.h * space::ICON, c.track);
     let l: String = name.chars().next().unwrap_or('?').to_uppercase().collect();
     p.text(&l, r, Ui::style(r.h * 0.5, 600, c.dim, Align::Center));
 }

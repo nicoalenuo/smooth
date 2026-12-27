@@ -269,7 +269,7 @@ pub fn draw(ui: &mut Ui, m: &Menu) {
             ui.text(&i.label, r.inset(space::ROW, 0.0), font::BODY, 600, c.text);
             continue;
         }
-        ui.spot(r.inset(0.0, space::APART / 2.0), &i.label, space::ROW_ROUND, i.act);
+        ui.spot(r.inset(0.0, space::APART / 2.0), &i.label, space::ROUND, i.act);
         let mut q = r.inset(space::ROW, 0.0);
         let col = if i.bad { c.bad } else { c.text };
         ui.p.icon(i.glyph, q.cut_left(16.0), 14.0, if i.bad { c.bad } else { c.dim });

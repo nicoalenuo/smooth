@@ -9,7 +9,7 @@ use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::Player;
 use smooth_platform::wins::Win;
-use space::{GAP, PAD, PART, ROUND, ROW, ROW_ROUND};
+use space::{GAP, PAD, PART, ROUND, ROW};
 
 /// The name of a panel and what follows it.
 const NAME: f32 = space::HEAD + GAP - space::HEAD_SLACK;
@@ -164,7 +164,7 @@ fn system(ui: &mut Ui, mut a: Rect) {
         ui.right(&format!("{} {} · {} {}", percent(d.busy), tr("active"), bytes(d.free), tr("free")), t.cut_right(190.0), font::SMALL, 400, c.dim);
         ui.text(&name, t, font::BODY, 400, c.text);
         meter(ui, rect(q.x, q.bottom() - 9.0, q.w, 6.0), 1.0 - d.free as f32 / d.total.max(1) as f32);
-        ui.spot(r.inset(0.0, space::APART), &name, ROW_ROUND, Act::Url(format!("{}:\\", d.letter))).alt = Act::Open(What::Menu(Menu::Disk(d.letter)));
+        ui.spot(r.inset(0.0, space::APART), &name, ROUND, Act::Url(format!("{}:\\", d.letter))).alt = Act::Open(What::Menu(Menu::Disk(d.letter)));
     }
     a.cut_top(GAP);
     let by = [(tr("Works the hardest").to_string(), !st.top_memory, Act::TopBy(false)), (tr("Takes the most memory").to_string(), st.top_memory, Act::TopBy(true))];
@@ -396,14 +396,14 @@ fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>)
     if shot.h <= 0.0 {
         return;
     }
-    ui.p.fill(shot, ROW_ROUND, ui.c.card);
+    ui.p.fill(shot, ROUND, ui.c.card);
     if !w.minimized {
         ui.out.thumbs.push((w.hwnd, shot));
     } else if let Some(id) = ui.st.owner.get(&w.hwnd) {
         if let (Some(p), Some(t), Some(cover)) = (player, &ui.st.track, &ui.st.cover) {
             if shot.h > 24.0 && p.app.eq_ignore_ascii_case(&t.app) {
                 let side = (shot.h - 16.0).min(104.0);
-                ui.p.image(&cover.1, shot.center(side, side), ROW_ROUND, 1.0);
+                ui.p.image(&cover.1, shot.center(side, side), ROUND, 1.0);
                 return;
             }
         }

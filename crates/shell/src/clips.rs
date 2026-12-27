@@ -6,7 +6,7 @@ use crate::jobs::Snapped;
 use crate::overlay::Slot;
 use crate::state::*;
 use crate::take::{self, Load};
-use crate::ui::Ui;
+use crate::ui::{space, Ui};
 use crate::views::{clips, topic};
 use crate::win;
 use smooth_compose::Bitmap;
@@ -244,15 +244,15 @@ impl App {
             let a = p.area();
             match &face {
                 Some(b) => {
-                    p.image(b, a, 12.0, 1.0);
-                    p.stroke(a, 12.0, 1.0, st.pal.line);
+                    p.image(b, a, space::ROUND, 1.0);
+                    p.stroke(a, space::ROUND, 1.0, st.pal.line);
                 }
                 None => {
                     let mut ui = Ui::new(p, st, crate::ui::Ctx { apps: 0, monitor, w, h });
                     let c = ui.c;
-                    ui.p.fill(a, 13.0, if c.dark { smooth_core::color::rgb(0x26262b) } else { smooth_core::color::rgb(0xf6f6f8) });
+                    ui.p.fill(a, space::ROUND, if c.dark { smooth_core::color::rgb(0x26262b) } else { smooth_core::color::rgb(0xf6f6f8) });
                     let mut r = a.inset(7.0, 7.0);
-                    clips::tile(&ui, &item, r.cut_left(30.0), 9.0);
+                    clips::tile(&ui, &item, r.cut_left(30.0));
                     r.cut_left(9.0);
                     ui.text(&clips::title(&item), rect(r.x, r.y, r.w, r.h), 13.0, 400, c.text);
                     ui.out = Default::default();

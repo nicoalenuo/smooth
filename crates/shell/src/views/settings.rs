@@ -15,7 +15,7 @@ const NAV: f32 = 216.0;
 const ROW_PAD: f32 = space::ROW;
 const HEAD: f32 = 42.0;
 const HEAD_SLACK: f32 = space::slack(HEAD, space::SIGN - 4.0);
-const ROW_RADIUS: f32 = space::ROW_ROUND;
+use space::ROUND;
 
 fn page(p: Page) -> (char, &'static str) {
     match p {
@@ -50,9 +50,9 @@ pub fn draw(ui: &mut Ui, p: Page) {
         let on = x == p;
         let (gl, name) = page(x);
         if on {
-            ui.out.ring = Some((r, ROW_RADIUS));
+            ui.out.ring = Some((r, ROUND));
         }
-        ui.spot(r, name, ROW_RADIUS, Act::Open(What::Settings(x))).role = Role::Radio(on);
+        ui.spot(r, name, ROUND, Act::Open(What::Settings(x))).role = Role::Radio(on);
         ui.row(r, Sign::Glyph(gl, if on { c.accent } else { c.dim }), name, ("", c.dim), 0.0);
     }
     ui.p.fill(rect(a.x, a.y + space::PAD, 1.0, a.h - 2.0 * space::PAD), 0.0, c.line);
@@ -120,7 +120,7 @@ impl List<'_, '_, '_> {
     }
     fn switch(&mut self, title: &str, sub: &str, on: bool, act: Act) {
         if let Some(r) = self.line(title, sub, 44.0) {
-            self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, title, act);
+            self.ui.toggle(r, ROW_PAD, ROUND, on, title, act);
         }
     }
     fn pick(&mut self, title: &str, sub: &str, items: &[Pick]) {
@@ -167,15 +167,15 @@ impl List<'_, '_, '_> {
         self.ui.text(name, rect(q.x, q.y, q.w - 140.0, q.h), font::BODY, 400, c.text);
         let from = self.ui.out.spots.len();
         if !i.fixed() {
-            self.ui.toggle(r, ROW_PAD, ROW_RADIUS, on, name, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
+            self.ui.toggle(r, ROW_PAD, ROUND, on, name, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
         } else if on {
-            self.ui.spot(r, name, ROW_RADIUS, Act::None);
+            self.ui.spot(r, name, ROUND, Act::None);
         }
         if i.fixed() {
             self.ui.right(tr("Always"), q, font::SMALL, 400, c.faint);
         }
         if on {
-            self.ui.tile(from, r, ROW_RADIUS, Tile::Island(i));
+            self.ui.tile(from, r, ROUND, Tile::Island(i));
         }
     }
     /// A tray icon, and whether it is on the bar.
@@ -187,7 +187,7 @@ impl List<'_, '_, '_> {
         let ui = &mut *self.ui;
         let (name, key) = (super::quick::tray_label(ui.st, i), ui.st.tray[i].pin_key.clone());
         let on = ui.st.cfg.bar.tray_pins.contains(&key);
-        ui.toggle(r, ROW_PAD, ROW_RADIUS, on, &name, super::quick::toggle_pin(key));
+        ui.toggle(r, ROW_PAD, ROUND, on, &name, super::quick::toggle_pin(key));
         // They are small, and stay as they are.
         let sign = ui.row(r, Sign::Room(space::SIGN), &name, ("", ui.c.dim), 42.0).0;
         ui.picture(&IconRef::File(format!("tray:{i}")), sign.center(16.0, 16.0));
@@ -257,7 +257,7 @@ fn rows(l: &mut List, p: Page) {
                 if let Some(q) = l.row(t, "", 190.0) {
                     let w = l.ui.p.measure(k, font::SMALL, 400) + 18.0;
                     let r = rect(q.right() - w, q.cy() - 13.0, w, 26.0);
-                    l.ui.p.fill(r, ROW_RADIUS, l.ui.c.track);
+                    l.ui.p.fill(r, ROUND, l.ui.c.track);
                     l.ui.center(k, r, font::SMALL, 400, l.ui.c.dim);
                 }
             }

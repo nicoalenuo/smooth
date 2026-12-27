@@ -7,7 +7,7 @@ use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use smooth_platform::audio::Device;
 use smooth_platform::power::Mode;
-use space::{GAP, PAD, ROW, ROW_ROUND};
+use space::{GAP, PAD, ROUND, ROW};
 use std::rc::Rc;
 
 const W: f32 = space::WIDE;
@@ -63,7 +63,7 @@ pub(super) fn toggle_pin(key: String) -> Act {
 
 pub(super) fn tray_icon(ui: &mut Ui, i: usize, q: Rect) {
     let tip = tray_label(ui.st, i);
-    let s = ui.spot(q, &tip, 11.0, Act::Tray(i));
+    let s = ui.spot(q, &tip, ROUND, Act::Tray(i));
     s.alt = Act::TrayMenu(i);
     s.tip = Some(tip);
     ui.picture(&IconRef::File(format!("tray:{i}")), q.center(16.0, 16.0));
@@ -343,9 +343,6 @@ pub(super) fn background(ui: &mut Ui, mut a: Rect) {
     for row in in_menu(st, ui.ctx).chunks(TRAY_COLS) {
         for (i, r) in row.iter().zip(a.cut_top(TRAY).columns(TRAY_COLS, 0.0)) {
             tray_icon(ui, *i, r.center(38.0, 38.0));
-            if let Some(s) = ui.out.spots.last_mut() {
-                s.glow = Some(ROW_ROUND);
-            }
         }
     }
 }
@@ -435,7 +432,7 @@ fn item(ui: &Ui, r: Rect, sign: Sign, name: &str, sub: (&str, smooth_core::color
 }
 fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
     item(ui, r, Sign::None, label, ("", ui.c.dim), on, 0.0);
-    ui.spot(r, label, space::ROW_ROUND, act).role = Role::Radio(on);
+    ui.spot(r, label, space::ROUND, act).role = Role::Radio(on);
 }
 /// What there is to say about a network, if anything.
 fn network_sub(st: &State, w: &smooth_platform::net::Wifi) -> &'static str {
@@ -475,7 +472,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
             for w in &st.net.networks {
                 let r = Ui::next_row(&mut a);
                 let ask = w.secure && !w.known;
-                let s = ui.spot(r, &w.ssid, space::ROW_ROUND, if w.connected { Act::Disconnect } else { Act::Connect(w.ssid.clone(), ask) });
+                let s = ui.spot(r, &w.ssid, space::ROUND, if w.connected { Act::Disconnect } else { Act::Connect(w.ssid.clone(), ask) });
                 (s.role, s.alt) = (Role::Radio(w.connected), Act::Open(What::Menu(Menu::Wifi(w.ssid.clone()))));
                 // How strong a saved network is stays unknown.
                 let bars = if st.net.blocked { 4 } else { (w.signal as usize / 25).clamp(1, 4) };
@@ -498,7 +495,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let busy = st.net.linking == Some(d.id);
                 let sounds = d.sounds();
                 if sounds && !busy {
-                    let s = ui.spot(r, &d.name, space::ROW_ROUND, Act::Link(d.id, !d.connected));
+                    let s = ui.spot(r, &d.name, space::ROUND, Act::Link(d.id, !d.connected));
                     (s.role, s.alt) = (Role::Radio(d.connected), Act::Open(What::Menu(Menu::bluetooth())));
                 } else {
                     ui.ground(r, &d.name, Menu::bluetooth());
@@ -574,7 +571,7 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
             ui.right(&percent(s.volume), loud, font::SMALL, 400, c.dim);
         }
         let label = format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") });
-        let mute = ui.spot(loud.center(LOUD + 2.0 * space::NEXT, space::SMALL), &label, ROW_ROUND, Act::MuteApp(s.exe.clone(), !s.muted));
+        let mute = ui.spot(loud.center(LOUD + 2.0 * space::NEXT, space::SMALL), &label, ROUND, Act::MuteApp(s.exe.clone(), !s.muted));
         (mute.role, mute.tip) = (Role::Toggle(s.muted), Some(label));
         ui.slider(r.inset(space::NEXT, 0.0), if s.muted { 0.0 } else { s.volume }, &name, Slide::App(s.exe.clone()));
         ui.about(from, page.clone());

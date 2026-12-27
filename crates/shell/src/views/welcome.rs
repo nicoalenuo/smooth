@@ -70,7 +70,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
                 }
                 ui.text(t, rect(r.x, r.y + 11.0, r.w - 60.0, 20.0), font::BODY, 400, c.text);
                 ui.text(s, rect(r.x, r.y + 31.0, r.w - 60.0, 18.0), font::SMALL, 400, c.dim);
-                ui.toggle(r.inset(-space::ROW, 2.0), space::ROW, space::ROW_ROUND, on, t, act);
+                ui.toggle(r.inset(-space::ROW, 2.0), space::ROW, space::ROUND, on, t, act);
             }
             ui.button(foot.cut_right(110.0).inset(6.0, 0.0), None, tr("Back"), Kind::Quiet, Act::Open(What::Welcome(1)));
             ui.button(next, None, tr("Continue"), Kind::Primary, Act::Close);

@@ -3,7 +3,7 @@ use crate::clips::Flight;
 use crate::layout;
 use crate::state::*;
 use crate::surface::{px, Cx, Place, Surface};
-use crate::ui::{Ctx, Spot};
+use crate::ui::{space, Ctx, Spot};
 use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
@@ -642,7 +642,7 @@ impl Overlay {
         if self.cargo.is_some() {
             self.thumbs_at = None;
             let list = self.wanted_pictures();
-            self.thumbs.show(&list, 9.0 * self.scale);
+            self.thumbs.show(&list, space::ROUND * self.scale);
         }
 
         let k = self.scale;
@@ -660,7 +660,7 @@ impl Overlay {
                 for f in self.target.iter().flatten() {
                     // It opens out of the picture.
                     if let (None, Some((_, r))) = (f.at(), &card) {
-                        f.go(px(*r, k), 15.0 * k, None, motion.popover())?;
+                        f.go(px(*r, k), space::GLASS * k, None, motion.popover())?;
                     }
                     f.go(to, 11.0 * k, motion.follow(), motion.popover())?;
                 }
@@ -714,7 +714,7 @@ impl Overlay {
         }
         for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain(self.notes.iter().map(|n| &n.1)).chain([&self.pop, &self.sheet, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
-            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(st, &s.what, s.rect.h) * k) as i32));
+            v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(&s.what, s.rect.h) * k) as i32));
         }
         if let Some(r) = self.catcher().filter(|_| st.carried || st.catches(self.m.id).is_some()) {
             // What is dragged is felt from further away than a click, or the clock could not see it come.
@@ -1027,7 +1027,7 @@ impl Overlay {
         if self.thumbs_at.as_ref().is_some_and(|t| now >= t.0) {
             self.thumbs_at = None;
             let list = self.wanted_pictures();
-            self.thumbs.show(&list, 9.0 * self.scale);
+            self.thumbs.show(&list, space::ROUND * self.scale);
         }
         soon(self.thumbs_at.as_ref().map(|t| t.0));
         soon(self.thumbs.tick(now));

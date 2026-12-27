@@ -63,7 +63,7 @@ fn player(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
     let art = st.covers.get(&p.key);
     let from = ui.out.spots.len();
     // Under the buttons, which come later.
-    ui.spot(r.inset(0.0, space::APART), &format!("{}: {}", tr("Open"), st.app_name(app)), space::ROW_ROUND, Act::Player(p.key));
+    ui.spot(r.inset(0.0, space::APART), &format!("{}: {}", tr("Open"), st.app_name(app)), space::ROUND, Act::Player(p.key));
     let mut a = r.inset(ROW, ROW);
     let cover = a.cut_left(COVER);
     match art {
@@ -116,7 +116,7 @@ pub(super) fn transport_keys(ui: &mut Ui, keys: Rect, p: &Player) {
     if p.can_play_pause {
         let (gl, l, b) = if p.playing { (g::PAUSE, tr("Pause"), Button::Pause) } else { (g::PLAY, tr("Play"), Button::Play) };
         ui.p.icon(gl, k, 18.0, c.text);
-        ui.spot(k, l, space::ROW_ROUND, press(b)).tip = Some(l.into());
+        ui.spot(k, l, space::ROUND, press(b)).tip = Some(l.into());
     }
     if p.can_next {
         ui.icon_button(on, g::NEXT, tr("Next"), press(Button::Next));
