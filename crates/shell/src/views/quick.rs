@@ -146,7 +146,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         }
         Quick::Power => {
             let battery = st.battery.as_ref().map(|_| BATTERY);
-            let mode = st.mode.map(|_| space::LABEL + space::BUTTON);
+            let mode = st.mode.map(|_| space::BUTTON);
             let plans = (!plans(st).is_empty()).then_some(space::LABEL + st.plans.len() as f32 * space::CHOICE);
             // There is a gap after each of them but the last.
             whole + HEAD - GAP + [battery, mode, plans].iter().flatten().map(|h| h + GAP).sum::<f32>()
@@ -416,12 +416,11 @@ fn power(ui: &mut Ui, mut a: Rect) {
         } else if b.plugged {
             tr("Plugged in").to_string()
         } else {
-            b.minutes.map_or(tr("On battery").to_string(), |m| format!("{} {}", smooth_core::date::span(m as i64 * 60), tr("left")))
+            b.minutes.map_or(tr("On battery").to_string(), |m| smooth_core::date::span(m as i64 * 60))
         };
         ui.text(&sub, rect(r.x, r.cy() + 2.0, r.w, 18.0), font::SMALL, 400, c.dim);
     }
     if let Some(m) = st.mode {
-        ui.label(&mut a, tr("Mode"));
         let items: Vec<_> = [Mode::Efficiency, Mode::Balanced, Mode::Performance].into_iter().map(|x| (mode_name(x).to_string(), x == m, Act::Mode(x))).collect();
         ui.segments(a.cut_top(space::BUTTON).inset(ROW, 0.0), &items);
         a.cut_top(GAP);
@@ -444,11 +443,9 @@ fn choice(ui: &mut Ui, r: Rect, glyph: Option<char>, label: &str, on: bool, act:
     item(ui, r, glyph, label, ("", ui.c.dim), on, 0.0);
     ui.spot(r, label, space::ROUND, act).role = Role::Radio(on);
 }
-/// What there is to say about a network, if anything.
+/// What there is to say about a network, if anything. That it is in use one can see.
 fn network_sub(st: &State, w: &smooth_platform::net::Wifi) -> &'static str {
-    if w.connected {
-        tr("Connected")
-    } else if st.net.failed.as_deref() == Some(&w.ssid) {
+    if !w.connected && st.net.failed.as_deref() == Some(&w.ssid) {
         tr("Could not connect")
     } else {
         ""
@@ -486,7 +483,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 (s.role, s.alt) = (Role::Radio(w.connected), Act::Open(What::Menu(Menu::Wifi(w.ssid.clone()))));
                 // How strong a saved network is stays unknown.
                 let bars = if st.net.blocked { 4 } else { (w.signal as usize / 25).clamp(1, 4) };
-                let sub = (network_sub(st, w), if w.connected { c.dim } else { c.warn });
+                let sub = (network_sub(st, w), c.warn);
                 let end = item(ui, r, Some(g::WIFI[bars]), &w.ssid, sub, w.connected, if w.secure { 12.0 } else { 0.0 });
                 if w.secure {
                     ui.glyph(g::LOCK, end, space::MINOR, c.dim);
@@ -512,11 +509,10 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 }
                 let (sub, col) = match d.connected {
                     true if busy => (tr("Disconnecting…"), c.dim),
-                    true => (tr("Connected"), c.dim),
                     false if busy => (tr("Connecting…"), c.dim),
                     false if st.net.unreached == Some(d.id) => (tr("Could not connect"), c.warn),
-                    false if sounds => (tr("Paired"), c.dim),
-                    false => (tr("Connects when you switch it on"), c.dim),
+                    // Its name stands out if it is connected.
+                    _ => ("", c.dim),
                 };
                 let end = item(ui, r, Some(device_glyph(d)), &d.name, (sub, col), d.connected, if d.battery.is_some() { 36.0 } else { 0.0 });
                 if let Some(b) = d.battery {

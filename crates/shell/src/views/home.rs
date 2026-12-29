@@ -137,7 +137,7 @@ fn in_use(ui: &mut Ui, a: &mut Rect) {
     for (glyph, color, what, names, menu) in uses(ui.st) {
         let r = Ui::next_row(a);
         ui.ground(r, &format!("{what}: {names}"), menu);
-        let sign = ui.row(r, Sign::Room(FACE), &names, (what, ui.c.dim), 0.0).0;
+        let sign = ui.row(r, Sign::Room(FACE), &names, ("", ui.c.dim), 0.0).0;
         ui.glyph(glyph, sign, space::GLYPH, color);
     }
 }
@@ -234,19 +234,24 @@ pub(super) fn timers_height(st: &State) -> f32 {
 }
 fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     let c = ui.c;
-    let name = if t.focus { tr("Do not disturb").to_string() } else { format!("{} {}", tr("Timer"), exact(t.total)) };
     let mut a = r.inset(ROW, 0.0);
     a.w += OUT;
     let left = t.left().as_secs_f32();
     let ring = a.cut_left(34.0);
     ui.p.ring(ring.cx(), ring.cy(), 13.0, space::RING, left / t.total.max(1) as f32, super::bar::timer_color(&c, t), c.track);
+    if t.focus {
+        ui.glyph(g::FOCUS, ring, space::MINOR, c.dim);
+    }
     a.cut_left(10.0);
-    ui.text(&countdown(left.ceil() as i64), a.cut_left(86.0), font::HEAD, 600, if t.paused.is_some() { c.dim } else { c.text });
+    let now = countdown(left.ceil() as i64);
+    // The room of as many digits, so that what follows stays where it is.
+    let w = ui.p.measure(&now.replace(|c: char| c.is_ascii_digit(), "0"), font::HEAD, 600).ceil() + 7.0;
+    ui.text(&now, a.cut_left(w), font::HEAD, 600, if t.paused.is_some() { c.dim } else { c.text });
     ui.icon_button(a.cut_right(KEY).center(KEY, KEY), g::CLOSE, tr("End"), Act::TimerStop(t.id));
     a.cut_right(4.0);
     let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
     ui.icon_button(a.cut_right(KEY).center(KEY, KEY), gl, l, Act::TimerPause(t.id));
-    ui.text(&name, a, font::SMALL, 400, c.dim);
+    ui.text(&format!("/ {}", exact(t.total)), a, font::SMALL, 400, c.dim);
 }
 pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
     let st = ui.st;
@@ -258,9 +263,9 @@ pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
     }
     let mut a = r.cut_top(space::BUTTON).inset(ROW, 0.0);
     if !st.timers.iter().any(|t| t.focus) {
-        let name = format!("{} {}", tr("Do not disturb"), FOCUS);
-        let w = ui.p.measure(&name, font::BODY, 400).ceil() + 46.0;
-        ui.button(a.cut_right(w), Some(g::FOCUS), &name, Kind::Normal, Act::Focus);
+        let s = ui.button(a.cut_right(84.0), Some(g::FOCUS), &format!("{FOCUS} min"), Kind::Normal, Act::Focus);
+        s.label = format!("{} {FOCUS} min", tr("Do not disturb"));
+        s.tip = Some(tr("Do not disturb").into());
         a.cut_right(NEXT);
     }
     for n in [15, 5] {

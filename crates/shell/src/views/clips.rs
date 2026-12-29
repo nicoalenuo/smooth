@@ -5,7 +5,7 @@ use crate::state::*;
 use crate::ui::*;
 use smooth_core::i18n::tr;
 use smooth_core::stash::{StashItem, StashKind};
-use smooth_core::{rect, Rect};
+use smooth_core::Rect;
 
 fn base(path: &str) -> &str {
     path.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(path)
@@ -107,7 +107,6 @@ pub fn shot(ui: &mut Ui) {
         ui.icon_button(foot.cut_right(36.0).center(space::KEY, space::KEY), glyph, label, act);
     }
     foot.cut_right(4.0);
-    ui.text(tr("Drag it anywhere"), rect(foot.x, foot.y + 3.0, foot.w, 19.0), font::BODY, 600, c.text);
     let size = i.picture.map_or(String::new(), |p| format!("{} × {}", p.w, p.h));
-    ui.text(&size, rect(foot.x, foot.y + 21.0, foot.w, 16.0), font::SMALL, 400, c.dim);
+    ui.text(&size, foot, font::SMALL, 400, c.dim);
 }

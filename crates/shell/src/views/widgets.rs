@@ -159,7 +159,9 @@ fn works(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     for (h, p) in st.works() {
         let (r, name, id) = (Ui::next_row(&mut a), st.window_app(h), st.owner.get(&h).cloned().unwrap_or_default());
-        let title = st.wins.iter().find(|w| w.hwnd == h).map_or("", |w| w.title.as_str());
+        // Some windows only repeat their name there, or how far they are.
+        let told = |t: &&str| *t != name && !t.starts_with(|c: char| c.is_ascii_digit());
+        let title = st.wins.iter().find(|w| w.hwnd == h).map(|w| w.title.as_str()).filter(told).unwrap_or("");
         let (v, col) = progress(&c, p);
         let s = ui.spot(r, &name, ROUND, Act::Window(h));
         s.detail = percent(v);
@@ -206,7 +208,7 @@ fn system(ui: &mut Ui, mut a: Rect) {
         ui.spot(r.inset(0.0, space::APART), &name, ROUND, Act::Url(format!("{}:\\", d.letter))).alt = Act::Open(What::Menu(Menu::Disk(d.letter)));
     }
     a.cut_top(GAP);
-    let by = [(tr("Works the hardest").to_string(), !st.top_memory, Act::TopBy(false)), (tr("Takes the most memory").to_string(), st.top_memory, Act::TopBy(true))];
+    let by = [(tr("Processor").to_string(), !st.top_memory, Act::TopBy(false)), (tr("Memory").to_string(), st.top_memory, Act::TopBy(true))];
     ui.tabs(a.cut_top(space::BUTTON).inset(ROW, 0.0), &by);
     a.cut_top(GAP);
     let mut list = a.cut_top(TOP as f32 * space::LINE);
@@ -358,7 +360,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         let left = w.resets_at - now;
         let when = match left {
             _ if w.resets_at == 0 => String::new(),
-            1.. => format!("{} {}", tr("resets in"), span(left)),
+            1.. => format!("↻ {}", span(left)),
             _ => tr("just reset").into(),
         };
         let long = ui.p.measure(&when, font::SMALL, 400) + 6.0;
