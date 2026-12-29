@@ -102,10 +102,22 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
 pub fn circle(ctx: Ctx, i: Island) -> bool {
     i.central() && i != Island::Batteries && ctx.main.is_some_and(|m| m != i)
 }
-/// The second circle stands for all that is left, if there is more: how much that is.
-pub fn more(st: &State, ctx: Ctx, i: Island) -> Option<usize> {
+/// The second circle stands for all that is left, if there is more: what that is.
+pub fn more(st: &State, ctx: Ctx, i: Island) -> Option<Vec<Island>> {
     let all = st.circles(ctx.main);
-    (circle(ctx, i) && all.len() > 2 && all[1] == i).then(|| all.len() - 1)
+    (circle(ctx, i) && all.len() > 2 && all[1] == i).then(|| all[1..].to_vec())
+}
+/// One of those in the menu that lists them: its sign, and what its circle would say and do.
+pub(super) fn waiting(st: &State, ctx: Ctx, i: Island) -> Option<(char, String, Act)> {
+    let (says, act) = whole(st, Ctx { main: None, ..ctx }, i)?;
+    let glyph = match i {
+        Island::Music => g::MUSIC,
+        Island::InUse => super::home::uses(st).first()?.0,
+        Island::Timer => g::TIMER,
+        Island::Notes => g::BELL,
+        _ => g::SPEED,
+    };
+    Some((glyph, says, act))
 }
 /// What the island of the clock says instead while something is dragged there.
 fn catch(f: &mut Flow, to: &Catch) {
@@ -272,8 +284,8 @@ fn detail(st: &State, i: Island) -> String {
 
 /// Islands that are one big button: what they are called and what they open.
 fn whole(st: &State, ctx: Ctx, i: Island) -> Option<(String, Act)> {
-    if let Some(n) = more(st, ctx, i) {
-        return Some((format!("{n} {}", tr("more")), Act::Toggle(What::Home)));
+    if let Some(all) = more(st, ctx, i) {
+        return Some((format!("{} {}", all.len(), tr("more")), Act::Open(What::Menu(Menu::Waiting(all)))));
     }
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
     match i {
@@ -732,8 +744,8 @@ fn round(ui: &mut Ui, r: Rect, i: Island) {
     let (st, c) = (ui.st, ui.c);
     let count = |ui: &Ui, s: &str| ui.p.middle(s, r, Ui::style(font::BODY, 600, c.text, Align::Center));
     match i {
-        _ if more(st, ui.ctx, i).is_some_and(|n| {
-            count(ui, &format!("+{n}"));
+        _ if more(st, ui.ctx, i).is_some_and(|all| {
+            count(ui, &format!("+{}", all.len()));
             true
         }) => {}
         Island::Music => cover(ui, r.center(26.0, 26.0)),

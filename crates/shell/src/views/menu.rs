@@ -95,6 +95,12 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             v.push(page(tr("Known networks"), "ms-settings:network-wifisettings"));
             v
         }
+        Menu::Waiting(all) => {
+            let on = st.ongoing();
+            let ctx = Ctx { apps: 0, main: None, monitor, w: 0.0, h: 0.0 };
+            let row = |n: &Island| super::bar::waiting(st, ctx, *n).map(|(glyph, label, act)| i(glyph, &label, act));
+            all.iter().filter(|n| on.contains(n)).filter_map(row).collect()
+        }
         Menu::Clock => vec![page(tr("Date and time"), "ms-settings:dateandtime"), page(tr("Notifications"), "ms-settings:notifications")],
         Menu::Track(key) => {
             let Some(p) = st.players.iter().find(|p| p.key == *key) else { return vec![] };
@@ -303,6 +309,13 @@ mod tests {
         for q in [Quick::Wifi, Quick::Bluetooth, Quick::Sound, Quick::Power] {
             assert!(matches!(Menu::of(&st, &What::Quick(q)), Some(Menu::Page(..))), "{q:?}");
         }
+        // The last circle lists what it stands for, as long as that goes on.
+        let hour = std::time::Instant::now() + std::time::Duration::from_secs(3600);
+        st.timers = vec![Timer { id: 1, total: 60, ends: hour, paused: None, focus: false }];
+        let waits = |st: &State| items(st, 0, &Menu::Waiting(vec![Island::Timer, Island::InUse])).into_iter().flatten().map(|i| i.act).collect::<Vec<_>>();
+        assert!(matches!(waits(&st)[..], [Act::Toggle(What::Widget(Island::Timer))]));
+        st.in_use.camera = vec!["chat".into()];
+        assert!(matches!(waits(&st)[..], [Act::Toggle(What::Widget(Island::Timer)), Act::Open(What::Menu(Menu::Page(..)))]));
         // What may be a part of Windows is not ended from here.
         let ends = |st: &State| items(st, 0, &Menu::Program(r"C:\a.exe".into())).iter().flatten().any(|i| matches!(i.act, Act::EndTask(_)));
         assert!(!ends(&st));

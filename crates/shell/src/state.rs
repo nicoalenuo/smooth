@@ -72,6 +72,8 @@ pub enum Menu {
     Tray(Option<u32>, String),
     /// One of those below, opened on the bar: what the bar itself has comes after it.
     OnBar(Box<Menu>),
+    /// What the last circle next to the pill stands for.
+    Waiting(Vec<Island>),
     /// Nothing but the page of the Windows settings with this name and address.
     Page(&'static str, &'static str),
     /// One network, by its name.

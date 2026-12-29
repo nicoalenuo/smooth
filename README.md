@@ -26,7 +26,7 @@ light up from the point of the click, islands rise to meet the pointer. There is
 three speeds.
 
 **The pill** has the middle of the screen and shows what matters now: the music, who uses the microphone or the camera, a timer, what is being copied or downloaded, the notifications, the batteries of Bluetooth devices. The
-next two wait in circles beside it, and with more than that the second one says how many. The batteries are never among those: they stay beside the pill, a ring for each device. Each opens where it is, and the one of the microphone mutes it. The wheel over the pill goes from one to the next; over the clock it changes the volume. What has just happened, such as a
+next two wait in circles beside it, and with more than that the second one says how many, and lists them when it is clicked. The batteries are never among those: they stay beside the pill, a ring for each device. Each opens where it is, and the one of the microphone mutes it. The wheel over the pill goes from one to the next; over the clock it changes the volume. What has just happened, such as a
 device that came or went or a file you put in the stash, takes the pill for a few seconds. What comes out of it or goes back in runs together with it like a drop: whatever opens there or has just happened takes the circles in, and they come out again when it is over. With nothing to tell the pill leaves.
 
 **The music** has a live sound wave and a button to pause it. A click opens every app that has something to play, each with its own buttons.

@@ -130,6 +130,7 @@ const VIEWS: &[&str] = &[
     "menu-clock",
     "menu-network",
     "menu-player",
+    "menu-waiting",
     "tip",
     "welcome0",
     "welcome1",
@@ -405,6 +406,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-uninstall" => What::Menu(Menu::Uninstall("Notes".into())),
         "menu-clock" => What::Menu(Menu::OnBar(Box::new(Menu::Clock))),
         "menu-network" => What::Menu(Menu::network(st)),
+        "menu-waiting" => {
+            st.timers = vec![Timer { id: 1, total: 600, ends: Instant::now() + Duration::from_secs(95), paused: None, focus: false }];
+            What::Menu(Menu::Waiting(vec![Island::Timer, Island::Notes]))
+        }
         "menu-player" => {
             players(st)?;
             What::Menu(Menu::Track(st.players.first()?.key))
