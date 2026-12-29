@@ -82,8 +82,10 @@ pub fn in_the_middle(w: &What) -> bool {
 /// From how far away the clock feels what is dragged towards it.
 pub const REACH: f32 = 110.0;
 
-/// How far the pieces in the middle feel each other while they move.
-const FEEL: f32 = 9.0;
+/// How far the pieces in the middle feel each other while they move, and the most of it in pixels: from about 7.5 on Windows
+/// blurs a smaller picture, and the edge of the glass would jump by two pixels on the way there and back.
+const FEEL: f32 = 7.0;
+const FEEL_MOST: f32 = 7.0;
 /// How much room they need around them for that: for swinging, and for their shadow.
 const SWAY: f32 = 48.0;
 
@@ -229,7 +231,7 @@ impl Overlay {
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let size = (m.w as f32, m.h as f32);
-        let goo = Goo::new(gfx, size, FEEL * scale).ok();
+        let goo = Goo::new(gfx, size, (FEEL * scale).min(FEEL_MOST)).ok();
         if let Some(g) = &goo {
             root.Children()?.InsertAtBottom(&g.visual)?;
         }

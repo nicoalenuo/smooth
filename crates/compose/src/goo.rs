@@ -4,9 +4,10 @@
 //! they are less than half there: alone each of them is as before, and between two that come near there is enough of both
 //! for a neck. That is one body of the same glass for all of them, below what is on the pieces.
 //!
-//! How far they feel each other grows from nearly nothing and goes back to it, and one fades into the other. What is below
-//! stays until what is above is all there, and shadows, which are below all of the glass, change places evenly. So nobody
-//! sees when one takes the place of the other.
+//! How far they feel each other grows from nearly nothing and goes back to it, and there the two look the same. Glass is never
+//! half there: its layers would let more light through than all of it does, which is a flash. So that of the pieces comes and
+//! goes at once, while the body is still below it. Only shadows and rims fade. So nobody sees when one takes the place of
+//! the other.
 use crate::effect::Effect;
 use crate::gfx::Gfx;
 use crate::glass::{put, span, ui_color, Backdrop, Glass, GlassStyle, BELOW};
@@ -196,9 +197,16 @@ impl Goo {
         own.Children()?.InsertAtTop(&shape)?;
         self.shapes.Children()?.InsertAtTop(&v)?;
         let body = glass.body()?;
-        let rest = c.CreateExpressionAnimationWithExpression(h!("1 - s.on"))?;
-        rest.SetReferenceParameter(h!("s"), &self.state)?;
-        body.iter().try_for_each(|b| b.StartAnimation(h!("Opacity"), &rest))?;
+        let from = |formula: &HSTRING| -> Result<ExpressionAnimation> {
+            let x = c.CreateExpressionAnimationWithExpression(formula)?;
+            x.SetReferenceParameter(h!("s"), &self.state)?;
+            Ok(x)
+        };
+        let (rest, whole) = (from(h!("1 - s.on"))?, from(h!("s.on > 0.5 ? 0.0 : 1.0"))?);
+        let [backdrop, tint, rim] = &body;
+        for (v, x) in [(backdrop, &whole), (tint, &whole), (rim, &rest)] {
+            v.StartAnimation(h!("Opacity"), x)?;
+        }
         let (below, inner, shadow) = (self.shadowing(&carrier.visual, "v.Opacity")?, self.shadowing(&glass.root, "v.Opacity")?, glass.shadow().clone());
         glass.root.Children()?.Remove(&shadow)?;
         inner.Children()?.InsertAtTop(&shadow)?;
