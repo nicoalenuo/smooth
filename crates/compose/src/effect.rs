@@ -17,6 +17,8 @@ pub enum Value {
 
 #[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
 pub struct Effect {
+    /// What its first number goes by for those who want to change it later.
+    name: HSTRING,
     id: GUID,
     values: Vec<Value>,
     sources: Vec<IGraphicsEffectSource>,
@@ -24,38 +26,38 @@ pub struct Effect {
 
 impl Effect {
     pub fn saturation(source: IGraphicsEffectSource, amount: f32) -> IGraphicsEffect {
-        Effect { id: CLSID_D2D1Saturation, values: vec![Value::F32(amount)], sources: vec![source] }.into()
+        Effect { name: HSTRING::new(), id: CLSID_D2D1Saturation, values: vec![Value::F32(amount)], sources: vec![source] }.into()
     }
     pub fn blur(source: IGraphicsEffectSource, sigma: f32) -> IGraphicsEffect {
         // Deviation, optimisation (balanced), border (hard: no transparent edge creeping in).
-        Effect { id: CLSID_D2D1GaussianBlur, values: vec![Value::F32(sigma), Value::U32(1), Value::U32(1)], sources: vec![source] }.into()
+        Effect { name: HSTRING::new(), id: CLSID_D2D1GaussianBlur, values: vec![Value::F32(sigma), Value::U32(1), Value::U32(1)], sources: vec![source] }.into()
     }
-    /// The same with nothing around it, for shapes that end in the picture.
-    pub fn soft(source: IGraphicsEffectSource, sigma: f32) -> IGraphicsEffect {
-        Effect { id: CLSID_D2D1GaussianBlur, values: vec![Value::F32(sigma), Value::U32(1), Value::U32(0)], sources: vec![source] }.into()
+    /// The same with nothing around it, for shapes that end in the picture. `name.BlurAmount` is how far it goes.
+    pub fn soft(name: &str, source: IGraphicsEffectSource, sigma: f32) -> IGraphicsEffect {
+        Effect { name: name.into(), id: CLSID_D2D1GaussianBlur, values: vec![Value::F32(sigma), Value::U32(1), Value::U32(0)], sources: vec![source] }.into()
     }
     /// Everywhere either there or not, with an edge of about `1 / slope`: what is at least half there stays.
     pub fn firm(source: IGraphicsEffectSource, slope: f32) -> IGraphicsEffect {
         let same = || [Value::F32(0.0), Value::F32(1.0), Value::Bool(true)];
         let alpha = [Value::F32(0.5 - slope / 2.0), Value::F32(slope), Value::Bool(false), Value::Bool(true)];
-        Effect { id: CLSID_D2D1LinearTransfer, values: same().into_iter().chain(same()).chain(same()).chain(alpha).collect(), sources: vec![source] }.into()
+        Effect { name: HSTRING::new(), id: CLSID_D2D1LinearTransfer, values: same().into_iter().chain(same()).chain(same()).chain(alpha).collect(), sources: vec![source] }.into()
     }
     pub fn color(rgba: [f32; 4]) -> IGraphicsEffect {
-        Effect { id: CLSID_D2D1Flood, values: vec![Value::Color(rgba)], sources: vec![] }.into()
+        Effect { name: HSTRING::new(), id: CLSID_D2D1Flood, values: vec![Value::Color(rgba)], sources: vec![] }.into()
     }
     /// One picture on another.
     pub fn over(below: IGraphicsEffectSource, above: IGraphicsEffectSource) -> IGraphicsEffect {
-        Effect { id: CLSID_D2D1Composite, values: vec![Value::U32(D2D1_COMPOSITE_MODE_SOURCE_OVER.0 as u32)], sources: vec![below, above] }.into()
+        Effect { name: HSTRING::new(), id: CLSID_D2D1Composite, values: vec![Value::U32(D2D1_COMPOSITE_MODE_SOURCE_OVER.0 as u32)], sources: vec![below, above] }.into()
     }
     /// As much of a picture as there is of `mask`.
     pub fn masked(source: IGraphicsEffectSource, mask: IGraphicsEffectSource) -> IGraphicsEffect {
-        Effect { id: CLSID_D2D1AlphaMask, values: vec![], sources: vec![source, mask] }.into()
+        Effect { name: HSTRING::new(), id: CLSID_D2D1AlphaMask, values: vec![], sources: vec![source, mask] }.into()
     }
 }
 
 impl IGraphicsEffect_Impl for Effect_Impl {
     fn Name(&self) -> Result<HSTRING> {
-        Ok(HSTRING::new())
+        Ok(self.name.clone())
     }
     fn SetName(&self, _: &HSTRING) -> Result<()> {
         Ok(())
@@ -66,8 +68,15 @@ impl IGraphicsEffectD2D1Interop_Impl for Effect_Impl {
     fn GetEffectId(&self) -> Result<GUID> {
         Ok(self.id)
     }
-    fn GetNamedPropertyMapping(&self, _: &PCWSTR, _: *mut u32, _: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING) -> Result<()> {
-        Err(E_INVALIDARG.into())
+    // Only the compositor calls this, with places of its own to write to.
+    #[allow(clippy::not_unsafe_ptr_arg_deref)]
+    fn GetNamedPropertyMapping(&self, _: &PCWSTR, index: *mut u32, mapping: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING) -> Result<()> {
+        // Only the first number of an effect is ever changed.
+        unsafe {
+            index.write(0);
+            mapping.write(GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT);
+        }
+        Ok(())
     }
     fn GetPropertyCount(&self) -> Result<u32> {
         Ok(self.values.len() as u32)

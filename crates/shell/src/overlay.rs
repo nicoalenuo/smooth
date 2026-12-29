@@ -82,11 +82,10 @@ pub fn in_the_middle(w: &What) -> bool {
 /// From how far away the clock feels what is dragged towards it.
 pub const REACH: f32 = 110.0;
 
-/// How far the pieces in the middle feel each other: at rest they are just too far apart for that.
-const FEEL: f32 = 5.0;
-/// Where they run together, around the middle of the bar and from the edge on: wider than anything that goes there, and
-/// far enough down for a notification.
-const POOL: (f32, f32) = (720.0, 260.0);
+/// How far the pieces in the middle feel each other while they move.
+const FEEL: f32 = 9.0;
+/// How much room they need around them for that: for swinging, and for their shadow.
+const SWAY: f32 = 48.0;
 
 /// How much of the bar a screen shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -191,7 +190,8 @@ pub struct Overlay {
     leaving: Vec<(Surface, Option<Carrier>)>,
     /// What is between the pieces in the middle while they part or run together, and until when. Windows may not have it.
     goo: Option<Goo>,
-    flows: Option<Instant>,
+    /// Where pieces run together, and until when.
+    flows: Option<(Rect, Instant)>,
     /// Drag previews fading out after a drop, and when to remove them.
     fading_drags: Vec<(ContainerVisual, Instant)>,
     /// Only one screenshot can own the pill. Fading clipboard drags are independent.
@@ -278,16 +278,16 @@ impl Overlay {
         win::visible(input, true);
         Ok(o)
     }
-    /// Pieces in the middle are about to move.
-    fn flow(&mut self, st: &State, motion: Motion) {
-        let (w, h, k) = (self.m.w as f32, self.m.h as f32, self.scale);
-        let (wide, tall) = ((POOL.0 * k).min(w).round(), (POOL.1 * k).min(h).round());
-        let y = if st.cfg.bar.edge == Edge::Bottom { h - tall } else { 0.0 };
-        let area = rect(((w - wide) / 2.0).round(), y, wide, tall);
-        let on = !motion.reduced && self.side.shows(Island::Pill);
-        if let Some(g) = self.goo.as_ref().filter(|_| on) {
-            self.flows = g.show(Some(area)).ok().map(|_| Instant::now() + motion.flowing());
-        }
+    /// Pieces in the middle are about to move, from and to these places.
+    fn flow(&mut self, motion: Motion, places: impl Iterator<Item = Rect>) {
+        let Some(g) = self.goo.as_ref().filter(|_| self.side.shows(Island::Pill)) else { return };
+        // Some may still be on their way from the last time.
+        let all = places.map(|r| px(r.inset(-SWAY, -SWAY), self.scale)).chain(self.flows.map(|f| f.0));
+        let Some(all) = all.reduce(|a, b| a.union(b)) else { return };
+        let (x, y) = (all.x.max(0.0), all.y.max(0.0));
+        let area = rect(x, y, all.right().min(self.m.w as f32) - x, all.bottom().min(self.m.h as f32) - y);
+        let time = motion.flowing();
+        self.flows = g.flow(area, time).unwrap_or(false).then(|| (area, Instant::now() + time));
     }
     fn shadow(st: &State) -> f32 {
         if st.pal.dark {
@@ -507,7 +507,7 @@ impl Overlay {
                         c.stow()?;
                         s.glass.show()?;
                         // At the pace of the others, which are making room for it.
-                        c.enter(from, motion.panel(), Duration::ZERO, motion.content_out())?;
+                        c.drip(from, motion.panel(), motion.merging())?;
                     } else if comes {
                         rises.push((*i, r.cx()));
                         c.stow()?;
@@ -528,15 +528,17 @@ impl Overlay {
         }
         for (i, s, c) in gone {
             if let Some(c) = c.as_ref().filter(|c| self.side.shows(i) && matches!(s.what, What::Island(_)) && c.leaving().is_none()) {
-                let to = drop(s.rect).filter(|_| i.central()).unwrap_or(Away { x: 0.0, y: self.beyond(st), scale: 0.3 });
                 if i.central() {
                     self.bars.Children()?.Remove(&c.visual)?;
                     self.bars.Children()?.InsertAtBottom(&c.visual)?;
                 }
-                c.leave(to, motion.sink(), Duration::ZERO, motion.sinking())?;
+                match drop(s.rect).filter(|_| i.central()) {
+                    Some(to) => c.merge(to, motion.merge(), motion.merging())?,
+                    None => c.leave(Away { x: 0.0, y: self.beyond(st), scale: 0.3 }, motion.sink(), Duration::ZERO, motion.sinking())?,
+                }
             }
-            let sinks = c.as_ref().is_some_and(|c| c.leaving().is_some());
-            s.glass.pop_out(if sinks { motion.sinking() } else { motion.popover() })?;
+            let left = c.as_ref().and_then(|c| c.leaving());
+            s.glass.pop_out(left.map_or(motion.popover(), |t| t.saturating_duration_since(Instant::now())))?;
             self.leaving.push((s, c));
         }
 
@@ -577,7 +579,10 @@ impl Overlay {
                         // The first one comes out of the pill, or over the edge if there is none.
                         c.stow()?;
                         s.glass.show()?;
-                        c.enter(pill.and_then(|i| into(*r, &[i])).unwrap_or(over), motion.emerge(1.0), Duration::ZERO, motion.content_out())?;
+                        match pill.and_then(|i| into(*r, &[i])) {
+                            Some(from) => c.drip(from, motion.panel(), motion.merging())?,
+                            None => c.enter(over, motion.emerge(1.0), Duration::ZERO, motion.content_out())?,
+                        }
                     } else {
                         // Out from behind the one before it.
                         s.glass.pop_in((r.cx() * self.scale, if bottom { r.bottom() } else { r.y } * self.scale), motion.popover())?;
@@ -590,18 +595,26 @@ impl Overlay {
         for (_, s, c, id) in old {
             // One that stays in the list goes into the circle that leads there, or into the pill. What was dismissed just goes.
             let stays = st.notes.iter().any(|n| n.id == id);
-            let to = match pill {
-                Some(i) => into(s.rect, &[Island::Notes, i]).filter(|_| stays),
-                None => below.is_empty().then_some(over),
+            let time = match pill.and_then(|i| into(s.rect, &[Island::Notes, i])) {
+                Some(to) if stays => {
+                    c.merge(to, motion.merge(), motion.merging())?;
+                    motion.merging()
+                }
+                None if below.is_empty() => {
+                    c.leave(over, motion.sink(), Duration::ZERO, motion.sinking())?;
+                    motion.sinking()
+                }
+                _ => {
+                    c.part();
+                    motion.popover()
+                }
             };
-            if let Some(to) = to {
-                c.leave(to, motion.sink(), Duration::ZERO, motion.sinking())?;
-            }
-            s.glass.pop_out(if to.is_some() { motion.sinking() } else { motion.popover() })?;
+            s.glass.pop_out(time)?;
             self.leaving.push((s, Some(c)));
         }
 
-        let moves = !first && middle(self) != was;
+        let now = middle(self);
+        let moves = !first && now != was;
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
@@ -656,7 +669,7 @@ impl Overlay {
             self.pictures(motion);
         }
         if moves {
-            self.flow(st, motion);
+            self.flow(motion, was.iter().chain(&now).map(|p| p.1));
         }
         self.mask(st);
         Ok(())
@@ -1114,11 +1127,11 @@ impl Overlay {
             let list = self.wanted_pictures();
             self.thumbs.show(&list, space::ROUND * self.scale);
         }
-        if self.flows.is_some_and(|t| now >= t) {
+        if self.flows.is_some_and(|f| now >= f.1) {
             self.flows = None;
-            self.goo.iter().for_each(|g| drop(g.show(None)));
+            self.goo.iter().for_each(|g| drop(g.stop()));
         }
-        soon(self.flows);
+        soon(self.flows.map(|f| f.1));
         soon(self.thumbs_at.as_ref().map(|t| t.0));
         soon(self.thumbs.tick(now));
         soon(self.behind);

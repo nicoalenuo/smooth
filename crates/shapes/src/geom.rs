@@ -29,6 +29,11 @@ impl Rect {
     pub fn contains(&self, x: f32, y: f32) -> bool {
         x >= self.x && x < self.right() && y >= self.y && y < self.bottom()
     }
+    /// The smallest one that has both in it.
+    pub fn union(&self, o: Rect) -> Rect {
+        let (x, y) = (self.x.min(o.x), self.y.min(o.y));
+        rect(x, y, self.right().max(o.right()) - x, self.bottom().max(o.bottom()) - y)
+    }
     pub fn inset(&self, dx: f32, dy: f32) -> Rect {
         rect(self.x + dx, self.y + dy, (self.w - 2.0 * dx).max(0.0), (self.h - 2.0 * dy).max(0.0))
     }

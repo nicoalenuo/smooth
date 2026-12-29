@@ -41,7 +41,12 @@ impl Carrier {
     /// Out of sight, at once.
     pub fn stow(&self) -> Result<()> {
         self.gone.set(Some(Instant::now()));
+        self.bead.borrow().iter().try_for_each(|b| b.show(false))?;
         fade(&self.visual, None, 0.0, Duration::ZERO, Duration::ZERO)
+    }
+    /// From now on it is a piece of its own, even while others run together.
+    pub fn part(&self) {
+        self.bead.take();
     }
     /// Nothing of it can be seen.
     pub fn hidden(&self) -> bool {
@@ -57,10 +62,27 @@ impl Carrier {
         self.gone.set(None);
         let start = |v| hidden.then_some(v);
         let after = if hidden { after } else { Duration::ZERO };
+        self.come(from, hidden, on, after)?;
+        fade(&self.visual, start(0.0), 1.0, time, after)
+    }
+    fn come(&self, from: Away, hidden: bool, on: Option<Spring>, after: Duration) -> Result<()> {
+        let start = |v| hidden.then_some(v);
+        self.bead.borrow().iter().try_for_each(|b| b.show(true))?;
         go(&self.visual, h!("Offset.X"), start(from.x), 0.0, on, after)?;
         go(&self.visual, h!("Offset.Y"), start(from.y), 0.0, on, after)?;
-        scale(&self.visual, start(from.scale), 1.0, on, after)?;
-        fade(&self.visual, start(0.0), 1.0, time, after)
+        scale(&self.visual, start(from.scale), 1.0, on, after)
+    }
+    /// Come out of another piece. What is on it can be seen once it is clear of what is on the other.
+    pub fn drip(&self, from: Away, on: Option<Spring>, time: Duration) -> Result<()> {
+        let hidden = self.hidden();
+        self.gone.set(None);
+        self.come(from, hidden, on, Duration::ZERO)?;
+        fade(&self.visual, hidden.then_some(0.0), 1.0, time / 2, if hidden { time / 2 } else { Duration::ZERO })
+    }
+    /// Go into another piece: what is on it goes first, the drop itself is there until the two are one.
+    pub fn merge(&self, to: Away, on: Option<Spring>, time: Duration) -> Result<()> {
+        self.leave(to, on, Duration::ZERO, time)?;
+        fade(&self.visual, None, 0.0, time / 2, Duration::ZERO)
     }
     /// Go there and disappear.
     pub fn leave(&self, to: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {
