@@ -187,12 +187,13 @@ fn head(xml: &str) -> Option<&str> {
     let rest = &xml[xml.find("<toast")? + 6..];
     Some(&rest[..end_of_tag(rest)?]).filter(|t| t.starts_with(char::is_whitespace))
 }
-/// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path.
+/// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path. Nor has a notification a reason
+/// to look through the folders of another computer, or to start a troubleshooter that runs what it is told.
 fn is_link(s: &str) -> bool {
     let Some((scheme, _)) = s.split_once(':') else { return false };
     // One letter is a drive.
     let named = scheme.len() > 1 && scheme.starts_with(|c: char| c.is_ascii_alphabetic()) && scheme.chars().all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.'));
-    named && !["file", "shell"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
+    named && !["file", "shell", "search", "search-ms", "ms-msdt"].iter().any(|n| scheme.eq_ignore_ascii_case(n))
 }
 
 fn attr(tag: &str, name: &str) -> Option<String> {
@@ -304,6 +305,9 @@ mod tests {
             r#"<toast activationType="protocol" launch="\\server\a.exe"/>"#,
             r#"<toast activationType="protocol" launch="File:///C:/Windows/notepad.exe"/>"#,
             r#"<toast activationType="protocol" launch="shell:AppsFolder\x"/>"#,
+            r#"<toast activationType="protocol" launch="search-ms:query=a&amp;crumb=location:\\server\b"/>"#,
+            r#"<toast activationType="protocol" launch="Search:query=a"/>"#,
+            r#"<toast activationType="protocol" launch="MS-MSDT:/id a"/>"#,
             r#"<toast activationType="protocol" launch=" ms-settings:printers"/>"#,
             r#"<toast activationType="protocol" launch="1a:b"/>"#,
         ] {
