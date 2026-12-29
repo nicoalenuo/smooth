@@ -224,14 +224,13 @@ line. The same account from two sources is one account, with the newer numbers. 
 account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. Numbers, bars and rings say what is left, unless the settings ask for what is used.
 
 What takes a while comes from four places and is one list (`State::works`): the progress programs show on their taskbar buttons, the
-windows in which Explorer copies, what Steam and qBittorrent download, and what programs tell with `smooth --activity`. That last one hands a few words to the running copy in a `WM_COPYDATA` and
+windows in which Explorer copies, what Steam downloads, and what programs tell with `smooth --activity`. That last one hands a few words to the running copy in a `WM_COPYDATA` and
 ends; without a running copy nothing happens. The window it belongs to is found through the programs that started it. An activity ends when it says
 so, and what Claude Code told also when that process is gone, which is looked at once a minute while there is something to look at. The hooks of
 Claude Code are asynchronous, so it never waits for them.
 
-Steam has no interface for its downloads. `smooth_platform::downloads` reads its log, which says how much there is to download and about once a minute how fast it
-was; the rest is worked out. qBittorrent is asked through its web interface, on this computer only. Both are looked at every few seconds while something is being
-downloaded, twice a minute while they are open, and not at all while they are closed: then the folders they write to wake us up.
+Steam has no interface for its downloads. `smooth_platform::downloads` reads its log, which says when one begins and ends. It is looked at every few seconds while
+something is being downloaded, twice a minute while Steam is open, and not at all while it is closed: then the folders it writes to wake us up.
 
 Whatever joins the pill is told there once (`smooth_core::arrivals`): one after the other, never over something else that is being told, and not what was there at the
 start. Windows that show progress, the microphone, the camera and players come and go by themselves, so they have to stay for a second, and be gone for ten before they are told again.
