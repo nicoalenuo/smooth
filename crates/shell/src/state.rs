@@ -53,6 +53,7 @@ pub enum Quick {
     Bluetooth,
     Sound,
     Power,
+    Timer,
 }
 
 #[derive(Clone, Debug, PartialEq)]

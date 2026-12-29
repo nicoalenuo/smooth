@@ -85,6 +85,7 @@ pub fn topics(w: &What) -> u32 {
         What::Music => PLAYERS | MEDIA | ICONS | APPS | VIEW,
         What::Start => SEARCH | NET | ICONS | APPS | EDIT | VIEW,
         What::Shot => PILL | LISTS | ICONS | VIEW,
+        What::Quick(crate::state::Quick::Timer) => TIMER | EDIT | VIEW,
         What::Quick(_) => SOUND | NET | POWER | TRAY | ICONS | VIEW | EDIT,
         What::Weather => WEATHER,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,

@@ -118,7 +118,7 @@ fn list(st: &State, q: Quick) -> Option<(f32, f32)> {
         Quick::Wifi => Some((networks_height(st), 480.0)),
         Quick::Bluetooth => Some((devices_height(st), 480.0)),
         Quick::Sound => Some((sound_height(st), 620.0)),
-        Quick::Main | Quick::Power => None,
+        Quick::Main | Quick::Power | Quick::Timer => None,
     }
 }
 /// Windows does not tell which networks there are.
@@ -151,6 +151,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             // There is a gap after each of them but the last.
             whole + HEAD - GAP + [battery, mode, plans].iter().flatten().map(|h| h + GAP).sum::<f32>()
         }
+        Quick::Timer => whole + HEAD + super::home::timers_height(st),
     };
     (W, h.min(ctx.h - 24.0))
 }
@@ -167,6 +168,11 @@ pub fn draw(ui: &mut Ui, q: Quick) {
             ui.out.body = Some((a, sound_height(ui.st)));
         }
         Quick::Power => power(ui, a),
+        Quick::Timer => {
+            let mut a = a;
+            ui.head(&mut a, tr("Timer"), Some(Act::Open(What::Quick(Quick::Main))));
+            super::home::timers(ui, a);
+        }
     }
 }
 
@@ -262,6 +268,7 @@ fn face(st: &State, t: Switch) -> Face<'_> {
             let on = st.quiet;
             Face { now: state(Some(on)), on: Some(on), ..opens(g::BELL, tr("Do not disturb"), Act::Quiet(!on)) }
         }
+        Switch::Timer => opens(g::TIMER, tr("Timer"), page(Quick::Timer)),
     }
 }
 /// What the right button brings on a tile.
@@ -274,6 +281,7 @@ fn menu(st: &State, t: Switch) -> Menu {
         Switch::Power => Menu::power(),
         Switch::Microphone => Menu::sound(),
         Switch::Quiet => Menu::notifications(),
+        Switch::Timer => Menu::Clock,
     }
 }
 /// The button switches, its arrow leads further.

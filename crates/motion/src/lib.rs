@@ -209,13 +209,17 @@ impl Motion {
     pub fn wave(&self, far: f32) -> Duration {
         self.time((far / 8.0).clamp(0.0, 120.0))
     }
-    /// One piece going into another. Slower than what leaves the screen, or nobody would see the two become one.
+    /// One piece going into another. No slower than the other gets smaller, or it would still hang on its side.
     pub fn merge(&self) -> Option<Spring> {
-        self.spring(13.0, 1.0)
+        self.spring(19.0, 1.0)
     }
     /// How long that takes until nothing of it is left.
     pub fn merging(&self) -> Duration {
-        self.time(340.0)
+        self.time(260.0)
+    }
+    /// How long one takes to come out of another, with what is on it.
+    pub fn dripping(&self) -> Duration {
+        self.time(420.0)
     }
     /// How long pieces may move that part or run together, whichever way.
     pub fn flowing(&self) -> Duration {

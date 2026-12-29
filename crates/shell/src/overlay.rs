@@ -431,7 +431,11 @@ impl Overlay {
         };
         let was = middle(self);
         // What comes up in the middle comes out of the pill, and what is over goes back into it.
-        let drop = |r: Rect| main.map(|m| Away { x: (m.cx() - r.cx()) * self.scale, y: 0.0, scale: 0.3 });
+        // It shrinks towards its own middle, not towards the edge it stands at, or it would be a bump on one side of the pill.
+        let drop = |r: Rect| {
+            let (scale, inwards) = (0.3, if bottom { -1.0 } else { 1.0 });
+            main.map(|m| Away { x: (m.cx() - r.cx()) * self.scale, y: inwards * r.h * (1.0 - scale) / 2.0 * self.scale, scale })
+        };
         let settled = self.bar.iter().any(|b| b.0.central());
 
         // Some islands are only there while they have something to say. They come over the edge, the pill also alone, and go
@@ -521,7 +525,7 @@ impl Overlay {
                         c.stow()?;
                         s.glass.show()?;
                         // At the pace of the others, which are making room for it.
-                        c.drip(from, motion.panel(), motion.merging())?;
+                        c.drip(from, motion.panel(), motion.dripping())?;
                     } else if comes {
                         rises.push((*i, r.cx()));
                         c.stow()?;
@@ -594,7 +598,7 @@ impl Overlay {
                         c.stow()?;
                         s.glass.show()?;
                         match pill.and_then(|i| into(*r, &[i])) {
-                            Some(from) => c.drip(from, motion.panel(), motion.merging())?,
+                            Some(from) => c.drip(from, motion.panel(), motion.dripping())?,
                             None => c.enter(over, motion.emerge(1.0), Duration::ZERO, motion.content_out())?,
                         }
                     } else {

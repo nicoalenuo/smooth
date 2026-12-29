@@ -38,7 +38,7 @@ impl Menu {
             What::Island(_) => Menu::Bar,
             What::Quick(Quick::Sound) => Menu::sound(),
             What::Quick(Quick::Power) => Menu::power(),
-            What::Home => Menu::Clock,
+            What::Home | What::Quick(Quick::Timer) => Menu::Clock,
             What::Windows(id) => Menu::App(id.clone()),
             What::Note(key) => Menu::Told(st.told_by(*key)?.note.id),
             _ => return None,

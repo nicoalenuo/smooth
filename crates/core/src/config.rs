@@ -61,7 +61,7 @@ choice!(
 );
 choice!(
     /// The tiles of the quick settings.
-    Switch { Network, Bluetooth, Airplane, Project, Cast, Power, Quiet, Microphone }
+    Switch { Network, Bluetooth, Airplane, Project, Cast, Power, Quiet, Microphone, Timer }
 );
 
 impl Size {

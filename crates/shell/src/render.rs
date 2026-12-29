@@ -122,6 +122,7 @@ const VIEWS: &[&str] = &[
     "sound",
     "sound-empty",
     "power",
+    "timer",
     "weather",
     "menu",
     "menu-start",
@@ -394,6 +395,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "sound" => What::Quick(Quick::Sound),
         "power" => What::Quick(Quick::Power),
+        "timer" => {
+            st.timers = vec![Timer { id: 1, total: 600, ends: Instant::now() + Duration::from_secs(95), paused: None, focus: false }];
+            What::Quick(Quick::Timer)
+        }
         "weather" => What::Weather,
         "menu" => What::Menu(Menu::App("Notes".into())),
         "menu-start" => What::Menu(Menu::StartApp("Notes".into())),
