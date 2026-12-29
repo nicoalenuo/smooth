@@ -668,7 +668,8 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::System, Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::Ai, Island::ShowDesktop];
+    cfg.bar.order = vec![Island::System, Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::Ai];
+    cfg.bar.show_desktop = true;
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     let mut st = State::new(cfg, os::util::SystemLook { dark, ..Default::default() });
     let day = Date::new(2026, 5, 14);

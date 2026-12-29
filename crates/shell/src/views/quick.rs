@@ -30,8 +30,6 @@ const NAME: f32 = 118.0;
 /// Its picture, in a row of one line.
 const SESSION: f32 = 20.0;
 const LOUD: f32 = 44.0;
-/// The sign of what is in use.
-const CHECK: f32 = space::GLYPH;
 /// The password of a network, below it.
 const ASK: f32 = 46.0;
 
@@ -100,19 +98,14 @@ fn slack(st: &State, q: Quick) -> (f32, f32) {
     }
 }
 fn page_slack(st: &State, q: Quick) -> f32 {
-    // A list that goes on below its end is cut off there, and not in the middle of what a row leaves empty.
-    if list(st, q).is_some_and(|(tall, most)| 2.0 * PAD - space::HEAD_SLACK + HEAD + tall > most) {
-        return 0.0;
-    }
-    let choice = space::slack(space::CHOICE, 10.0);
     match q {
         Quick::Wifi if networks_height(st) > 0.0 => match &st.wifi_ask {
             Some(ask) if st.net.networks.last().is_some_and(|w| w.ssid == *ask) => space::slack(ASK, space::BUTTON),
-            _ => space::slack(space::LINE, 16.0),
+            _ => space::UNDER,
         },
-        Quick::Bluetooth if devices_height(st) > 0.0 => space::slack(space::LINE, 26.0),
-        Quick::Sound if !st.sound.sessions.is_empty() => choice,
-        Quick::Power if !plans(st).is_empty() => choice,
+        Quick::Bluetooth if devices_height(st) > 0.0 => space::UNDER,
+        Quick::Sound if !st.sound.sessions.is_empty() => space::UNDER,
+        Quick::Power if !plans(st).is_empty() => space::UNDER,
         Quick::Power if st.mode.is_some() => 0.0,
         Quick::Power => space::slack(BATTERY, 38.0),
         // Why there is nothing stands in the middle of its place.
@@ -433,21 +426,14 @@ fn power(ui: &mut Ui, mut a: Rect) {
     }
 }
 
-/// A row of a list in which something is in use, with the sign for that at its end. Returns the place before that sign,
+/// A row of a list in which something is in use: its name stands out, and its sign is lit. Returns the place at its end,
 /// which is `end` wide.
-fn item(ui: &Ui, r: Rect, sign: Sign, name: &str, sub: (&str, smooth_core::color::Color), on: bool, end: f32) -> Rect {
-    if !on {
-        return ui.row_in((400, ui.c.dim), r, sign, name, sub, end).1;
-    }
-    let apart = if end > 0.0 { space::NEXT } else { 0.0 };
-    let mut last = ui.row_in((600, ui.c.text), r, sign, name, sub, end + apart + CHECK).1;
-    ui.glyph(g::CHECK, last.cut_right(CHECK), CHECK, ui.c.text);
-    last.cut_right(apart);
-    last
+fn item(ui: &Ui, r: Rect, glyph: Option<char>, name: &str, sub: (&str, smooth_core::color::Color), on: bool, end: f32) -> Rect {
+    let (look, lit) = if on { ((600, ui.c.text), ui.c.accent) } else { ((400, ui.c.dim), ui.c.dim) };
+    ui.row_in(look, r, glyph.map_or(Sign::None, |g| Sign::Glyph(g, lit)), name, sub, end).1
 }
 fn choice(ui: &mut Ui, r: Rect, glyph: Option<char>, label: &str, on: bool, act: Act) {
-    let sign = glyph.map_or(Sign::None, |g| Sign::Glyph(g, if on { ui.c.text } else { ui.c.dim }));
-    item(ui, r, sign, label, ("", ui.c.dim), on, 0.0);
+    item(ui, r, glyph, label, ("", ui.c.dim), on, 0.0);
     ui.spot(r, label, space::ROUND, act).role = Role::Radio(on);
 }
 /// What there is to say about a network, if anything.
@@ -493,7 +479,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 // How strong a saved network is stays unknown.
                 let bars = if st.net.blocked { 4 } else { (w.signal as usize / 25).clamp(1, 4) };
                 let sub = (network_sub(st, w), if w.connected { c.dim } else { c.warn });
-                let end = item(ui, r, Sign::Glyph(g::WIFI[bars], if w.connected { c.text } else { c.dim }), &w.ssid, sub, w.connected, if w.secure { 12.0 } else { 0.0 });
+                let end = item(ui, r, Some(g::WIFI[bars]), &w.ssid, sub, w.connected, if w.secure { 12.0 } else { 0.0 });
                 if w.secure {
                     ui.glyph(g::LOCK, end, space::MINOR, c.dim);
                 }
@@ -524,7 +510,7 @@ pub fn body(ui: &mut Ui, q: Quick) {
                     false if sounds => (tr("Paired"), c.dim),
                     false => (tr("Connects when you switch it on"), c.dim),
                 };
-                let end = item(ui, r, Sign::Glyph(device_glyph(d), if d.connected { c.text } else { c.dim }), &d.name, (sub, col), d.connected, if d.battery.is_some() { 36.0 } else { 0.0 });
+                let end = item(ui, r, Some(device_glyph(d)), &d.name, (sub, col), d.connected, if d.battery.is_some() { 36.0 } else { 0.0 });
                 if let Some(b) = d.battery {
                     ui.right(&format!("{b}%"), end, font::SMALL, 400, c.dim);
                 }

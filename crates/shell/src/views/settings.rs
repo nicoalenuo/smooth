@@ -224,7 +224,6 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Network => tr("Network"),
         Island::Ai => tr("AI limits"),
         Island::Batteries => tr("Device batteries"),
-        Island::ShowDesktop => tr("Show desktop"),
     }
 }
 
@@ -314,6 +313,7 @@ fn rows(l: &mut List, p: Page) {
             for i in order.iter().chain(Island::ALL.iter().filter(|i| !order.contains(i))) {
                 l.island(*i, order.contains(i));
             }
+            l.toggle(tr("Show desktop"), tr("A narrow button after the clock"), cfg.bar.show_desktop, |c| c.bar.show_desktop ^= true);
             if cfg.bar.order.contains(&Island::System) {
                 l.pick(tr("Disk on the system island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }

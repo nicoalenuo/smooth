@@ -12,8 +12,6 @@ const COLS: usize = 6;
 const TILE: f32 = 84.0;
 /// Down to the list: the name, and the field for the search.
 const TOP: f32 = PAD - space::HEAD_SLACK + space::HEAD + GAP + FIELD + GAP;
-/// Below the last result.
-const SLACK: f32 = space::slack(space::LINE, space::SIGN);
 pub const ROWS: usize = 7;
 /// Where it says that there is nothing.
 const NOTHING: f32 = 110.0;
@@ -48,14 +46,14 @@ pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
     let list = tall(st, pinned(st).len().div_ceil(COLS).clamp(1, 3), 5.5);
     let whole = TOP + list + PAD;
     // What is found takes the place it needs.
-    let whole = if searching(st) { TOP + space::BUTTON + GAP + found(st) + PAD - SLACK } else { whole };
+    let whole = if searching(st) { TOP + space::BUTTON + GAP + found(st) + PAD - space::UNDER } else { whole };
     (W.min(ctx.w - 24.0), whole.min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
     let st = ui.st;
     // The list goes on down to the edge of the panel.
-    let mut a = ui.panel_in((space::HEAD_SLACK, if searching(st) { SLACK } else { PAD }));
+    let mut a = ui.panel_in((space::HEAD_SLACK, if searching(st) { space::UNDER } else { PAD }));
     let mut h = ui.head(&mut a, tr("Start"), None);
     // Behind a menu, so that no single click turns the computer off.
     ui.head_key(&mut h, g::POWER, tr("Power"), Act::Open(What::Menu(Menu::Power)));

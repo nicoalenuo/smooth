@@ -949,7 +949,13 @@ impl App {
                 self.after(Tick::Look, 60);
                 // The key does not get to us from a program with more rights than ours, and Windows answers it.
                 if keys::WIN.load(Relaxed) && wins::start_menu(wins::foreground()) {
-                    self.key(keys::Key::Win);
+                    // It does not always close because another window comes to the front.
+                    keys::escape();
+                    match self.screen(self.st.monitor).map(|s| s.input) {
+                        // It has come after ours.
+                        Some(h) if self.panel() == Some(&What::Start) => self.take_keyboard(h),
+                        _ => self.key(keys::Key::Win),
+                    }
                 }
             }
             wins::Change::Moved => self.after(Tick::Look, 60),

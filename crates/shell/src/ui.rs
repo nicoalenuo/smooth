@@ -33,6 +33,9 @@ pub mod font {
 pub mod space {
     /// From the edge of a panel to what is in it.
     pub const PAD: f32 = 18.0;
+    /// What a panel does without at its end if that is a list: the light behind the last row is as far from it as from the
+    /// sides.
+    pub const UNDER: f32 = PAD - SIDE + APART;
     /// From the edge of a row to what is in it.
     pub const ROW: f32 = 10.0;
     /// From the edge of a panel to its rows, so that what they show starts where everything else does.

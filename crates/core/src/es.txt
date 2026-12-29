@@ -413,3 +413,4 @@ Show desktop = Mostrar el escritorio
 Sound settings = Configuración de sonido
 Let go to keep it = Soltar para guardar
 Kept = Guardado
+A narrow button after the clock = Un botón angosto después de la hora

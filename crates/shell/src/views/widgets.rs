@@ -30,7 +30,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Widget(i) => match i {
             Island::Timer => (space::WIDE, (PAD * 2.0 + NAME + super::home::timers_height(st, true)).min(max)),
-            Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st) - space::slack(space::LINE, space::SIGN)).min(max)),
+            Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st) - space::UNDER).min(max)),
             Island::Network => (space::WIDE, PAD * 2.0 + NAME + TRAFFIC + GAP + 39.0),
             Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) } - limits_slack(st)).min(max).min(620.0)),
             Island::Apps => {
@@ -65,7 +65,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     let below = match w {
         What::Weather => WEATHER_SLACK,
         What::Widget(Island::Ai) => limits_slack(st),
-        What::Widget(Island::System) => space::slack(space::LINE, space::SIGN),
+        What::Widget(Island::System) => space::UNDER,
         _ => 0.0,
     };
     let mut a = ui.panel_in((space::HEAD_SLACK, below));

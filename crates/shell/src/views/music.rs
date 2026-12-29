@@ -36,12 +36,11 @@ fn tall(st: &State) -> f32 {
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    (W, (PAD - space::HEAD_SLACK + space::HEAD + space::GAP + tall(st) + space::SIDE).min(ctx.h - 90.0))
+    (W, (PAD - space::HEAD_SLACK + space::HEAD + space::GAP + tall(st) + PAD - space::UNDER).min(ctx.h - 90.0))
 }
 
 pub fn draw(ui: &mut Ui) {
-    // What is below the last cover is part of its row.
-    let (st, mut a) = (ui.st, ui.panel_in((space::HEAD_SLACK, ROW)));
+    let (st, mut a) = (ui.st, ui.panel_in((space::HEAD_SLACK, space::UNDER)));
     ui.head(&mut a, tr("Music"), None);
     if players(st).next().is_none() {
         return ui.empty(a, g::PLAY, tr("Nothing is playing"), "");

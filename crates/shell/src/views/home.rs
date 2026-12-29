@@ -88,8 +88,7 @@ fn slack(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
             Some(Card::Calendar) if agenda_height(st) > 0.0 => space::slack(EVENT, 10.0),
             Some(Card::Calendar) => space::slack(DAY, DAY_LIT),
             Some(Card::Lists) if tab(st).is_none() => space::slack(USE, space::SIGN),
-            // What goes on below its end is cut off there.
-            Some(Card::Lists) if tab(st).is_some_and(|t| rows(st, t) > 0 && whole_list(st, sh, t) <= LIST) => space::slack(space::LINE, 36.0),
+            Some(Card::Lists) if tab(st).is_some_and(|t| rows(st, t) > 0) => space::UNDER,
             Some(Card::Timer) if !st.timing => space::slack(space::LINE, 28.0),
             _ => 0.0,
         }
@@ -227,7 +226,7 @@ fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     a.w += OUT;
     let left = t.left().as_secs_f32();
     let ring = a.cut_left(34.0);
-    ui.p.ring(ring.cx(), ring.cy(), 13.0, space::RING, left / t.total.max(1) as f32, if t.paused.is_some() { c.dim } else { c.accent }, c.track);
+    ui.p.ring(ring.cx(), ring.cy(), 13.0, space::RING, left / t.total.max(1) as f32, super::bar::timer_color(&c, t), c.track);
     a.cut_left(10.0);
     ui.text(&countdown(left.ceil() as i64), a.cut_left(86.0), font::HEAD, 600, if t.paused.is_some() { c.dim } else { c.text });
     ui.icon_button(a.cut_right(KEY).center(KEY, KEY), g::CLOSE, tr("End"), Act::TimerStop(t.id));

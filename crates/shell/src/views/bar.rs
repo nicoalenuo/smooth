@@ -25,8 +25,9 @@ const END: f32 = 6.0;
 const EDGE: f32 = 15.0;
 /// How large the sign is with which the pill begins.
 const SIGN: f32 = space::GLYPH;
-/// How wide the button for the desktop is.
-const HANDLE: f32 = 16.0;
+/// The button for the desktop, and what is behind it.
+const DESKTOP: (f32, f32) = (14.0, 28.0);
+const EDGEWISE: f32 = 4.0;
 /// How far the buttons of a notification are from its edge.
 const AROUND: f32 = 14.0;
 /// How wide it is at least when it can be answered.
@@ -182,7 +183,6 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, or without all of them, it says them when pointed at.
         s.tip = match i {
             Island::System | Island::Batteries => Some(s.detail.clone()),
-            Island::ShowDesktop => Some(s.label.clone()),
             Island::Ai if st.cfg.ai.detail != Detail::Names => Some(s.detail.clone()),
             Island::Music if music(&mut Flow { ui: None, sh, c, x: 0.0, h, last: 0.0 }, st) => Some(s.label.clone()),
             _ => None,
@@ -284,7 +284,6 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
         Island::Batteries => Some((tr("Device batteries").to_string(), Act::Toggle(What::Quick(Quick::Bluetooth)))),
-        Island::ShowDesktop => Some((super::settings::island_name(i).into(), Act::ShowDesktop)),
         Island::Status | Island::Apps => None,
     }
 }
@@ -441,8 +440,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Apps => return apps(f, st, ctx),
         Island::Timer => return timer(f, st),
-        // Hardly more than the edge of a button, like that of Windows.
-        Island::ShowDesktop => return f.add(HANDLE, |ui, r| ui.p.fill(r.center(space::BAR, SIGN), space::BAR / 2.0, c.dim)),
         Island::Batteries => {
             for (n, (d, b)) in charged(st).enumerate() {
                 if n == 0 {
@@ -552,7 +549,16 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     });
                 }
             });
-            f.gap(END);
+            if st.cfg.bar.show_desktop {
+                // Nothing to see until it is pointed at, like that of Windows.
+                f.add(DESKTOP.0, |ui, r| {
+                    let label = tr("Show desktop");
+                    ui.spot(r.center(DESKTOP.0, DESKTOP.1), label, space::ROUND, Act::ShowDesktop).tip = Some(label.into());
+                });
+                f.gap(EDGEWISE);
+            } else {
+                f.gap(END);
+            }
             return;
         }
         _ => {}
@@ -740,13 +746,21 @@ pub fn shot_place(st: &State) -> Option<Rect> {
     Some(rect(SHOT_GAP, (H - SHOT_H) / 2.0, w, SHOT_H))
 }
 
+/// The colour of the ring around a timer. It has another one in the last minute.
+pub fn timer_color(c: &Palette, t: &crate::state::Timer) -> Color {
+    match t.left().as_secs() {
+        _ if t.paused.is_some() => c.dim,
+        0..=59 => c.warn,
+        _ => c.accent,
+    }
+}
 /// The ring of the timer that ends first, what is left of it, and how many more there are.
 fn timer(f: &mut Flow, st: &State) {
     let (c, Some(t)) = (f.c, st.timer()) else { return };
     let left = t.left().as_secs_f32();
     f.lead(28.0);
     f.add(28.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, left / t.total.max(1) as f32, if t.paused.is_some() { c.dim } else { c.accent }, c.track);
+        ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, left / t.total.max(1) as f32, timer_color(&c, t), c.track);
         ui.glyph(if t.focus { g::FOCUS } else { g::TIMER }, r, space::MINOR, c.dim);
     });
     f.gap(7.0);
@@ -893,15 +907,15 @@ fn note(f: &mut Flow, t: &Toast) {
     let all = if count > 0.0 { count * widest + (count - 1.0) * space::SIDE + 2.0 * AROUND } else { 0.0 };
     let all = if offer.field.is_some() { all.max(REPLY) } else { all };
     // The cross ends where the buttons do.
-    let (before, after) = (space::NEXT, AROUND - space::slack(space::SMALL, 12.0));
-    let w = w.max(all - f.x - before - space::SMALL - after);
+    let (before, after) = (space::NEXT, AROUND - space::OUT);
+    let w = w.max(all - f.x - before - space::KEY - after);
     f.add(w, |ui, r| {
         ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), font::BODY, 600, c.text);
         ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), font::SMALL, 400, c.dim);
     });
     f.gap(before);
-    f.add(space::SMALL, |ui, r| {
-        ui.icon_button(r.center(space::SMALL, space::SMALL), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id)).glow = Some(space::SMALL / 2.0);
+    f.add(space::KEY, |ui, r| {
+        ui.icon_button(r.center(space::KEY, space::KEY), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
     });
     f.gap(after);
     let w = f.x - 2.0 * AROUND;

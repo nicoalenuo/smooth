@@ -413,3 +413,4 @@ Show desktop = Pokaż pulpit
 Sound settings = Ustawienia dźwięku
 Let go to keep it = Upuść, aby zachować
 Kept = Zachowano
+A narrow button after the clock = Wąski przycisk za zegarem

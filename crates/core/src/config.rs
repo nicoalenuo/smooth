@@ -93,12 +93,10 @@ pub enum Island {
     Ai,
     /// Wireless devices and how full their batteries are.
     Batteries,
-    /// A button that hides all windows, and brings them back.
-    ShowDesktop,
 }
 
 impl Island {
-    pub const ALL: &'static [Island] = &[Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries, Island::ShowDesktop];
+    pub const ALL: &'static [Island] = &[Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries];
     /// These are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         matches!(self, Island::Pill | Island::Music | Island::Timer | Island::Apps | Island::Status)
@@ -174,6 +172,8 @@ pub struct Bar {
     pub tray_pins: Vec<String>,
     /// All tray icons are on the bar, pinned or not.
     pub all_tray: bool,
+    /// A button after the clock that hides all windows, and brings them back.
+    pub show_desktop: bool,
 }
 
 impl Bar {
@@ -301,6 +301,7 @@ impl Default for Bar {
             start_pins: None,
             tray_pins: vec![],
             all_tray: false,
+            show_desktop: false,
         }
     }
 }
@@ -386,6 +387,9 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
         };
+        // It was an island once.
+        let order = t.get("bar").and_then(|b| b.get("order")?.as_array());
+        c.bar.show_desktop |= order.is_some_and(|o| o.iter().any(|i| i.as_str() == Some("show-desktop")));
         c.repair();
         c
     }
@@ -488,6 +492,11 @@ mod tests {
         );
         assert!(c.bar.all_tray);
         assert_eq!(c.bar.order, [Island::System, Island::Apps, Island::Music, Island::Pill, Island::Timer, Island::Status]);
+    }
+    #[test]
+    fn the_way_to_the_desktop_was_an_island() {
+        let c = Config::parse("[bar]\norder = [\"status\", \"show-desktop\"]\n");
+        assert!(c.bar.show_desktop && !Config::parse("[bar]\norder = [\"status\"]\n").bar.show_desktop);
     }
     #[test]
     fn three_islands_became_one() {
