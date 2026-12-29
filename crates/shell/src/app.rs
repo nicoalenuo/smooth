@@ -562,7 +562,7 @@ impl App {
             self.after(Tick::Minute, 0);
         }
         // Windows does not say when a battery changes. This comes by every minute at the least.
-        let batteries = bar && self.st.cfg.bar.order.contains(&Island::Batteries);
+        let batteries = bar && self.st.cfg.bar.batteries;
         if batteries && self.batteries_at.is_none_or(|t| t.elapsed().as_secs() >= 55) {
             self.batteries_at = Some(Instant::now());
             let _ = self.to.net.send(net::Cmd::Devices);
@@ -1413,7 +1413,6 @@ impl App {
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
                 self.st.unfolded.clear();
-                self.st.timing = false;
                 // They are all in the list now.
                 if self.st.cfg.home.notifications {
                     self.st.toasts.clear();

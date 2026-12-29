@@ -411,3 +411,4 @@ Nothing in progress = No hay nada en curso
 now = ahora
 Microphone and camera = Micrófono y cámara
 Only what you switch on: the weather (Open-Meteo), and limits at the addresses you add. = Solo lo que se activa: el clima (Open-Meteo) y los límites de las direcciones agregadas.
+In the middle of the bar, all of them at a glance = En el centro de la barra, todas a la vista

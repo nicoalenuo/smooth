@@ -98,9 +98,9 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     catch(&mut g, c);
     (usual.max(g.x).ceil() + 64.0 * c.open(), H + 16.0 * c.open())
 }
-/// Something else has the middle, so this one is only a circle.
+/// Something else has the middle, so this one is only a circle. The batteries never are, or one could not see all of them.
 pub fn circle(ctx: Ctx, i: Island) -> bool {
-    i.central() && ctx.main.is_some_and(|m| m != i)
+    i.central() && i != Island::Batteries && ctx.main.is_some_and(|m| m != i)
 }
 /// The second circle stands for all that is left, if there is more: how much that is.
 pub fn more(st: &State, ctx: Ctx, i: Island) -> Option<usize> {
@@ -265,7 +265,7 @@ fn detail(st: &State, i: Island) -> String {
         }
         Island::InUse if silenced(st) => tr("Microphone muted").to_string(),
         Island::Work => st.works().iter().map(|(h, p)| format!("{} {}", st.window_app(*h), percent(p.value().unwrap_or(0.0)))).collect::<Vec<_>>().join(", "),
-        Island::Batteries => charged(st).map(|(d, b)| format!("{} {b}%", d.name)).collect::<Vec<_>>().join(", "),
+        Island::Batteries => st.charged().map(|(d, b)| format!("{} {b}%", d.name)).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
 }
@@ -381,10 +381,6 @@ pub fn net_glyph(st: &State) -> char {
         g::ETHERNET
     }
 }
-/// The devices in use that tell how full their battery is.
-fn charged(st: &State) -> impl Iterator<Item = (&smooth_platform::net::Bluetooth, u8)> {
-    st.net.devices.iter().filter(|d| d.connected).filter_map(|d| Some((d, d.battery?)))
-}
 pub fn device_glyph(d: &smooth_platform::net::Bluetooth) -> char {
     use smooth_platform::net::Kind;
     match d.kind {
@@ -463,30 +459,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Timer => return timer(f, st),
         Island::Work => return work(f, st),
         Island::Notes => return notes(f, st),
-        Island::Batteries => {
-            for (n, (d, b)) in charged(st).enumerate() {
-                if n == 0 {
-                    f.lead(28.0);
-                } else {
-                    f.gap(7.0);
-                }
-                f.add(28.0, |ui, r| {
-                    let col = if b <= 15 {
-                        c.bad
-                    } else if b <= 30 {
-                        c.warn
-                    } else {
-                        c.good
-                    };
-                    ui.p.ring(r.cx(), r.cy(), 13.0, space::RING, b as f32 / 100.0, col, c.track);
-                    ui.glyph(device_glyph(d), r, space::MINOR, c.text);
-                });
-            }
-            if f.x > 0.0 {
-                f.lead(28.0);
-            }
-            return;
-        }
+        Island::Batteries => return batteries(f, st, ctx.main == Some(i)),
         Island::Status => {
             f.gap(END);
             // What comes and goes is at the end, and what is always there stays together.
@@ -830,6 +803,36 @@ fn in_use(f: &mut Flow, st: &State) {
     let w = f.sh.measure(&names, font::BODY, 600, None).0.min(170.0).ceil() + 1.0;
     f.add(w, |ui, r| ui.text(&names, r, font::BODY, 600, c.text));
     f.gap(EDGE);
+}
+/// Every device with a ring that says how full it is, and in `full` with the number as well.
+fn batteries(f: &mut Flow, st: &State, full: bool) {
+    let c = f.c;
+    f.lead(28.0);
+    for (n, (d, b)) in st.charged().enumerate() {
+        f.gap(match n {
+            0 => 0.0,
+            _ if full => space::AFTER,
+            _ => 7.0,
+        });
+        let col = match b {
+            0..=15 => c.bad,
+            16..=30 => c.warn,
+            _ => c.good,
+        };
+        f.add(28.0, |ui, r| {
+            ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, b as f32 / 100.0, col, c.track);
+            ui.glyph(device_glyph(d), r, space::MINOR, c.text);
+        });
+        if full {
+            f.gap(7.0);
+            f.sized(&format!("{b}%"), "88%", font::BODY, 600, c.text);
+        }
+    }
+    if full {
+        f.gap(EDGE);
+    } else {
+        f.lead(28.0);
+    }
 }
 /// What is being copied, downloaded or the like: how far the first is, whose it is, and how many more there are.
 fn work(f: &mut Flow, st: &State) {

@@ -1218,9 +1218,8 @@ mod tests {
         }
         let mut p = Panel::new(What::Quick(Quick::Bluetooth), 1, Rect::default());
         p.island = Some(Island::Batteries);
-        st.cfg.bar.order.push(Island::Batteries);
         assert_eq!(grows_from(&st, &p), Some(Island::Batteries), "the one that was clicked");
-        st.cfg.bar.order.retain(|i| *i != Island::Batteries);
+        p.island = Some(Island::Network);
         assert_eq!(grows_from(&st, &p), Some(Island::Status), "it is not on the bar");
     }
     #[test]

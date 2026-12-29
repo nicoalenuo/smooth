@@ -101,7 +101,6 @@ const VIEWS: &[&str] = &[
     "in-use",
     "bluetooth-off",
     "signs",
-    "timing",
     "notes",
     "notes-open",
     "notes-answer",
@@ -165,6 +164,7 @@ const VIEWS: &[&str] = &[
     "pill-used",
     "pill-notes",
     "pill-note",
+    "batteries",
     "crowd",
     "pill-shot",
 ];
@@ -235,7 +235,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "batteries" => {
+            batteries(st);
+            (st.track, st.notes) = (None, vec![]);
+            return Some(vec![]);
+        }
         "crowd" => {
+            batteries(st);
             st.in_use.microphone = vec![r"C:\Chat\Chat.exe".into()];
             st.timers = vec![Timer { id: 1, total: 600, ends: Instant::now() + Duration::from_secs(95), paused: None, focus: false }];
             return Some(vec![]);
@@ -286,11 +292,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "month" => {
             st.month = true;
-            What::Home
-        }
-        "timing" => {
-            st.timing = true;
-            st.timers = vec![Timer { id: 1, total: 600, ends: Instant::now() + Duration::from_secs(95), paused: None, focus: false }];
             What::Home
         }
         "in-use" => {
@@ -489,6 +490,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     }])
 }
 
+/// Three devices that say how full they are.
+fn batteries(st: &mut State) {
+    use os::net::{Bluetooth, Kind};
+    st.cfg.bar.batteries = true;
+    st.net.devices = [("Keyboard", Kind::Keyboard, 64), ("Mouse", Kind::Mouse, 22), ("WH-1000XM5", Kind::Headphones, 80)]
+        .map(|(name, kind, b)| Bluetooth { name: name.into(), kind, connected: true, battery: Some(b), ..Default::default() })
+        .into();
+}
 /// Four windows that are busy with something.
 fn works(st: &mut State) {
     st.progress = [(1, Progress::Going(0.6)), (21, Progress::Paused(0.3)), (41, Progress::Failed(1.0)), (61, Progress::Busy)].into();

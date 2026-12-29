@@ -12,8 +12,7 @@ written in Rust, drawn by the compositor that Windows itself uses. No browser en
 
 ## What it does
 
-**The bar** has one island per thing: apps, date and weather, the system (processor, memory and disks), network, AI plan limits,
-batteries of Bluetooth devices. Drag islands and apps to reorder them, or drag the islands in the list under *Settings → Bar*. Icons grow under the pointer, windows show live
+**The bar** has one island per thing: apps, date and weather, the system (processor, memory and disks), network, AI plan limits. Drag islands and apps to reorder them, or drag the islands in the list under *Settings → Bar*. Icons grow under the pointer, windows show live
 previews that can be dragged to where the window should go, a program that wants you turns amber. It appears on every
 screen, at the bottom or at the top, and always in the middle, whatever is on it. It can hide by itself, always or only
 while a window reaches it: touch the edge of the screen and it comes out from under the pointer, spreading to both
@@ -26,15 +25,14 @@ player offers to Windows when it can match the app to a single media session.
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
 three speeds.
 
-**The pill** has the middle of the screen and shows what matters now: the music, who uses the microphone or the camera, a timer, what is being copied or downloaded, the notifications. The
-next two wait in circles beside it, and with more than that the second one says how many. Each opens where it is, and the one of the microphone mutes it. The wheel over the pill goes from one to the next; over the clock it changes the volume. What has just happened, such as a
+**The pill** has the middle of the screen and shows what matters now: the music, who uses the microphone or the camera, a timer, what is being copied or downloaded, the notifications, the batteries of Bluetooth devices. The
+next two wait in circles beside it, and with more than that the second one says how many. The batteries are never among those: they stay beside the pill, a ring for each device. Each opens where it is, and the one of the microphone mutes it. The wheel over the pill goes from one to the next; over the clock it changes the volume. What has just happened, such as a
 device that came or went or a file you put in the stash, takes the pill for a few seconds. What comes out of it or goes back in runs together with it like a drop: whatever opens there or has just happened takes the circles in, and they come out again when it is over. With nothing to tell the pill leaves.
 
 **The music** has a live sound wave and a button to pause it. A click opens every app that has something to play, each with its own buttons.
 
 **The clock** opens the home panel:
 
-- timers, also with do not disturb;
 - stash: your last screenshots, and the files and texts you dropped on the clock, ready to be dragged out again into any program;
 - notifications, one row for each chat with its last three messages until you unfold it; and a calendar.
 

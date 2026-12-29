@@ -192,7 +192,6 @@ pub enum Act {
     Timer(i64),
     Focus,
     /// Ask for a new timer in the panel of the clock, or stop asking.
-    Timing,
     /// Both with the number of the timer.
     TimerPause(u64),
     TimerStop(u64),
@@ -487,8 +486,6 @@ pub struct State {
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
-    /// The panel of the clock asks how long a new timer should be.
-    pub timing: bool,
     /// On which screen something is caught, and how that goes.
     pub catching: Option<(isize, Catch)>,
     /// Something is being dragged somewhere, so the clock feels it from afar.
@@ -589,7 +586,6 @@ impl State {
             tab: Tab::Notes,
             day: Date::of(now),
             month: false,
-            timing: false,
             catching: None,
             carried: false,
             pointed: None,
@@ -827,6 +823,7 @@ impl State {
             Island::Timer => !self.timers.is_empty(),
             Island::Work => !self.works().is_empty(),
             Island::Notes => self.cfg.home.notifications && self.unread() > 0,
+            Island::Batteries => self.cfg.bar.batteries && self.charged().next().is_some(),
             _ => false,
         };
         let mut all: Vec<_> = Island::MIDDLE.into_iter().filter(on).collect();
@@ -850,12 +847,24 @@ impl State {
         let all = self.ongoing();
         self.front = self.front.filter(|i| all.contains(i));
     }
-    /// What waits in circles next to the one that is there in full. What the pill says for a moment takes them in.
-    pub fn circles(&self, main: Option<Island>) -> Vec<Island> {
+    /// What waits next to the one that is there in full. What the pill says for a moment takes it in.
+    fn waiting(&self, main: Option<Island>) -> Vec<Island> {
         if main == Some(Island::Pill) && self.news() {
             return vec![];
         }
         self.ongoing().into_iter().filter(|i| Some(*i) != main).collect()
+    }
+    /// What of that is in circles.
+    pub fn circles(&self, main: Option<Island>) -> Vec<Island> {
+        self.waiting(main).into_iter().filter(|i| *i != Island::Batteries).collect()
+    }
+    /// The batteries have a piece of their own there, as long as it takes to have all of them in sight.
+    pub fn batteries_wait(&self, main: Option<Island>) -> bool {
+        self.waiting(main).contains(&Island::Batteries)
+    }
+    /// The devices in use that tell how full their battery is.
+    pub fn charged(&self) -> impl Iterator<Item = (&os::net::Bluetooth, u8)> {
+        self.net.devices.iter().filter(|d| d.connected).filter_map(|d| Some((d, d.battery?)))
     }
     /// The list of notifications: what is in each row, the newest first.
     pub fn note_rows(&self) -> Vec<Vec<&os::notify::Note>> {

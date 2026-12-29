@@ -316,6 +316,7 @@ fn rows(l: &mut List, p: Page) {
             for i in order.iter().chain(Island::ALL.iter().filter(|i| !order.contains(i) && !i.central())) {
                 l.island(*i, order.contains(i));
             }
+            l.toggle(tr("Device batteries"), tr("In the middle of the bar, all of them at a glance"), cfg.bar.batteries, |c| c.bar.batteries ^= true);
             l.toggle(tr("Show desktop"), tr("A narrow button after the clock"), cfg.bar.show_desktop, |c| c.bar.show_desktop ^= true);
             if cfg.bar.order.contains(&Island::System) {
                 l.pick(tr("Disk on the system island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
@@ -341,7 +342,6 @@ fn rows(l: &mut List, p: Page) {
         Page::Menus => {
             l.section(tr("Clock menu"));
             l.note(tr("Drag the cards and tabs of the panel to arrange them."));
-            l.toggle(tr("Timer"), "", cfg.home.timer, |c| c.home.timer ^= true);
             l.toggle(tr("Stash"), tr("Keeps screenshots and what you drop on the clock"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);

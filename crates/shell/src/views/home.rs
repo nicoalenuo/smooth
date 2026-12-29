@@ -1,4 +1,4 @@
-//! The pill's main panel: timer, things kept, the day.
+//! The main panel: things kept, the day.
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -63,8 +63,6 @@ pub(super) const EMPTY: f32 = 72.0;
 fn cards(st: &State, sh: &Shared) -> Vec<(Card, f32)> {
     let h = &st.cfg.home;
     let tall = |c: Card| match c {
-        // One starts from the head of the panel.
-        Card::Timer => (h.timer && (st.timing || !st.timers.is_empty())).then(|| timers_height(st, st.timing)),
         Card::Lists => {
             let used = uses(st).len() as f32 * USE;
             tab(st).map(|t| NAMES + whole_list(st, sh, t).min(LIST) + used).or((used > 0.0).then_some(used))
@@ -83,7 +81,6 @@ fn slack(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
             Some(Card::Calendar) => space::slack(DAY, DAY_LIT),
             Some(Card::Lists) if tab(st).is_none() => space::slack(USE, space::SIGN),
             Some(Card::Lists) if tab(st).is_some_and(|t| rows(st, t) > 0) => space::UNDER,
-            Some(Card::Timer) if !st.timing => space::slack(space::LINE, 28.0),
             _ => 0.0,
         }
     };
@@ -101,9 +98,7 @@ pub fn draw(ui: &mut Ui) {
     let (st, sh) = (ui.st, ui.p.shared());
     let mut a = ui.panel_in(slack(st, sh, ui.ctx));
     let mut now = ui.head(&mut a, &st.clock(minutes(st.now)), None);
-    if st.cfg.home.timer {
-        ui.head_key(&mut now, g::TIMER, tr("Set a timer"), Act::Timing).role = Role::Toggle(st.timing);
-    }
+    ui.gear(&mut now, tr("Date and time"), Act::Url("ms-settings:dateandtime".into()));
     ui.text(&capital(&long_date(st.today())), now, font::BODY, 400, ui.c.dim);
     for (card, tall) in cards(st, sh) {
         let r = a.cut_top(tall);
@@ -112,7 +107,6 @@ pub fn draw(ui: &mut Ui) {
         // The ground of the part, to take it by.
         ui.spot(r, "", 0.0, Act::None).glow = None;
         match card {
-            Card::Timer => timers(ui, r, st.timing),
             Card::Lists => lists(ui, r),
             Card::Calendar => calendar(ui, r),
         }
@@ -233,10 +227,10 @@ pub fn draw_notes(ui: &mut Ui) {
     ui.out.body = Some((a, whole_list(st, ui.p.shared(), Tab::Notes)));
 }
 
-/// One line for each timer, and one to start another if it is `asked` for.
-pub(super) fn timers_height(st: &State, asked: bool) -> f32 {
+/// One line for each timer, and one to start another.
+pub(super) fn timers_height(st: &State) -> f32 {
     let gap = if st.timers.is_empty() { 0.0 } else { space::SIDE };
-    st.timers.len() as f32 * space::LINE + if asked { gap + space::BUTTON } else { 0.0 }
+    st.timers.len() as f32 * space::LINE + gap + space::BUTTON
 }
 fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     let c = ui.c;
@@ -254,13 +248,10 @@ fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     ui.icon_button(a.cut_right(KEY).center(KEY, KEY), gl, l, Act::TimerPause(t.id));
     ui.text(&name, a, font::SMALL, 400, c.dim);
 }
-pub(super) fn timers(ui: &mut Ui, mut r: Rect, asked: bool) {
+pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
     let st = ui.st;
     for t in &st.timers {
         timer(ui, r.cut_top(space::LINE), t);
-    }
-    if !asked {
-        return;
     }
     if !st.timers.is_empty() {
         r.cut_top(space::SIDE);

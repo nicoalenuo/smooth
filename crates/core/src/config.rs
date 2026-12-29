@@ -53,7 +53,7 @@ choice!(Lang { Auto, En, Pl, Es });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(
     /// The parts of the home panel, from the top.
-    Card { Timer, Lists, Calendar }
+    Card { Lists, Calendar }
 );
 choice!(
     /// The lists that share one of them.
@@ -97,7 +97,7 @@ pub enum Island {
     System,
     Network,
     Ai,
-    /// Wireless devices and how full their batteries are.
+    /// Wireless devices and how full their batteries are. Only there while one is connected.
     Batteries,
 }
 
@@ -105,7 +105,7 @@ impl Island {
     pub const ALL: &'static [Island] =
         &[Island::Status, Island::Music, Island::Pill, Island::InUse, Island::Timer, Island::Work, Island::Notes, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries];
     /// What shares the middle of the bar, the most urgent first. In the order of the bar the pill stands for all of them.
-    pub const MIDDLE: [Island; 6] = [Island::Pill, Island::Music, Island::InUse, Island::Timer, Island::Work, Island::Notes];
+    pub const MIDDLE: [Island; 7] = [Island::Pill, Island::Music, Island::InUse, Island::Timer, Island::Work, Island::Notes, Island::Batteries];
     pub fn central(self) -> bool {
         Island::MIDDLE.contains(&self)
     }
@@ -185,6 +185,8 @@ pub struct Bar {
     pub all_tray: bool,
     /// A button after the clock that hides all windows, and brings them back.
     pub show_desktop: bool,
+    /// How full the batteries of the devices are, in the middle with what goes on.
+    pub batteries: bool,
 }
 
 impl Bar {
@@ -212,7 +214,6 @@ impl Bar {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Home {
-    pub timer: bool,
     pub stash: bool,
     pub notifications: bool,
     pub calendar: bool,
@@ -314,12 +315,13 @@ impl Default for Bar {
             tray_pins: vec![],
             all_tray: false,
             show_desktop: false,
+            batteries: false,
         }
     }
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { timer: true, stash: true, notifications: true, calendar: true, cards: Card::ALL.to_vec(), tabs: Tab::ALL.to_vec() }
+        Self { stash: true, notifications: true, calendar: true, cards: Card::ALL.to_vec(), tabs: Tab::ALL.to_vec() }
     }
 }
 impl Default for QuickCfg {
@@ -400,8 +402,9 @@ impl Config {
         };
         let order = t.get("bar").and_then(|b| b.get("order")?.as_array());
         let had = |name: &str| order.is_some_and(|o| o.iter().any(|i| i.as_str() == Some(name)));
-        // It was an island once.
+        // They had a place in the order once.
         c.bar.show_desktop |= had("show-desktop");
+        c.bar.batteries |= had("batteries");
         c.repair();
         if had("music") {
             c.bar.part();
@@ -485,7 +488,7 @@ mod tests {
     #[test]
     fn every_tile_has_exactly_one_place() {
         let c = Config::parse("[home]\ncards = [\"calendar\", \"calendar\"]\nlists = [\"stash\"]\ntabs = [\"stash\", \"notes\"]\n[quick]\nwide = [\"sound\"]\ntiles = [\"cast\", \"night-light\"]\n");
-        assert_eq!(c.home.cards, [Card::Calendar, Card::Timer, Card::Lists]);
+        assert_eq!(c.home.cards, [Card::Calendar, Card::Lists]);
         assert_eq!(c.home.tabs, [Tab::Stash, Tab::Notes]);
         assert_eq!(Config::parse("[home]\ntabs = [\"stash\", \"notes\"]\n").home.tabs, [Tab::Notes, Tab::Stash], "the old order is gone");
         assert_eq!((c.quick.tiles[0], c.quick.tiles[1], c.quick.tiles.len()), (Switch::Cast, Switch::Network, Switch::ALL.len()));
@@ -493,8 +496,9 @@ mod tests {
     }
     #[test]
     fn settings_that_are_gone_do_no_harm() {
-        let c = Config::parse("[home]\nmedia = false\ntodo = false\ncalendar = false\n[search]\nengine = \"bing\"\nrecent = false\n");
-        assert_eq!((c.home.calendar, c.home.timer, c.search.recent, c.search.files), (false, true, false, true));
+        let c = Config::parse("[home]\ntimer = false\ncards = [\"timer\", \"calendar\"]\nmedia = false\ntodo = false\ncalendar = false\n[search]\nengine = \"bing\"\nrecent = false\n");
+        assert_eq!((c.home.calendar, c.search.recent, c.search.files), (false, false, true));
+        assert_eq!(c.home.cards, [Card::Calendar, Card::Lists]);
         // An island that is gone does not take the arrangement of the others with it.
         let c = Config::parse(
             "[bar]\norder = [\"github\", \"cpu\", \"notes\", \"apps\", \"pill\", \"tray\", \"status\"]\nall_tray = true\n[alerts]\nagents = \"all\"\nseconds = 9\n[feeds]\ngithub = \"ada\"\n",
@@ -506,14 +510,16 @@ mod tests {
     fn the_pill_gets_the_middle_once() {
         let order = |s: &str| Config::parse(&format!("[bar]\norder = [{s}]\n")).bar.order;
         let one_side = r#""music", "apps", "status", "timer", "batteries", "pill""#;
-        assert_eq!(order(one_side), [Island::Status, Island::Batteries, Island::Pill, Island::Apps]);
+        assert_eq!(order(one_side), [Island::Status, Island::Pill, Island::Apps]);
         assert_eq!(order(r#""apps", "music", "pill", "timer", "status""#), [Island::Apps, Island::Pill, Island::Status], "somebody has parted them");
         assert_eq!(order(r#""status", "apps", "pill""#), [Island::Status, Island::Apps, Island::Pill], "it was put there since");
     }
     #[test]
-    fn the_way_to_the_desktop_was_an_island() {
-        let c = Config::parse("[bar]\norder = [\"status\", \"show-desktop\"]\n");
-        assert!(c.bar.show_desktop && !Config::parse("[bar]\norder = [\"status\"]\n").bar.show_desktop);
+    fn what_had_a_place_in_the_order_is_still_there() {
+        let c = Config::parse("[bar]\norder = [\"status\", \"show-desktop\", \"batteries\"]\n").bar;
+        assert!(c.show_desktop && c.batteries && !c.order.contains(&Island::Batteries));
+        let c = Config::parse("[bar]\norder = [\"status\"]\n").bar;
+        assert!(!c.show_desktop && !c.batteries);
     }
     #[test]
     fn three_islands_became_one() {

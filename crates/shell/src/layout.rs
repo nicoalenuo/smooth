@@ -19,17 +19,20 @@ pub fn calling(w: i32) -> (i32, i32) {
 }
 
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in what `ctx` says about the bar. In the
-/// middle is the most urgent of what goes on, in full, with the next two in circles; the other islands are next to that.
+/// middle is the most urgent of what goes on, in full, with the next two in circles and the batteries behind them; the other
+/// islands are next to that.
 /// `grown`: an island that has turned into a panel of that size.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let open = |i: Island| grown.filter(|g| g.0 == i).map(|g| g.1);
     ctx.main = grown.map(|g| g.0).filter(|i| i.central()).or(st.ongoing().first().copied());
     // What opens takes them in.
-    let circles = if grown.is_some_and(|g| g.0.central()) { vec![] } else { st.circles(ctx.main) };
+    let opens = grown.is_some_and(|g| g.0.central());
+    let circles = if opens { vec![] } else { st.circles(ctx.main) };
+    let batteries = (!opens && st.batteries_wait(ctx.main)).then(|| bar::size(st, sh, *ctx, Island::Batteries));
     let main = ctx.main.map(|i| (i, open(i).unwrap_or_else(|| bar::size(st, sh, *ctx, i))));
     // How far the middle reaches to either side. With nothing there the others are next to each other.
     let reach = |n: usize| main.map_or(-GAP / 2.0, |m| m.1 .0 / 2.0 + if circles.len() > n { GAP + bar::H } else { 0.0 });
-    let (before, behind) = (reach(0), reach(1));
+    let (before, behind) = (reach(0), reach(1) + batteries.map_or(0.0, |s| GAP + s.0));
 
     let (mut left, mut right, mut after) = (vec![], vec![], false);
     for i in &st.cfg.bar.order {
@@ -74,6 +77,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         out.extend(circles.first().map(|c| (*c, from - GAP - bar::H, (bar::H, bar::H))));
         out.push((i, from, s));
         out.extend(circles.get(1).map(|c| (*c, to + GAP, (bar::H, bar::H))));
+        out.extend(batteries.map(|s| (Island::Batteries, mid + behind - s.0, s)));
     }
     let mut x = mid + behind + GAP;
     for (i, s) in right {
@@ -329,6 +333,33 @@ mod tests {
         let v = islands(&st, &sh, &mut ctx, Some((Island::Timer, (420.0, 200.0))));
         close(&v);
         assert_eq!(middle(&v).iter().map(|p| p.0).collect::<Vec<_>>(), [Island::Timer]);
+    }
+    #[test]
+    fn all_batteries_are_in_sight_and_leave_the_pill_where_it_is() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let device = |b| smooth_platform::net::Bluetooth { connected: true, battery: b, ..Default::default() };
+        st.net.devices = [Some(80), None, Some(20), Some(55)].map(device).into();
+        let mut middle = |st: &State| islands(st, &sh, &mut ctx, None).into_iter().filter(|p| p.0.central()).collect::<Vec<_>>();
+        assert!(middle(&st).is_empty(), "nobody has asked for them");
+        st.cfg.bar.batteries = true;
+        let alone = middle(&st);
+        assert_eq!((alone.len(), alone[0].0), (1, Island::Batteries));
+        st.track = Some(song("A name", "Someone"));
+        st.in_use.microphone = vec!["chat".into()];
+        for more in [false, true] {
+            if more {
+                st.owner.insert(1, "x".into());
+                st.progress.insert(1, smooth_core::tasks::Progress::Going(0.5));
+            }
+            let v = middle(&st);
+            let (last, main) = (v.last().unwrap(), v.iter().find(|p| p.0 == Island::Music).unwrap());
+            assert!(last.0 == Island::Batteries && last.1.w > 2.0 * bar::H && last.1.w < alone[0].1.w, "{v:?}");
+            assert!((main.1.cx() - 960.0).abs() <= 1.0 && v.len() == 3 + more as usize, "{v:?}");
+            assert!(v.windows(2).all(|p| (p[1].1.x - p[0].1.right() - GAP).abs() <= 1.0), "{v:?}");
+        }
+        st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
+        assert_eq!(middle(&st).len(), 1, "what has just happened takes them in");
     }
     #[test]
     fn neighbours_make_room_for_an_open_panel() {

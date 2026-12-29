@@ -80,11 +80,6 @@ impl App {
 
             Act::Timer(s) => self.timer(s, false),
             Act::Focus => self.timer(FOCUS * 60, true),
-            Act::Timing => {
-                self.st.timing ^= true;
-                self.set_field(self.st.timing.then_some(Field::Timer));
-                self.dirty |= topic::VIEW;
-            }
             Act::TimerPause(id) => self.pause_timer(id),
             Act::TimerStop(id) => self.stop_timer(id),
             Act::Quiet(on) => self.set_quiet(on),

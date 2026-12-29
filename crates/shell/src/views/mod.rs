@@ -81,7 +81,7 @@ pub fn topics(w: &What) -> u32 {
         What::Widget(I::System | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Widget(_) => VIEW,
-        What::Home => TIMER | TRAY | NOTES | ICONS | CLOCK | LISTS | EDIT | VIEW | PRIVACY | APPS,
+        What::Home => TRAY | NOTES | ICONS | CLOCK | LISTS | EDIT | VIEW | PRIVACY | APPS,
         What::Music => PLAYERS | MEDIA | ICONS | APPS | VIEW,
         What::Start => SEARCH | NET | ICONS | APPS | EDIT | VIEW,
         What::Shot => PILL | LISTS | ICONS | VIEW,
