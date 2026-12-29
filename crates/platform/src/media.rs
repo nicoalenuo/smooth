@@ -247,15 +247,24 @@ const COVER: u32 = 256;
 
 fn cover(r: &IRandomAccessStreamReference) -> Option<Pixels> {
     let s = r.OpenReadAsync().ok()?.join().ok()?;
-    let n = s.Size().ok()?;
-    if n == 0 || n > 20_000_000 {
-        return None;
+    image::decode(&whole(&s.GetInputStreamAt(0).ok()?)?, COVER).ok()
+}
+/// All there is to read, unless that is too much for a picture. Some players do not know beforehand how much it is, or hand
+/// it over in pieces.
+fn whole(s: &IInputStream) -> Option<Vec<u8>> {
+    let from = DataReader::CreateDataReader(s).ok()?;
+    let mut all = vec![];
+    loop {
+        let (had, more) = (all.len(), from.LoadAsync(1 << 16).ok()?.join().ok()? as usize);
+        if more == 0 {
+            return Some(all);
+        }
+        if had + more > 20_000_000 {
+            return None;
+        }
+        all.resize(had + more, 0);
+        from.ReadBytes(&mut all[had..]).ok()?;
     }
-    let rd = DataReader::CreateDataReader(&s.GetInputStreamAt(0).ok()?).ok()?;
-    rd.LoadAsync(n as u32).ok()?.join().ok()?;
-    let mut b = vec![0u8; n as usize];
-    rd.ReadBytes(&mut b).ok()?;
-    image::decode(&b, COVER).ok()
 }
 
 struct Watch {
@@ -444,6 +453,17 @@ mod tests {
         let track =
             Track { app: app.into(), title: title.into(), artist: String::new(), album: String::new(), cover: None, playing, position: 0.0, duration: 0.0, at: Instant::now(), can_seek: false };
         Player { key, app: app.into(), of: None, playing, can_play_pause: true, can_prev: false, can_next: false, track: Some(track) }
+    }
+
+    #[test]
+    fn a_cover_is_read_to_its_end() {
+        let all: Vec<u8> = (0..150_000u32).map(|i| (i % 251) as u8).collect();
+        let s = InMemoryRandomAccessStream::new().unwrap();
+        let to = DataWriter::CreateDataWriter(&s).unwrap();
+        to.WriteBytes(&all).unwrap();
+        to.StoreAsync().unwrap().join().unwrap();
+        assert!(whole(&s.GetInputStreamAt(0).unwrap()).unwrap() == all);
+        assert_eq!(whole(&InMemoryRandomAccessStream::new().unwrap().GetInputStreamAt(0).unwrap()), Some(vec![]));
     }
 
     #[test]
