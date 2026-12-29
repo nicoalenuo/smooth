@@ -10,20 +10,19 @@ const LOOKS: u64 = 60_000;
 const SILENT: i64 = 3 * 3600;
 
 impl App {
-    pub(super) fn activity(&mut self, json: &str) {
-        let Ok(n) = serde_json::from_str::<News>(json) else { return };
+    pub(super) fn activity(&mut self, n: &News) {
         let known = self.st.activities.iter().find(|a| a.id == n.id).map(|a| (a.window, a.app.clone(), a.more.clone()));
         if known.is_none() && matches!(n.step, Step::Resumes | Step::Gone) {
             return;
         }
         let (window, app, more) = known.unwrap_or_else(|| {
-            let window = self.window_of(n.by);
+            let window = if n.opens.is_empty() { self.window_of(n.by) } else { 0 };
             // Claude Code has a picture of its own, but it is the window of its terminal.
             let own = if n.tied { util::process_path(n.by) } else { None };
             (window, own.or_else(|| self.st.owner.get(&window).cloned()).unwrap_or_default(), n.more.clone())
         });
         let old = self.st.activities.clone();
-        let tells = hear(&mut self.st.activities, &n, util::now());
+        let tells = hear(&mut self.st.activities, n, util::now());
         if let Some(a) = self.st.activities.iter_mut().find(|a| a.id == n.id) {
             (a.window, a.app) = (window, app.clone());
         }
@@ -39,9 +38,8 @@ impl App {
                 Step::Failed => tr("{} has failed"),
                 _ => tr("{} is done"),
             };
-            let shows = if app.is_empty() { Shows::Glyph(crate::ui::g::SPEED) } else { Shows::App(app) };
             let more = if n.more.is_empty() { &more } else { &n.more };
-            self.hint_for(TOLD, shows, &text.replace("{}", &n.name), more, if window == 0 { Act::None } else { Act::Window(window) });
+            self.hint_for(TOLD, Shows::of(&app), &text.replace("{}", &n.name), more, leads(window, &n.opens));
         }
     }
     /// The window this process is in, such as that of its terminal: the one in front if it is one of them. 0: none.

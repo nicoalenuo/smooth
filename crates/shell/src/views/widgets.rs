@@ -160,9 +160,9 @@ fn works(ui: &mut Ui, mut a: Rect) {
     for w in st.works() {
         let r = Ui::next_row(&mut a);
         let says = w.at.map_or(if w.asks { tr("Needs you").to_string() } else { String::new() }, percent);
-        let s = ui.spot(r, &w.name, ROUND, if w.window == 0 { Act::None } else { Act::Window(w.window) });
+        let s = ui.spot(r, &w.name, ROUND, w.act.clone());
         s.detail = format!("{} {says}", w.more).trim().to_string();
-        if w.id.is_none() {
+        if w.id.is_none() && w.window != 0 {
             s.alt = Act::Open(What::Menu(Menu::App(w.app.clone())));
         }
         let mut end = ui.row(r, Sign::Picture(&w.icon()), &w.name, (&w.more, c.dim), 140.0).1;

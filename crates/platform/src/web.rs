@@ -38,15 +38,28 @@ fn fetch(url: &str) -> Result<Vec<u8>> {
         }
         let host = HSTRING::from_wide(std::slice::from_raw_parts(u.lpszHostName.0, u.dwHostNameLength as usize));
         let path = HSTRING::from_wide(std::slice::from_raw_parts(u.lpszUrlPath.0, wide.as_ptr_range().end.offset_from(u.lpszUrlPath.0) as usize));
+        ask(&host, u.nPort, &path, None)
+    }
+}
+/// Ask a program on this computer, which is the only place where a request may go unencrypted. `key`: what it knows us by, if
+/// it wants that.
+pub fn local(port: u16, path: &str, key: &str) -> Result<String> {
+    let key = if key.is_empty() { String::new() } else { format!("Authorization: Bearer {key}") };
+    ask(h!("127.0.0.1"), port, &HSTRING::from(path), Some(&key)).map(|b| String::from_utf8_lossy(&b).into_owned())
+}
+/// `local`: the headers for a program on this computer.
+fn ask(host: &HSTRING, port: u16, path: &HSTRING, local: Option<&str>) -> Result<Vec<u8>> {
+    unsafe {
         let agent = HSTRING::from(concat!("Smooth/", env!("CARGO_PKG_VERSION")));
-        let s = Handle::new(WinHttpOpen(&agent, WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY, None, None, 0))?;
+        let s = Handle::new(WinHttpOpen(&agent, if local.is_some() { WINHTTP_ACCESS_TYPE_NO_PROXY } else { WINHTTP_ACCESS_TYPE_AUTOMATIC_PROXY }, None, None, 0))?;
         WinHttpSetTimeouts(s.0, 5000, 5000, 5000, 10000)?;
         // Some hosts have an IPv6 address that never answers. Without this the other one is tried only when the time is up.
         let _ = WinHttpSetOption(Some(s.0), WINHTTP_OPTION_IPV6_FAST_FALLBACK, Some(&1u32.to_ne_bytes()));
         // No compression: with it, reading fails on some machines, and the documents are small.
-        let c = Handle::new(WinHttpConnect(s.0, &host, u.nPort, 0))?;
-        let r = Handle::new(WinHttpOpenRequest(c.0, w!("GET"), &path, None, None, std::ptr::null(), WINHTTP_FLAG_SECURE))?;
-        WinHttpSendRequest(r.0, None, None, 0, 0, 0)?;
+        let c = Handle::new(WinHttpConnect(s.0, host, port, 0))?;
+        let r = Handle::new(WinHttpOpenRequest(c.0, w!("GET"), path, None, None, std::ptr::null(), if local.is_some() { WINHTTP_OPEN_REQUEST_FLAGS(0) } else { WINHTTP_FLAG_SECURE }))?;
+        let headers: Vec<u16> = local.unwrap_or_default().encode_utf16().collect();
+        WinHttpSendRequest(r.0, Some(&headers).filter(|h| !h.is_empty()).map(|h| h.as_slice()), None, 0, 0, 0)?;
         WinHttpReceiveResponse(r.0, std::ptr::null_mut())?;
         let (mut code, mut n) = (0u32, 4u32);
         WinHttpQueryHeaders(r.0, WINHTTP_QUERY_STATUS_CODE | WINHTTP_QUERY_FLAG_NUMBER, None, Some(&mut code as *mut _ as _), &mut n, std::ptr::null_mut())?;

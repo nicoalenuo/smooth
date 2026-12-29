@@ -30,6 +30,8 @@ pub enum Msg {
     Net(os::net::Net),
     Screens(Vec<os::power::Screen>),
     InUse(os::privacy::InUse),
+    /// Steam or qBittorrent are downloading something, or are done.
+    Activity(smooth_core::activity::News),
     /// Do not disturb was turned on or off.
     Quiet(bool),
     Notes(os::notify::Event),

@@ -337,6 +337,16 @@ pub enum Shows {
     Kept(u64),
     App(String),
 }
+impl Shows {
+    /// The picture of an app, if it has one.
+    pub fn of(app: &str) -> Shows {
+        if app.is_empty() {
+            Shows::Glyph(crate::ui::g::SPEED)
+        } else {
+            Shows::App(app.into())
+        }
+    }
+}
 impl From<char> for Shows {
     fn from(glyph: char) -> Shows {
         Shows::Glyph(glyph)
@@ -397,7 +407,7 @@ pub enum TownSearch {
 }
 
 /// Something in progress: what a window shows on its button, or what a program has told.
-#[derive(Clone, Debug)]
+#[derive(Clone)]
 pub struct Work {
     pub name: String,
     pub more: String,
@@ -407,10 +417,19 @@ pub struct Work {
     pub asks: bool,
     /// Whose picture it has; nothing for none.
     pub app: String,
-    /// What a click leads to, or 0.
+    /// Its window, or 0, and what a click does.
     pub window: isize,
-    /// What it is called among those that programs have told.
+    pub act: Act,
+    /// What it is called among those that programs have told, if the user may take it away.
     pub id: Option<String>,
+}
+/// Where a click leads on what a program has told.
+pub fn leads(window: isize, opens: &str) -> Act {
+    match window {
+        _ if !opens.is_empty() => Act::Url(opens.into()),
+        0 => Act::None,
+        h => Act::Window(h),
+    }
 }
 impl Work {
     pub fn icon(&self) -> IconRef {
@@ -819,7 +838,7 @@ impl State {
         self.timers.iter().min_by_key(|t| (t.paused.is_some(), t.left()))
     }
     /// The windows that say how far something is.
-    fn working(&self) -> impl Iterator<Item = (isize, Progress)> + '_ {
+    pub fn working(&self) -> impl Iterator<Item = (isize, Progress)> + '_ {
         self.progress.iter().filter(|(h, p)| p.value().is_some() && self.owner.contains_key(h)).map(|(h, p)| (*h, *p))
     }
     /// All that is in progress: first what waits for the user, then what will be done first, and at the end what nobody knows
@@ -830,7 +849,7 @@ impl State {
             // Some windows only repeat their name there, or how far they are.
             let told = |t: &&str| *t != name && !t.starts_with(|c: char| c.is_ascii_digit());
             let more = self.wins.iter().find(|w| w.hwnd == h).map(|w| w.title.as_str()).filter(told).unwrap_or("").to_string();
-            Work { more, progress: p, at: p.value(), asks: false, app: self.owner.get(&h).cloned().unwrap_or_default(), window: h, id: None, name }
+            Work { more, progress: p, at: p.value(), asks: false, app: self.owner.get(&h).cloned().unwrap_or_default(), window: h, act: Act::Window(h), id: None, name }
         });
         let told = self.activities.iter().map(|a| Work {
             name: a.name.clone(),
@@ -840,7 +859,9 @@ impl State {
             asks: a.step == Step::Asks,
             app: a.app.clone(),
             window: a.window,
-            id: Some(a.id.clone()),
+            act: leads(a.window, &a.opens),
+            // Steam and the like take away their own.
+            id: a.opens.is_empty().then(|| a.id.clone()),
         });
         let mut all: Vec<_> = windows.chain(told).collect();
         let left = |w: &Work| (!w.asks, w.at.is_none(), !matches!(w.progress, Progress::Going(_)), 1.0 - w.at.unwrap_or(0.0));

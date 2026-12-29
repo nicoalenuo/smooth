@@ -374,4 +374,5 @@ Needs you = Te necesita
 {} needs you = {} te necesita
 {} has failed = {} falló
 {} is done = {} terminó
+{} downloads = {} descargas
 Shows your limits, and says when it needs you or is done = Muestra los límites, y avisa cuando te necesita o termina

@@ -157,6 +157,14 @@ smooth --activity "Backup" end                   gone without a word
 What has the same name is one activity. A click on it leads to the window it was started from. *Settings → AI limits → Claude Code → Connect* uses the same for every session of Claude Code on this computer: it shows which are at work,
 and says when one needs you or is done. Of what Claude Code hands over, only the name of the folder is shown, and nothing is kept.
 
+## Downloads of Steam and qBittorrent
+
+They are on the bar next to copies: which game or torrent it is and how far, and the pill says when it is done. For Steam there is nothing to set up. It writes down its speed about once a minute, so its percentage is
+an estimate in between. Shaders and what comes from the Workshop are not shown.
+
+qBittorrent only tells other programs once its web interface is on. In qBittorrent 5.2 or newer, under *Options → WebUI*: turn it on, set the IP address to `127.0.0.1` so that only this computer gets in, give it a user name and
+a password, and create an API key. Smooth finds the key in the settings of qBittorrent, and hands it to nobody else. All torrents are one line. Those that are stopped, wait for their turn or only seed do not count.
+
 ## Known limits
 
 - Virtual desktops, Alt+Tab and Win+Tab stay with Windows.

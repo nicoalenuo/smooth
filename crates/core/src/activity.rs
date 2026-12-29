@@ -33,6 +33,8 @@ pub struct News {
     pub by: u32,
     /// It is over when that process is.
     pub tied: bool,
+    /// What a click on it opens. Nothing: the window it was told from.
+    pub opens: String,
 }
 
 /// Something that goes on.
@@ -49,6 +51,7 @@ pub struct Activity {
     /// The window it belongs to, or 0, and the app whose picture it has.
     pub window: isize,
     pub app: String,
+    pub opens: String,
 }
 impl Activity {
     pub fn progress(&self) -> Progress {
@@ -82,7 +85,7 @@ pub fn hear(all: &mut Vec<Activity>, n: &News, now: i64) -> bool {
         }
         Step::Busy | Step::Going(_) | Step::Asks => {
             let i = at.unwrap_or_else(|| {
-                all.push(Activity { id: n.id.clone(), name: String::new(), more: String::new(), step: n.step, by: 0, tied: false, heard: 0, window: 0, app: String::new() });
+                all.push(Activity { id: n.id.clone(), name: String::new(), more: String::new(), step: n.step, by: 0, tied: false, heard: 0, window: 0, app: String::new(), opens: n.opens.clone() });
                 all.len() - 1
             });
             let a = &mut all[i];
@@ -106,7 +109,7 @@ pub fn typed(args: &[String], by: u32) -> Option<News> {
         "end" => Step::Gone,
         n => Step::Going(n.trim_end_matches('%').parse::<f32>().ok().filter(|v| (0.0..=100.0).contains(v))? / 100.0),
     };
-    Some(News { id: name.clone(), name: name.clone(), more: rest.get(1).cloned().unwrap_or_default(), step, by, tied: false })
+    Some(News { id: name.clone(), name: name.clone(), more: rest.get(1).cloned().unwrap_or_default(), step, by, tied: false, opens: String::new() })
 }
 
 /// The events of Claude Code that `claude` understands.
@@ -127,7 +130,7 @@ pub fn claude(json: &str, by: u32) -> Option<News> {
     };
     let id = Some(text("session_id")).filter(|s| !s.is_empty())?;
     let folder = text("cwd").trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or_default();
-    Some(News { id: format!("claude:{id}"), name: "Claude".into(), more: folder.into(), step, by, tied: true })
+    Some(News { id: format!("claude:{id}"), name: "Claude".into(), more: folder.into(), step, by, tied: true, opens: String::new() })
 }
 
 #[cfg(test)]

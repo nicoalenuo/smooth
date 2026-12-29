@@ -355,6 +355,7 @@ impl App {
         wins::watch(a.link.post(Msg::Windows));
         os::privacy::watch(a.link.post(Msg::InUse));
         os::quiet::watch(a.link.post(Msg::Quiet));
+        os::downloads::watch(a.link.post(Msg::Activity));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
         a.wallpaper();
@@ -834,7 +835,11 @@ impl App {
                     }
                 }
             }
-            Ev::Activity(t) => self.activity(&t),
+            Ev::Activity(t) => {
+                if let Ok(n) = serde_json::from_str(&t) {
+                    self.activity(&n);
+                }
+            }
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),
@@ -896,6 +901,7 @@ impl App {
             Msg::Screens(_) if matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) => {}
             Msg::Screens(v) => (st.screens, self.dirty) = (v, self.dirty | topic::SOUND),
             Msg::InUse(v) => (st.in_use, self.dirty) = (v, self.dirty | topic::PRIVACY),
+            Msg::Activity(n) => self.activity(&n),
             Msg::Quiet(on) => self.quiet_heard(on),
             Msg::Notes(e) => self.notes(e),
             Msg::Shown(v) => self.banners_seen(&v),
