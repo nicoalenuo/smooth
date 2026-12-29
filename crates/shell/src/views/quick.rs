@@ -268,7 +268,7 @@ fn face(st: &State, t: Switch) -> Face<'_> {
             let on = st.quiet;
             Face { now: state(Some(on)), on: Some(on), ..opens(g::BELL, tr("Do not disturb"), Act::Quiet(!on)) }
         }
-        Switch::Timer => opens(g::TIMER, tr("Timer"), page(Quick::Timer)),
+        Switch::Timer => Face { more: Some(page(Quick::Timer)), ..opens(g::TIMER, tr("Timer"), page(Quick::Timer)) },
     }
 }
 /// What the right button brings on a tile.
