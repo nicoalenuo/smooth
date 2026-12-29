@@ -393,8 +393,9 @@ impl Page {
                     if swap {
                         b.scroll = 0.0;
                         b.seen.set(0.0);
-                        fade(&b.frame, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
+                        // Where there was no list it is there at once, or its place would be empty for a moment.
                         if let Some(old) = was {
+                            fade(&b.frame, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
                             self.retire(cx, old)?;
                         }
                     } else if let Some(old) = was {

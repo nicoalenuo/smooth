@@ -31,7 +31,7 @@ fn listed(st: &State) -> &[smooth_platform::apps::App] {
         &[]
     }
 }
-fn searching(st: &State) -> bool {
+pub(super) fn searching(st: &State) -> bool {
     !st.draft(Field::Search).trim().is_empty()
 }
 

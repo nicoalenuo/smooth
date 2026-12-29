@@ -141,8 +141,8 @@ pub fn key(st: &State, ctx: Ctx, w: &What) -> Key {
         What::Island(I::Music) => (format!("music{}", st.track.as_ref().map_or("", |t| t.title.as_str())), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
-        // The results are chrome, not a list: a page change.
-        What::Start => (format!("start{}", st.draft(Field::Search).is_empty()), String::new()),
+        // What is found takes the place of the list. The field stays, as somebody is writing in it.
+        What::Start => ("start".into(), start::searching(st).to_string()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
         w => (format!("{w:?}"), String::new()),
     };
@@ -225,5 +225,8 @@ mod tests {
         assert_eq!(change(&key(&st, &What::Quick(Quick::Main)), &key(&st, &What::Quick(Quick::Wifi))), Change::Page);
         assert_eq!(change(&key(&st, &What::Welcome(0)), &key(&st, &What::Welcome(1))), Change::Page);
         assert_eq!(change(&home, &key(&st, &What::Settings(Page::General))), Change::Page);
+        let start = key(&st, &What::Start);
+        st.drafts.insert(Field::Search, smooth_core::edit::TextBox::new("a"));
+        assert_eq!(change(&start, &key(&st, &What::Start)), Change::Content);
     }
 }
