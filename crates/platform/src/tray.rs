@@ -343,6 +343,17 @@ fn ask_all() {
 /// How long to look for an icon from before our time. A program that starts later sends its icon to us.
 const LOOK_BACK: Duration = Duration::from_secs(60);
 
+/// Whoever is in front gets the icons, and Explorer puts its own window there now and then. Was it there?
+fn come_forward(h: HWND) -> bool {
+    unsafe {
+        let behind = FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|f| f != h);
+        if behind {
+            let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+        }
+        behind
+    }
+}
+
 unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT {
     unsafe {
         match m {
@@ -359,6 +370,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 if c.dwData != 1 || c.lpData.is_null() {
                     return through;
                 }
+                // Asked for its icon again, a program takes the old one away first. Explorer comes to the front at that, and
+                // would get the new one alone. The program waits for our answer before it sends that.
+                come_forward(h);
                 let bytes = std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize);
                 let Some(r) = parse(bytes) else { return through };
                 let mut ok = through;
@@ -405,13 +419,9 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     let _ = KillTimer(Some(h), RAISE);
                     return LRESULT(0);
                 }
-                // Explorer raises its own window now and then; whoever is in front gets the icons.
-                if FindWindowW(w!("Shell_TrayWnd"), None).is_ok_and(|f| f != h) {
-                    let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
-                    if w.0 == WAKE {
-                        // Who knows for how long; some may have gone there meanwhile.
-                        ask_all();
-                    }
+                if come_forward(h) && w.0 == WAKE {
+                    // Who knows for how long; some may have gone there meanwhile.
+                    ask_all();
                 }
                 // Asks the taskbar, which is this very window, so the list must not be borrowed meanwhile.
                 let known = HOST.with_borrow(|host| host.as_ref().filter(|h| h.since.elapsed() < LOOK_BACK).map(|h| h.icons.clone()));
