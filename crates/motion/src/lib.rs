@@ -58,11 +58,6 @@ impl Spring {
             Spring::new(self.omega * 1.3, self.zeta)
         }
     }
-    /// How fast something at rest has to set out to get as far as `peak` before this spring takes it back.
-    pub fn kick(&self, peak: f32) -> f32 {
-        let reach = (0..200).map(|i| self.sample(0.0, 1.0, 0.0, i as f32 / 200.0 * 3.0 / self.omega).0).fold(0.0, f32::max);
-        peak / reach
-    }
 
     /// Time until the envelope is within `eps` of the travelled distance.
     pub fn settle(&self, eps: f32) -> f32 {
@@ -116,11 +111,6 @@ impl Animated {
     }
     pub fn set(&mut self, value: f32) {
         *self = Self { target: value, from: value, velocity: 0.0, instant: true, ..*self };
-    }
-    /// Make it faster by this much, on its way to where it goes anyway.
-    pub fn push(&mut self, now: Instant, by: f32) {
-        let (x, v) = self.at(now);
-        *self = Self { from: x, velocity: v + by, start: now, instant: false, ..*self };
     }
     /// Head for `target`, keeping position and velocity. Returns the starting velocity.
     pub fn go(&mut self, now: Instant, target: f32, spring: Option<Spring>) -> f32 {
@@ -284,9 +274,6 @@ mod tests {
         let (open, close) = (Spring::new(15.0, 0.78), Spring::new(16.0, 1.0));
         assert!(half(open.down(true)) < half(open) && half(close.down(false)) > half(close));
         assert_eq!(close.down(false).overshoot(), 0.0);
-        let v = open.kick(30.0);
-        let peak = (0..1000).map(|i| open.sample(5.0, v, 5.0, i as f32 / 1000.0).0).fold(0.0, f32::max);
-        assert!((peak - 35.0).abs() < 0.5);
     }
 
     #[test]

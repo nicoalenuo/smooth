@@ -17,7 +17,7 @@ pub enum Value {
 
 #[implement(IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectD2D1Interop)]
 pub struct Effect {
-    /// What its first number goes by for those who want to change it later.
+    /// What its numbers go by for those who want to change them later.
     name: HSTRING,
     id: GUID,
     values: Vec<Value>,
@@ -34,13 +34,18 @@ impl Effect {
     }
     /// The same with nothing around it, for shapes that end in the picture. `name.BlurAmount` is how far it goes.
     pub fn soft(name: &str, source: IGraphicsEffectSource, sigma: f32) -> IGraphicsEffect {
-        Effect { name: name.into(), id: CLSID_D2D1GaussianBlur, values: vec![Value::F32(sigma), Value::U32(1), Value::U32(0)], sources: vec![source] }.into()
+        Effect { name: name.into(), id: CLSID_D2D1GaussianBlur, values: vec![Value::F32(sigma), Value::U32(2), Value::U32(0)], sources: vec![source] }.into()
     }
-    /// Everywhere either there or not, with an edge of about `1 / slope`: what is at least half there stays.
-    pub fn firm(source: IGraphicsEffectSource, slope: f32) -> IGraphicsEffect {
+    /// Everywhere either there or not, with an edge of about `1 / slope`: what is at least half there stays. How much that is
+    /// goes by `name.AlphaOffset` and `name.AlphaSlope`, which belong together, see `offset`.
+    pub fn firm(name: &str, source: IGraphicsEffectSource, slope: f32) -> IGraphicsEffect {
         let same = || [Value::F32(0.0), Value::F32(1.0), Value::Bool(true)];
-        let alpha = [Value::F32(0.5 - slope / 2.0), Value::F32(slope), Value::Bool(false), Value::Bool(true)];
-        Effect { name: HSTRING::new(), id: CLSID_D2D1LinearTransfer, values: same().into_iter().chain(same()).chain(same()).chain(alpha).collect(), sources: vec![source] }.into()
+        let alpha = [Value::F32(Effect::offset(slope)), Value::F32(slope), Value::Bool(false), Value::Bool(true)];
+        Effect { name: name.into(), id: CLSID_D2D1LinearTransfer, values: same().into_iter().chain(same()).chain(same()).chain(alpha).collect(), sources: vec![source] }.into()
+    }
+    /// What keeps the half where it is with that slope.
+    pub fn offset(slope: f32) -> f32 {
+        0.5 - slope / 2.0
     }
     pub fn color(rgba: [f32; 4]) -> IGraphicsEffect {
         Effect { name: HSTRING::new(), id: CLSID_D2D1Flood, values: vec![Value::Color(rgba)], sources: vec![] }.into()
@@ -70,10 +75,14 @@ impl IGraphicsEffectD2D1Interop_Impl for Effect_Impl {
     }
     // Only the compositor calls this, with places of its own to write to.
     #[allow(clippy::not_unsafe_ptr_arg_deref)]
-    fn GetNamedPropertyMapping(&self, _: &PCWSTR, index: *mut u32, mapping: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING) -> Result<()> {
-        // Only the first number of an effect is ever changed.
+    fn GetNamedPropertyMapping(&self, name: &PCWSTR, index: *mut u32, mapping: *mut GRAPHICS_EFFECT_PROPERTY_MAPPING) -> Result<()> {
+        // Of the others only the first number is ever changed.
         unsafe {
-            index.write(0);
+            index.write(match name.to_string()?.as_str() {
+                "AlphaOffset" => D2D1_LINEARTRANSFER_PROP_ALPHA_Y_INTERCEPT.0 as u32,
+                "AlphaSlope" => D2D1_LINEARTRANSFER_PROP_ALPHA_SLOPE.0 as u32,
+                _ => 0,
+            });
             mapping.write(GRAPHICS_EFFECT_PROPERTY_MAPPING_DIRECT);
         }
         Ok(())
