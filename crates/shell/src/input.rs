@@ -36,7 +36,7 @@ pub enum Grab {
         x: f32,
         y: f32,
         drag: Option<String>,
-        take: Option<u64>,
+        take: Option<Take>,
         tile: Option<Tile>,
     },
     /// The slider and its box.
@@ -146,14 +146,14 @@ impl App {
         let (x, y) = self.screens[n].point(x, y);
         match &self.grab {
             Grab::None => self.point(n, Some((x, y))),
-            Grab::Press { slot, place, x: px, y: py, take: Some(id), button: Button::Left, .. } => {
+            Grab::Press { slot, place, x: px, y: py, take: Some(take), button: Button::Left, .. } => {
                 if (x - px).hypot(y - py) > TAKE_DRAG {
-                    let (id, slot, place, scale) = (*id, *slot, *place, self.screens[n].scale);
+                    let (take, slot, place, scale) = (take.clone(), *slot, *place, self.screens[n].scale);
                     self.grab = Grab::None;
                     self.squeeze(n, slot, false);
                     self.feel(n, slot, place, None);
                     self.point(n, None);
-                    self.take_out(id, scale);
+                    self.take_out(take, scale);
                 }
             }
             Grab::Press { slot, place, x: px, y: py, tile: Some(tile), button: Button::Left, .. } if (x - px).hypot(y - py) > TILE_DRAG => {
@@ -588,7 +588,7 @@ impl App {
                     self.squeeze(n, slot, true);
                 }
                 self.feel(n, slot, place, Some((x, y)));
-                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take, tile: spot.tile.clone() }
+                Grab::Press { win: h, slot, place, label: spot.label.clone(), button, x, y, drag: spot.drag.clone(), take: spot.take.clone(), tile: spot.tile.clone() }
             }
         };
     }

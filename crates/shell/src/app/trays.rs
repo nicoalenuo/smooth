@@ -77,26 +77,31 @@ impl App {
     }
     /// A program tells the taskbar about one of its windows.
     pub(super) fn sign(&mut self, s: band::Sign) {
-        let st = &mut self.st;
+        let was = |h| self.st.progress.get(&h).copied();
         match s {
-            band::Sign::Value(h, v) => {
-                let new = Progress::at(st.progress.get(&h).copied(), v);
-                if st.progress.insert(h, new) == Some(new) {
-                    return;
-                }
-            }
-            band::Sign::State(h, flag) => {
-                let old = st.progress.remove(&h);
-                let new = Progress::turned(old, flag);
-                st.progress.extend(new.map(|p| (h, p)));
-                if old == new {
-                    return;
-                }
-            }
+            band::Sign::Value(h, v) => self.progress(h, Some(Progress::at(was(h), v))),
+            band::Sign::State(h, flag) => self.progress(h, Progress::turned(was(h), flag)),
             band::Sign::Picture(h, p) => {
-                st.signs.retain(|s| s.0 != h);
-                st.signs.extend(p.map(|p| (h, Bitmap::new(p.w, p.h, p.bgra.clone()))));
+                self.st.signs.retain(|s| s.0 != h);
+                self.st.signs.extend(p.map(|p| (h, Bitmap::new(p.w, p.h, p.bgra.clone()))));
+                self.dirty |= topic::APPS;
             }
+        }
+    }
+    /// A window is this far now, or no longer says so.
+    pub(super) fn progress(&mut self, h: isize, new: Option<Progress>) {
+        let old = self.st.progress.get(&h).copied();
+        if old == new {
+            return;
+        }
+        let failed = |p| matches!(p, Some(Progress::Failed(_)));
+        if new.is_none() && old.is_some_and(Progress::done) || failed(new) && !failed(old) {
+            // It is known by what it says while it is there.
+            self.work_ends(h, failed(new));
+        }
+        match new {
+            Some(p) => drop(self.st.progress.insert(h, p)),
+            None => drop(self.st.progress.remove(&h)),
         }
         self.dirty |= topic::APPS;
     }

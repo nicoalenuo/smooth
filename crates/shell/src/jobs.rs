@@ -30,6 +30,8 @@ pub enum Msg {
     Net(os::net::Net),
     Screens(Vec<os::power::Screen>),
     InUse(os::privacy::InUse),
+    /// A browser has finished downloading this file.
+    Arrived(String),
     /// Steam is downloading a game, or is done.
     Activity(smooth_core::activity::News),
     /// Do not disturb was turned on or off.

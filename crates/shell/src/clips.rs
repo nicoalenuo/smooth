@@ -13,7 +13,7 @@ use smooth_compose::Bitmap;
 use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_core::rect;
-use smooth_core::stash::{is_shot, Picture, StashKind};
+use smooth_core::stash::{is_shot, Picture, StashItem, StashKind};
 use smooth_platform::image::Pixels;
 use smooth_platform::{apps, clipboard, util, wins};
 use std::rc::Rc;
@@ -222,8 +222,14 @@ impl App {
 
     // Dragging it into another program.
 
-    pub fn take_out(&mut self, id: u64, scale: f32) {
-        let Some(item) = self.st.stash.get(id).cloned() else { return };
+    pub fn take_out(&mut self, take: Take, scale: f32) {
+        let item = match take {
+            Take::Kept(id) => self.st.stash.get(id).cloned(),
+            // It is not in the stash, but looks the same on the pointer. Nothing in there has this number.
+            Take::File(path) => Some(StashItem { id: 0, at: 0, pinned: false, kind: StashKind::Files(vec![path]), picture: None }),
+        };
+        let Some(item) = item else { return };
+        let id = item.id;
         let load = match &item.kind {
             StashKind::Text(t) => Load::Text(t.clone()),
             StashKind::Files(f) => Load::Files(f.clone()),

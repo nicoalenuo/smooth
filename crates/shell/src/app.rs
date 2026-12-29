@@ -358,6 +358,7 @@ impl App {
         os::privacy::watch(a.link.post(Msg::InUse));
         os::quiet::watch(a.link.post(Msg::Quiet));
         os::downloads::watch(a.link.post(Msg::Activity));
+        os::downloads::files(a.link.post(Msg::Arrived));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
         a.wallpaper();
@@ -908,6 +909,7 @@ impl App {
             Msg::Screens(v) => (st.screens, self.dirty) = (v, self.dirty | topic::SOUND),
             Msg::InUse(v) => (st.in_use, self.dirty) = (v, self.dirty | topic::PRIVACY),
             Msg::Activity(n) => self.activity(&n),
+            Msg::Arrived(path) => self.file_arrived(path),
             Msg::Quiet(on) => self.quiet_heard(on),
             Msg::Notes(e) => self.notes(e),
             Msg::Shown(v) => self.banners_seen(&v),
@@ -998,13 +1000,7 @@ impl App {
                 }
             }
             wins::Change::Moved => self.after(Tick::Look, 60),
-            wins::Change::Copies(h, far) => {
-                let was = self.st.progress.remove(&h);
-                self.st.progress.extend(far.map(|p| (h, p)));
-                if was != far {
-                    self.dirty |= topic::APPS;
-                }
-            }
+            wins::Change::Copies(h, far) => self.progress(h, far),
             wins::Change::Taskbar => {
                 taskbar::cover();
                 self.after(Tick::Cover, 300);

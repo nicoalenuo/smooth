@@ -157,7 +157,10 @@ smooth --activity "Backup" end                   gone without a word
 What has the same name is one activity. A click on it leads to the window it was started from. *Settings → AI limits → Claude Code → Connect* uses the same for every session of Claude Code on this computer: it shows which are at work,
 and says when one needs you or is done. Of what Claude Code hands over, only the name of the folder is shown, and nothing is kept.
 
-## Downloads of Steam
+## Downloads
+
+When a browser has finished a download, the pill shows the file for a few seconds: click it to open it, or drag it from there into a chat or a folder. This works for what goes to the *Downloads* folder of Windows. Copies in Explorer,
+and programs that show their progress on their taskbar button, say when they are done too, or that they have failed.
 
 The game Steam is downloading is on the bar next to copies, and the pill says when it is done. How far it is Steam tells nobody. Shaders and what comes from the Workshop are not shown.
 

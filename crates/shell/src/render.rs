@@ -160,6 +160,7 @@ const VIEWS: &[&str] = &[
     "pill-activity",
     "pill-asks",
     "pill-done",
+    "pill-file",
     "pill-use",
     "pill-used",
     "pill-notes",
@@ -474,6 +475,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "activity" => activities(st, &["Claude"]),
                     "asks" => activities(st, &["Claude", "asks"]),
                     "done" => st.hint = Some(Hint { shows: Shows::App("Notes".into()), text: tr("{} is done").replace("{}", "Claude"), more: "smooth".into(), act: Act::None, until: soon }),
+                    "file" => {
+                        let path = std::env::current_exe().ok()?.to_string_lossy().into_owned();
+                        st.hint = Some(Hint { shows: Shows::File(path), text: "Lighthouse guide.pdf".into(), more: tr("Downloaded").into(), act: Act::None, until: soon });
+                    }
                     "timer" => st.timers = vec![Timer { id: 1, total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }],
                     "timers" => {
                         st.timers = [(1, 600, 95), (2, 5400, 4000)].map(|(id, total, left)| Timer { id, total, ends: Instant::now() + Duration::from_secs(left), paused: None, focus: false }).into()

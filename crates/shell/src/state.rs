@@ -336,6 +336,15 @@ pub enum Shows {
     /// Something in the stash, by its number.
     Kept(u64),
     App(String),
+    /// A file, which can be dragged from there.
+    File(String),
+}
+/// What can be dragged into other programs.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Take {
+    /// Something in the stash, by its number.
+    Kept(u64),
+    File(String),
 }
 impl Shows {
     /// The picture of an app, if it has one.

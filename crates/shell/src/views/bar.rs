@@ -171,7 +171,11 @@ pub fn draw(ui: &mut Ui, i: Island) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, super::radius(&What::Island(i), a.h), whole.1);
         s.detail = detail(st, i);
-        s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
+        s.take = match st.pill() {
+            Pill::Shot if i == Island::Pill => st.shot.map(|s| Take::Kept(s.id)),
+            Pill::Hint if i == Island::Pill => st.hint.as_ref().and_then(|h| if let Shows::File(p) = &h.shows { Some(Take::File(p.clone())) } else { None }),
+            _ => None,
+        };
         // Without words on it, or without all of them, it says them when pointed at.
         s.tip = match i {
             Island::Work => Some(s.detail.clone()),
@@ -1134,6 +1138,7 @@ fn pill(f: &mut Flow, st: &State) {
                 let glyph = match &h.shows {
                     Shows::Glyph(glyph) => *glyph,
                     Shows::App(id) => return ui.picture(&IconRef::App(id.clone()), r),
+                    Shows::File(path) => return ui.picture(&IconRef::File(path.clone()), r),
                     Shows::Cover => match &st.cover {
                         Some(cover) => return ui.p.image(&cover.1, r, SHOT_ROUND, 1.0),
                         None => g::MUSIC,

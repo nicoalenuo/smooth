@@ -1,14 +1,65 @@
-//! What Steam is downloading. It tells nobody, so what it writes to disk wakes us up, and while it is closed nothing here runs.
-use crate::util::{process_path, reg_text, reg_u32, thread};
+//! What browsers have downloaded, and what Steam is downloading. Neither tells anybody, but Windows wakes us up when they write
+//! to their folders, and nothing here runs before that.
+use crate::util::{process_path, reg_text, reg_u32, take, thread};
 use crate::watch::{wait, Source, Woken};
 use crate::Post;
 use smooth_core::activity::{News, Step};
-use smooth_core::downloads::{values, Steam};
+use smooth_core::downloads::{arrived, values, Steam};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use windows::core::HSTRING;
+use windows::Win32::Foundation::CloseHandle;
+use windows::Win32::Storage::FileSystem::*;
 use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::System::Threading::INFINITE;
+use windows::Win32::UI::Shell::{FOLDERID_Downloads, SHGetKnownFolderPath, KF_FLAG_DEFAULT};
+
+/// Tell the path of each file a browser has finished downloading to the folder of the user for that.
+pub fn files(post: Post<String>) {
+    thread("downloads", move || {
+        let Ok(dir) = (unsafe { SHGetKnownFolderPath(&FOLDERID_Downloads, KF_FLAG_DEFAULT, None) }).map(take) else { return };
+        let dir = PathBuf::from(dir);
+        renames(&dir, |old, new| {
+            if arrived(old, new) {
+                post(dir.join(new).to_string_lossy().into_owned());
+            }
+        });
+    });
+}
+/// Call `told` with the old and the new name of each file in there that gets another, for as long as the folder is there.
+fn renames(dir: &Path, mut told: impl FnMut(&str, &str)) {
+    let share = FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE;
+    let Ok(h) = (unsafe { CreateFileW(&HSTRING::from(dir.as_os_str()), FILE_LIST_DIRECTORY.0, share, None, OPEN_EXISTING, FILE_FLAG_BACKUP_SEMANTICS, None) }) else { return };
+    // Windows wants it aligned.
+    let mut buf = [0u32; 4096];
+    let (mut len, mut old) = (0u32, String::new());
+    while unsafe { ReadDirectoryChangesW(h, buf.as_mut_ptr() as _, size_of_val(&buf) as u32, false, FILE_NOTIFY_CHANGE_FILE_NAME, Some(&mut len), None, None) }.is_ok() {
+        // Nothing in there: too much has changed at once.
+        for (action, name) in changes(&buf, len as usize / 4) {
+            match action {
+                FILE_ACTION_RENAMED_OLD_NAME => old = name,
+                FILE_ACTION_RENAMED_NEW_NAME => told(&std::mem::take(&mut old), &name),
+                _ => {}
+            }
+        }
+    }
+    unsafe {
+        let _ = CloseHandle(h);
+    }
+}
+/// What Windows has written there, `len` numbers: for each change how far it is to the next one, what it is, the length of the
+/// name in bytes, and the name.
+fn changes(buf: &[u32], len: usize) -> Vec<(FILE_ACTION, String)> {
+    let mut rest = &buf[..len.min(buf.len())];
+    let mut out = vec![];
+    while let [next, action, bytes, name @ ..] = rest {
+        let name: Vec<u16> = name.iter().flat_map(|n| [*n as u16, (n >> 16) as u16]).take(*bytes as usize / 2).collect();
+        out.push((FILE_ACTION(*action), String::from_utf16_lossy(&name)));
+        rest = if *next == 0 { &[] } else { rest.get(*next as usize / 4..).unwrap_or_default() };
+    }
+    out
+}
 
 /// How soon to look again if nothing wakes us up, in milliseconds: while something is downloaded, and while Steam is open.
 const OFTEN: u32 = 3000;
@@ -90,6 +141,24 @@ fn steam(post: Post<News>) {
 mod tests {
     use super::*;
     use std::io::Write;
+    #[test]
+    fn hears_of_new_names() {
+        let dir = std::env::temp_dir().join(format!("smooth-names-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let (tx, rx) = std::sync::mpsc::channel();
+        let there = dir.clone();
+        std::thread::spawn(move || renames(&there, |old, new| drop(tx.send((old.to_string(), new.to_string())))));
+        // Nobody says when it has begun to listen.
+        let heard = (0..50).find_map(|n| {
+            let (old, new) = (format!("Descarga ñ {n}.crdownload"), format!("Informe {n}.pdf"));
+            std::fs::write(dir.join(&old), "x").unwrap();
+            std::fs::rename(dir.join(&old), dir.join(&new)).unwrap();
+            rx.recv_timeout(Duration::from_millis(100)).ok()
+        });
+        let (old, new) = heard.unwrap();
+        assert!(old.starts_with("Descarga ñ ") && new.starts_with("Informe ") && arrived(&old, &new), "{old} {new}");
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
     #[test]
     fn a_log_is_read_line_by_line() {
         let path = std::env::temp_dir().join(format!("smooth-log-{}", std::process::id()));

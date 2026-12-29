@@ -169,6 +169,10 @@ impl App {
     /// Read the list of windows and match them with apps. That takes a look at every app, so whose a window is stays as
     /// it was found, until `owner` is cleared because the apps have changed.
     pub fn windows(&mut self) {
+        let gone: Vec<_> = self.st.progress.keys().copied().filter(|h| !wins::exists(*h)).collect();
+        for h in gone {
+            self.progress(h, None);
+        }
         self.list_due = false;
         let list = self.lister.list();
         let st = &mut self.st;
@@ -216,7 +220,6 @@ impl App {
         }
         st.attention.retain(|h| owner.contains_key(h));
         // These may come before the window is in the list.
-        st.progress.retain(|h, _| wins::exists(*h));
         st.signs.retain(|s| wins::exists(s.0));
         let away = list.iter().filter(|w| w.minimized && st.wins.iter().any(|o| o.hwnd == w.hwnd && !o.minimized));
         self.arriving.extend(away.map(|w| owner[&w.hwnd].clone()));

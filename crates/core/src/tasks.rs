@@ -68,6 +68,10 @@ impl Progress {
             _ => Some(Progress::Going(v.unwrap_or(0.0))),
         }
     }
+    /// It says nothing more now: was it done? One that was called off stops somewhere on the way.
+    pub fn done(self) -> bool {
+        matches!(self, Progress::Going(v) if v >= 0.99)
+    }
     pub fn value(self) -> Option<f32> {
         match self {
             Progress::Busy => None,
@@ -368,6 +372,12 @@ mod tests {
         assert_eq!(match_app("", "", &[("a", "")]), None);
     }
 
+    #[test]
+    fn what_was_called_off_is_not_done() {
+        // Explorer goes to the very end before its window leaves.
+        assert!(Progress::at(None, 1.0).done());
+        assert!(!Progress::at(None, 0.95).done() && !Progress::Busy.done() && !Progress::Paused(1.0).done() && !Progress::Failed(1.0).done());
+    }
     #[test]
     fn progress_is_what_windows_would_show() {
         use Progress::*;

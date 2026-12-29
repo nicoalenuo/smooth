@@ -2,8 +2,6 @@
 use super::*;
 use smooth_core::activity::{hear, News, Step};
 
-/// How long the pill says that something is done or needs the user, who may be looking elsewhere.
-const TOLD: Duration = Duration::from_secs(6);
 /// How often to see whether those who told of something are still there, in milliseconds. Only while there is something.
 const LOOKS: u64 = 60_000;
 /// After how many seconds without a word a script is thought to have ended.
@@ -33,13 +31,8 @@ impl App {
             self.after(Tick::Activities, LOOKS);
         }
         if tells {
-            let text = match n.step {
-                Step::Asks => tr("{} needs you"),
-                Step::Failed => tr("{} has failed"),
-                _ => tr("{} is done"),
-            };
             let more = if n.more.is_empty() { &more } else { &n.more };
-            self.hint_for(TOLD, Shows::of(&app), &text.replace("{}", &n.name), more, leads(window, &n.opens));
+            self.hint_for(crate::hints::TOLD, Shows::of(&app), &crate::hints::what_became(n.step, &n.name), more, leads(window, &n.opens));
         }
     }
     /// The window this process is in, such as that of its terminal: the one in front if it is one of them. 0: none.

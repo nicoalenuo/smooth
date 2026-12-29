@@ -100,7 +100,7 @@ pub fn shot(ui: &mut Ui) {
     }
     let s = ui.spot(a, &format!("{}: {}", tr("Screenshot"), tr("Draw on it")), space::ROUND, Act::Edit(p.into()));
     s.alt = Act::Open(What::Menu(Menu::Shot(i.id)));
-    s.take = Some(i.id);
+    s.take = Some(Take::Kept(i.id));
     // Light over it would only dull the picture.
     s.glow = None;
     let keep = if i.pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Keep")) };

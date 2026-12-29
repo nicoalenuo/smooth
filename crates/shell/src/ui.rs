@@ -215,8 +215,8 @@ pub struct Spot {
     pub drag: Option<String>,
     /// Dragging this moves a tile.
     pub tile: Option<Tile>,
-    /// Something of the stash that can be dragged into other programs.
-    pub take: Option<u64>,
+    /// What dragging this carries into other programs.
+    pub take: Option<Take>,
     /// The sprite that gives way when this is pressed.
     pub pic: Option<String>,
 }

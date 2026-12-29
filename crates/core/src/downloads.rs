@@ -1,4 +1,4 @@
-//! What Steam is downloading, from the files it keeps.
+//! Downloads of browsers and of Steam, from the files they keep.
 use crate::activity::Step;
 
 /// The values with this name in a file of Steam, whose lines are `"name"  "value"`.
@@ -51,10 +51,21 @@ impl Steam {
     }
 }
 
+/// Is a download done when this file gets that name? Until then browsers keep it under a name of its own.
+pub fn arrived(old: &str, new: &str) -> bool {
+    let unfinished = |name: &str| name.rsplit_once('.').is_some_and(|(_, end)| ["crdownload", "part", "partial", "opdownload", "download"].contains(&end.to_ascii_lowercase().as_str()));
+    unfinished(old) && !unfinished(new)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    #[test]
+    fn a_download_is_done_when_it_gets_its_name() {
+        assert!(arrived("Unconfirmed 4821.crdownload", "Report.pdf") && arrived("kXb3.zip.PART", "Photos.zip"));
+        assert!(!arrived("Report.pdf", "Report 2.pdf") && !arrived("a.crdownload", "b.crdownload") && !arrived("part", "x"));
+    }
     #[test]
     fn reads_the_files_of_steam() {
         let text = "\"AppState\"\n{\n\t\"appid\"\t\t\"257350\"\n\t\"name\"\t\t\"Baldur's Gate II\"\n\t\"path\"\t\t\"D:\\\\Games\\\\Steam\"\n}";

@@ -5,6 +5,7 @@ use crate::overlay::{in_the_middle, Slot};
 use crate::state::*;
 use crate::ui::g;
 use crate::views::{bar, home, topic};
+use smooth_core::activity::Step;
 use smooth_core::arrivals::Arrivals;
 use smooth_core::config::Island;
 use smooth_core::i18n::tr;
@@ -67,6 +68,26 @@ impl Joined {
     }
 }
 
+/// A window has said how far something is, and that is over.
+struct Ended {
+    window: isize,
+    failed: bool,
+    shows: Shows,
+    name: String,
+    more: String,
+    /// Not before that.
+    at: Instant,
+}
+/// What the pill says of something called `name` that has come to this.
+pub fn what_became(step: Step, name: &str) -> String {
+    let text = match step {
+        Step::Asks => tr("{} needs you"),
+        Step::Failed => tr("{} has failed"),
+        _ => tr("{} is done"),
+    };
+    text.replace("{}", name)
+}
+
 /// What must be known to tell something once and not again.
 #[derive(Default)]
 pub struct Told {
@@ -79,6 +100,9 @@ pub struct Told {
     joined: Arrivals<Joined>,
     /// Those that have joined and wait for the pill.
     next: VecDeque<Joined>,
+    ended: VecDeque<Ended>,
+    /// When the last file was downloaded.
+    arrived: Option<Instant>,
 }
 
 /// The output in use, if it is another one than before.
@@ -163,6 +187,11 @@ impl Songs {
 
 /// How long the pill shows something that needs no answer, whether the bar is there or not.
 pub const GLANCE: Duration = Duration::from_secs(2);
+/// The same for something that is done or needs the user, who may be looking elsewhere.
+pub const TOLD: Duration = Duration::from_secs(6);
+/// A browser says that it is done with a download, and its folder says so better, with the name of the file. The one waits this
+/// long for the other.
+const BETTER: Duration = Duration::from_millis(800);
 /// How long the pill stays for a notification that goes into it.
 const SETTLES: Duration = Duration::from_millis(700);
 /// The pill waits for the next one if it follows this soon, and does not let the circles out in between.
@@ -274,7 +303,23 @@ impl App {
             self.hint(Shows::Cover, &t.title, &t.artist, Act::Toggle(What::Music));
         }
     }
-    /// Tell what has joined the pill, one after the other, and not over something else that is being told.
+    /// Something a window was busy with is over. Called while its state still says what it was.
+    pub fn work_ends(&mut self, window: isize, failed: bool) {
+        let now = Instant::now();
+        let file = !failed && self.told.arrived.is_some_and(|t| now - t < BETTER);
+        if let Some(w) = self.st.works().into_iter().find(|w| w.window == window && w.id.is_none()).filter(|_| !file) {
+            self.told.ended.push_back(Ended { window, failed, shows: Shows::of(&w.app), name: w.name, more: w.more, at: now + BETTER });
+            self.after(Tick::Joined, BETTER.as_millis() as u64);
+        }
+    }
+    /// A browser has finished downloading a file. The newest one counts: it can be opened from the pill, or dragged from there.
+    pub fn file_arrived(&mut self, path: String) {
+        let Some(name) = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()) else { return };
+        self.told.arrived = Some(Instant::now());
+        self.told.ended.retain(|e| e.failed);
+        self.hint_for(TOLD, Shows::File(path.clone()), &name, tr("Downloaded"), Act::Url(path));
+    }
+    /// Tell what has joined the pill or is over, one after the other, and not over something else that is being told.
     pub fn joined(&mut self) {
         let (now, all) = (Instant::now(), Joined::all(&self.st));
         let (came, wait) = self.told.joined.look(&all, now);
@@ -288,11 +333,22 @@ impl App {
             self.told.next.retain(|j| *j != Joined::Player);
         }
         self.told.next.retain(|j| all.iter().any(|a| a.0 == *j));
-        if self.told.next.is_empty() {
-            return;
+        let first = self.told.ended.front().map(|e| e.at);
+        let due = match (self.told.next.is_empty(), first) {
+            (true, None) => return,
+            (true, Some(at)) => at,
+            _ => now,
+        };
+        if let Some(at) = told.map(|h| h.until).max(Some(due)).filter(|at| *at > now) {
+            return self.at(Tick::Joined, at);
         }
-        if let Some(until) = told.map(|h| h.until) {
-            return self.at(Tick::Joined, until);
+        if first.is_some_and(|at| at <= now) {
+            let Some(e) = self.told.ended.pop_front() else { return };
+            let step = if e.failed { Step::Failed } else { Step::Done };
+            // That of Explorer is gone by now.
+            let act = if self.st.wins.iter().any(|w| w.hwnd == e.window) { Act::Window(e.window) } else { Act::None };
+            self.hint_for(TOLD, e.shows, &what_became(step, &e.name), &e.more, act);
+            return self.after(Tick::Joined, TOLD.as_millis() as u64);
         }
         if let Some((shows, text, more, act)) = self.told.next.pop_front().and_then(|j| j.says(&self.st)) {
             self.hint(shows, &text, &more, act);
