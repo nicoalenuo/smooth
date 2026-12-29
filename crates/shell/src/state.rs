@@ -849,8 +849,11 @@ impl State {
         };
         Island::MIDDLE.into_iter().filter(on).collect()
     }
-    /// What waits in circles next to the one that is there in full.
+    /// What waits in circles next to the one that is there in full. What the pill says for a moment takes them in.
     pub fn circles(&self, main: Option<Island>) -> Vec<Island> {
+        if main == Some(Island::Pill) && self.news() {
+            return vec![];
+        }
         self.ongoing().into_iter().filter(|i| Some(*i) != main).collect()
     }
     /// The list of notifications: what is in each row, the newest first.

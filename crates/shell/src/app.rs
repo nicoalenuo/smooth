@@ -82,6 +82,10 @@ pub enum Tick {
     Haul,
     /// Icons of what is being started hop again.
     Hop,
+    /// Windows that were minimised reach their icons.
+    Arrive,
+    /// Nothing has been playing for a moment.
+    Silent,
     Apps,
     Files,
     Towns,
@@ -219,6 +223,8 @@ pub struct App {
     pub tray_click: Option<(usize, Instant)>,
     /// Apps being started, how many windows each had before, and how many hops are left.
     starting: Vec<(String, usize, u32)>,
+    /// Apps with a window on its way to their icon.
+    arriving: Vec<String>,
     // What waits in the pill; see `clips`.
     pub flight: Option<crate::clips::Flight>,
     pub shots: smooth_core::stash::ShotOffers,
@@ -321,6 +327,7 @@ impl App {
             failed: 0,
             tray_click: None,
             starting: vec![],
+            arriving: vec![],
             flight: None,
             shots: Default::default(),
             sketch: None,
@@ -657,6 +664,12 @@ impl App {
                 self.reveal(|a, s| a.at_edge(s));
             }
             Tick::Hop => self.hop(),
+            Tick::Arrive => {
+                for id in std::mem::take(&mut self.arriving) {
+                    self.poke(&id, Poke::Dip);
+                }
+            }
+            Tick::Silent => self.track_now(None),
             Tick::Spring => self.sprung(),
             Tick::Astray => self.astray(),
             Tick::Carried => self.carried(wins::dragging()),

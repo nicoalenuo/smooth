@@ -814,7 +814,7 @@ fn work(f: &mut Flow, st: &State) {
 /// What waits in the list: the newest if it is alone, or else how many there are.
 fn notes(f: &mut Flow, st: &State) {
     let (c, Some(n)) = (f.c, st.notes.first()) else { return };
-    f.lead(26.0);
+    f.gap(space::GAP);
     f.add(26.0, |ui, r| ui.sender(n, r.center(26.0, 26.0)));
     f.gap(space::GAP);
     let count = plural(st.unread() as u64, "notification", "notifications", ["powiadomienie", "powiadomienia", "powiadomień"], ["notificación", "notificaciones"]);
@@ -883,8 +883,9 @@ fn timer(f: &mut Flow, st: &State) {
     f.lead(space::KEY);
 }
 
-/// How large the covers of the other players are, the nearest first.
-const BEHIND: [f32; 2] = [26.0, 22.0];
+/// How large the cover of the song is, and those of the other players, the nearest first.
+const COVER: f32 = 28.0;
+const BEHIND: [f32; 2] = [24.0, 20.0];
 /// A cover hides the one `behind` it, if there is any, though it may be a see-through icon. A dark edge keeps them apart.
 fn on_top(ui: &mut Ui, q: Rect, behind: Option<&f32>) {
     let Some(h) = behind else { return };
@@ -900,13 +901,14 @@ pub const LONGEST: f32 = 300.0;
 fn music(f: &mut Flow, st: &State) -> bool {
     let c = f.c;
     let Some(t) = &st.track else { return false };
-    f.lead(30.0);
+    // Further in than what is round, or its corners would be too close to the end of the island.
+    f.gap(space::GAP);
     // The covers of the other players look out from behind this one, so that one can tell there are more.
     let others = super::music::others(st);
     let more = others.len().min(BEHIND.len());
     let behind = &BEHIND[..more];
-    f.add(30.0 + more as f32 * PEEK, |ui, r| {
-        let main = rect(r.x, r.cy() - 15.0, 30.0, 30.0);
+    f.add(COVER + more as f32 * PEEK, |ui, r| {
+        let main = rect(r.x, r.cy() - COVER / 2.0, COVER, COVER);
         for (n, (p, t)) in others[..more].iter().enumerate().rev() {
             let side = behind[n];
             let q = rect(main.right() + (n + 1) as f32 * PEEK - side, main.cy() - side / 2.0, side, side);

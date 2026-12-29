@@ -124,7 +124,7 @@ fn to_show(all: &[&Player], now: u64, kept: Option<u64>) -> u64 {
         return now;
     }
     // The first of the best ones.
-    let others = all.iter().rev().filter(|q| named(q) && (q.playing || same(q)));
+    let others = all.iter().rev().filter(|q| named(q) && (q.playing || same(q) || Some(q.key) == kept));
     others.max_by_key(|q| (q.playing, same(q), Some(q.key) == kept)).map_or(now, |q| q.key)
 }
 
@@ -437,6 +437,9 @@ mod tests {
         all[0].playing = false;
         assert_eq!([2, 3].map(|now| show(&all, now, Some(1))), [1, 3]);
         assert_eq!(show(&all, 2, Some(3)), 3);
+        // Something new has no name yet: what was there stays until it has.
+        assert_eq!(show(&all[1..], 2, Some(4)), 3);
+        assert_eq!(show(&[all[1].clone(), all[3].clone()], 2, Some(4)), 4);
         // Nothing of the same app has a name.
         all[3].playing = true;
         assert_eq!((show(&all[1..2], 2, None), show(&[all[1].clone(), all[3].clone()], 2, None)), (2, 4));

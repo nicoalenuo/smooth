@@ -173,6 +173,8 @@ pub struct Overlay {
     thumbs_at: Option<(Instant, Vec<(isize, Rect)>)>,
     strip: Option<Strip>,
     pub bar: Vec<(Island, Surface)>,
+    /// Which of them has the middle.
+    body: Option<Island>,
     /// What takes each of them over the edge and back.
     carriers: Vec<(Island, Carrier)>,
     /// Each with the number Windows has for it.
@@ -248,6 +250,7 @@ impl Overlay {
             thumbs_at: None,
             strip: None,
             bar: vec![],
+            body: None,
             carriers: vec![],
             notes: vec![],
             pop: None,
@@ -429,6 +432,19 @@ impl Overlay {
         // back that way.
         let mut rises = vec![];
         let mut old = std::mem::take(&mut self.bar);
+        // The middle is one piece: it turns into what has it now, and what had a circle of its own goes into that.
+        let mut gone: Vec<(Island, Surface, Option<Carrier>)> = vec![];
+        let taken = |all: &mut Vec<(Island, Carrier)>, i: Island| all.iter().position(|c| c.0 == i).map(|k| all.remove(k).1);
+        let seen = |i: Island| self.carriers.iter().any(|c| c.0 == i && c.1.leaving().is_none());
+        let turns = self.body.zip(ctx.main).filter(|(was, now)| was != now && self.side.shows(*was) && seen(*was));
+        if let Some((was, now)) = turns.filter(|t| old.iter().any(|b| b.0 == t.0)) {
+            if let Some(k) = old.iter().position(|b| b.0 == now) {
+                gone.push((now, old.remove(k).1, taken(&mut self.carriers, now)));
+            }
+            old.iter_mut().filter(|b| b.0 == was).for_each(|b| b.0 = now);
+            self.carriers.iter_mut().filter(|c| c.0 == was).for_each(|c| c.0 = now);
+        }
+        self.body = ctx.main;
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
             match old.iter().position(|b| b.0 == *i) {
@@ -490,7 +506,8 @@ impl Overlay {
                     if let Some(from) = from.filter(|_| comes) {
                         c.stow()?;
                         s.glass.show()?;
-                        c.enter(from, motion.emerge(1.0), Duration::ZERO, motion.content_out())?;
+                        // At the pace of the others, which are making room for it.
+                        c.enter(from, motion.panel(), Duration::ZERO, motion.content_out())?;
                     } else if comes {
                         rises.push((*i, r.cx()));
                         c.stow()?;
@@ -507,9 +524,15 @@ impl Overlay {
             }
         }
         for (i, s) in old {
-            let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
+            gone.push((i, s, taken(&mut self.carriers, i)));
+        }
+        for (i, s, c) in gone {
             if let Some(c) = c.as_ref().filter(|c| self.side.shows(i) && matches!(s.what, What::Island(_)) && c.leaving().is_none()) {
                 let to = drop(s.rect).filter(|_| i.central()).unwrap_or(Away { x: 0.0, y: self.beyond(st), scale: 0.3 });
+                if i.central() {
+                    self.bars.Children()?.Remove(&c.visual)?;
+                    self.bars.Children()?.InsertAtBottom(&c.visual)?;
+                }
                 c.leave(to, motion.sink(), Duration::ZERO, motion.sinking())?;
             }
             let sinks = c.as_ref().is_some_and(|c| c.leaving().is_some());

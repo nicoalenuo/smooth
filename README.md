@@ -28,7 +28,7 @@ three speeds.
 
 **The pill** has the middle of the screen and shows what matters now: the next event, or else the music, a timer, what is being copied or downloaded, the notifications. The
 next two wait in circles beside it, and with more than that the second one says how many. Each opens where it is. What has just happened, such as a
-device that came or went or a file you put in the stash, takes the pill for a few seconds. What comes out of it or goes back in runs together with it like a drop. Nothing else on the bar moves for any of that, and with nothing to tell the pill leaves.
+device that came or went or a file you put in the stash, takes the pill for a few seconds. What comes out of it or goes back in runs together with it like a drop: whatever opens there or has just happened takes the circles in, and they come out again when it is over. With nothing to tell the pill leaves.
 
 **The music** has a live sound wave and a button to pause it. A click opens every app that has something to play, each with its own buttons.
 

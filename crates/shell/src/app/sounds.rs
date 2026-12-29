@@ -104,7 +104,16 @@ impl App {
         self.dirty |= topic::PLAYERS;
         self.join_players();
     }
+    /// Between two players there is often nothing for a moment, which nobody has to see.
     pub(super) fn track_heard(&mut self, t: Option<media::Track>) {
+        self.cancel(Tick::Silent);
+        if t.is_none() && self.st.track.is_some() {
+            self.after(Tick::Silent, 800);
+        } else {
+            self.track_now(t);
+        }
+    }
+    pub(super) fn track_now(&mut self, t: Option<media::Track>) {
         self.song_changes(t.as_ref());
         let st = &mut self.st;
         match t.as_ref().and_then(|t| t.cover.clone()) {

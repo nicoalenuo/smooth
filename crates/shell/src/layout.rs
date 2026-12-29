@@ -18,21 +18,18 @@ pub fn calling(w: i32) -> (i32, i32) {
     (w / 4, w - w / 4)
 }
 
-/// What the middle of the bar always has for itself: the widest thing that goes there, and a circle on either side. So what
-/// comes and goes there moves none of the others.
-const ROOM: f32 = bar::LONGEST + 2.0 * (GAP + bar::H);
-
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in what `ctx` says about the bar. In the
 /// middle is the most urgent of what goes on, in full, with the next two in circles; the other islands are next to that.
 /// `grown`: an island that has turned into a panel of that size.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let open = |i: Island| grown.filter(|g| g.0 == i).map(|g| g.1);
     ctx.main = grown.map(|g| g.0).filter(|i| i.central()).or(st.ongoing().first().copied());
-    let circles = st.circles(ctx.main);
+    // What opens takes them in.
+    let circles = if grown.is_some_and(|g| g.0.central()) { vec![] } else { st.circles(ctx.main) };
     let main = ctx.main.map(|i| (i, open(i).unwrap_or_else(|| bar::size(st, sh, *ctx, i))));
-    // How far the middle reaches to one side, and to the longer one at least.
-    let reach = |n: usize| main.map_or(0.0, |m| m.1 .0 / 2.0) + if circles.len() > n { GAP + bar::H } else { 0.0 };
-    let need = reach(0).max(reach(1));
+    // How far the middle reaches to either side. With nothing there the others are next to each other.
+    let reach = |n: usize| main.map_or(-GAP / 2.0, |m| m.1 .0 / 2.0 + if circles.len() > n { GAP + bar::H } else { 0.0 });
+    let (before, behind) = (reach(0), reach(1));
 
     let (mut left, mut right, mut after) = (vec![], vec![], false);
     for i in &st.cfg.bar.order {
@@ -47,28 +44,27 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // The apps take what the others leave.
     let n = st.tasks_on(ctx.monitor).len();
     let least = 10.0 + bar::SLOT;
-    let half = loop {
+    loop {
         let others: f32 = left.iter().chain(&right).filter(|i| i.0 != Island::Apps).map(|i| i.1 + GAP).sum();
-        let room = |half: f32| ctx.w - 2.0 * (MARGIN + half) - others - GAP;
-        let half = Some(need.max(ROOM / 2.0)).filter(|h| room(*h) >= least && fit_apps(n, bar::SLOT, 10.0, room(*h)) == n).unwrap_or(need);
-        ctx.apps = fit_apps(n, bar::SLOT, 10.0, room(half));
-        if ctx.apps >= n.min(4) && room(half) >= least {
-            break half;
+        let room = ctx.w - 2.0 * MARGIN - before - behind - others - GAP;
+        ctx.apps = fit_apps(n, bar::SLOT, 10.0, room);
+        if ctx.apps >= n.min(4) && room >= least {
+            break;
         }
         // Too tight: apps matter more than the widgets, and those furthest from the pill go first.
         let out = |v: &[(Island, f32)]| v.iter().enumerate().filter(|(_, i)| !i.0.fixed() && open(i.0).is_none()).map(|(n, i)| (n, i.0)).next_back();
-        let Some((_, gone)) = [out(&left), out(&right)].into_iter().flatten().max_by_key(|o| o.0) else { break half };
+        let Some((_, gone)) = [out(&left), out(&right)].into_iter().flatten().max_by_key(|o| o.0) else { break };
         left.retain(|i| i.0 != gone);
         right.retain(|i| i.0 != gone);
-    };
+    }
     let sizes = |v: Vec<(Island, f32)>| -> Vec<_> { v.into_iter().map(|(i, _)| (i, open(i).unwrap_or_else(|| bar::size(st, sh, *ctx, i)))).collect() };
     let (left, right) = (sizes(left), sizes(right));
-    let long = |v: &[(Island, (f32, f32))]| v.iter().map(|i| i.1 .0 + GAP).sum::<f32>() + half;
+    let long = |v: &[(Island, (f32, f32))]| v.iter().map(|i| i.1 .0 + GAP).sum::<f32>();
     // It leaves the middle of the screen only for want of room.
-    let mid = (ctx.w / 2.0).min(ctx.w - MARGIN - long(&right)).max(MARGIN + long(&left)).round();
+    let mid = (ctx.w / 2.0).min(ctx.w - MARGIN - behind - long(&right)).max(MARGIN + before + long(&left)).round();
 
     let mut out: Vec<(Island, f32, (f32, f32))> = vec![];
-    let mut x = mid - half;
+    let mut x = mid - before;
     for (i, s) in left {
         x -= GAP + s.0;
         out.insert(0, (i, x, s));
@@ -79,7 +75,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         out.push((i, from, s));
         out.extend(circles.get(1).map(|c| (*c, to + GAP, (bar::H, bar::H))));
     }
-    let mut x = mid + half + GAP;
+    let mut x = mid + behind + GAP;
     for (i, s) in right {
         out.push((i, x, s));
         x += s.0 + GAP;
@@ -299,19 +295,20 @@ mod tests {
         }
     }
     #[test]
-    fn what_goes_on_shares_the_middle_and_moves_nobody() {
+    fn what_goes_on_shares_the_middle_and_leaves_no_holes() {
         use crate::state::Timer;
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
-        let sides = |v: &[(Island, Rect)]| v.iter().copied().filter(|p| !p.0.central()).collect::<Vec<_>>();
+        let close = |v: &[(Island, Rect)]| assert!(v.windows(2).all(|p| (p[1].1.x - p[0].1.right() - GAP).abs() <= 1.0), "{v:?}");
         let middle = |v: &[(Island, Rect)]| v.iter().copied().filter(|p| p.0.central()).collect::<Vec<_>>();
         let rest = islands(&st, &sh, &mut ctx, None);
         assert!(middle(&rest).is_empty() && ctx.main.is_none(), "with nothing to say there is no pill");
+        close(&rest);
         let at = std::time::Instant::now();
         let soon = at + std::time::Duration::from_secs(60);
         let mut check = |st: &State, order: &[Island]| {
             let v = islands(st, &sh, &mut ctx, None);
-            assert_eq!(sides(&v), sides(&rest));
+            close(&v);
             let m = middle(&v);
             assert_eq!(m.iter().map(|p| p.0).collect::<Vec<_>>(), order);
             let main = main(ctx, &v).unwrap();
@@ -327,8 +324,11 @@ mod tests {
         st.timers.push(Timer { id: 1, total: 600, ends: soon, paused: None, focus: false });
         check(&st, &[Island::Timer, Island::Music]);
         st.volume_until = Some(soon);
-        check(&st, &[Island::Music, Island::Pill, Island::Timer]);
-        assert!(st.circles(Some(Island::Pill)).len() == 2 && bar::more(&st, ctx, Island::Timer).is_none());
+        check(&st, &[Island::Pill]);
+        // What opens has the middle to itself as well.
+        let v = islands(&st, &sh, &mut ctx, Some((Island::Timer, (420.0, 200.0))));
+        close(&v);
+        assert_eq!(middle(&v).iter().map(|p| p.0).collect::<Vec<_>>(), [Island::Timer]);
     }
     #[test]
     fn neighbours_make_room_for_an_open_panel() {

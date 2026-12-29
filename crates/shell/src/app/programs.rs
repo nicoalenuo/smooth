@@ -12,6 +12,9 @@ fn pinned(mut v: Vec<String>, id: String, on: bool) -> Vec<String> {
     v
 }
 
+/// How long Windows takes to have a minimised window at its icon.
+const ARRIVES: u64 = 220;
+
 impl App {
     pub fn windows_of(&self, id: &str, monitor: isize) -> Vec<isize> {
         self.st.windows_on(id, monitor).iter().map(|w| w.hwnd).collect()
@@ -27,7 +30,6 @@ impl App {
         match front.filter(|_| !away) {
             Some(i) if w.len() == 1 => {
                 self.close(false);
-                self.poke(id, Poke::Dip);
                 wins::minimize(w[i]);
             }
             Some(_) => {
@@ -216,7 +218,12 @@ impl App {
         // These may come before the window is in the list.
         st.progress.retain(|h, _| wins::exists(*h));
         st.signs.retain(|s| wins::exists(s.0));
+        let away = list.iter().filter(|w| w.minimized && st.wins.iter().any(|o| o.hwnd == w.hwnd && !o.minimized));
+        self.arriving.extend(away.map(|w| owner[&w.hwnd].clone()));
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        if !self.arriving.is_empty() {
+            self.after(Tick::Arrive, ARRIVES);
+        }
         self.join_players();
         self.activated();
         // The last of the windows that are being looked at is gone, so there is nothing to look at.
