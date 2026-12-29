@@ -161,9 +161,9 @@ impl Motion {
             Duration::from_secs_f32(ms / 1000.0 / self.k())
         }
     }
-    /// The pill growing into a panel, an island opening.
+    /// The pill growing into a panel, an island opening. It gets a little too large first, as something elastic does.
     pub fn panel(&self) -> Option<Spring> {
-        self.spring(15.0, 0.78)
+        self.spring(15.0, 0.75)
     }
     /// Shrinking back never overshoots: a bounce on the way out reads as a glitch. It takes long enough to see what turns
     /// into what.
@@ -258,9 +258,11 @@ mod tests {
     #[test]
     fn glass_spreads_before_it_runs_down() {
         let half = |s: Spring| s.sample(0.0, 0.0, 1.0, 0.1).0;
-        let (open, close) = (Spring::new(15.0, 0.78), Spring::new(16.0, 1.0));
+        let (open, close) = (Motion::default().panel().unwrap(), Motion::default().retreat().unwrap());
         assert!(half(open.down(true)) < half(open) && half(close.down(false)) > half(close));
         assert_eq!(close.down(false).overshoot(), 0.0);
+        let more = open.down(true).overshoot();
+        assert!((0.04..0.08).contains(&more), "it can be seen, and is no jelly: {more}");
     }
 
     #[test]

@@ -251,21 +251,22 @@ impl Marquee {
 }
 
 /// Let a strip of scrolled content fade out at the edges of its view instead of being cut off.
-/// `scroller` moves the strips, `y` is the strip's place on it, `view` and `total` are heights.
-pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, y: f32, view: f32, total: f32, soft: f32) -> Result<()> {
+/// `scroller` moves the strips, `y` is the strip's place on it, `total` is how tall all of them are.
+pub fn soft_edges(gfx: &Gfx, strip: &Layer, scroller: &Visual, view: &Visual, y: f32, total: f32, soft: f32) -> Result<()> {
     let c = &gfx.compositor;
     let g = c.CreateLinearGradientBrush()?;
     g.SetMappingMode(CompositionMappingMode::Absolute)?;
     g.SetStartPoint(v2(0.0, 0.0))?;
-    g.SetEndPoint(v2(0.0, view))?;
     let expr = |e: String| -> Result<ExpressionAnimation> {
         let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(e))?;
         e.SetReferenceParameter(h!("s"), scroller)?;
+        e.SetReferenceParameter(h!("v"), view)?;
         Ok(e)
     };
+    g.StartAnimation(h!("EndPoint"), &expr("Vector2(0, v.Size.Y)".into())?)?;
     // Nothing fades at an end that has been reached.
-    let top = format!("Clamp(-s.Offset.Y, 0, {soft}) / {view}");
-    let bottom = format!("1 - Clamp({total} - {view} + s.Offset.Y, 0, {soft}) / {view}");
+    let top = format!("Clamp(-s.Offset.Y, 0, {soft}) / v.Size.Y");
+    let bottom = format!("1 - Clamp({total} - v.Size.Y + s.Offset.Y, 0, {soft}) / v.Size.Y");
     for (a, at) in [(0.0, None), (1.0, Some(top)), (1.0, Some(bottom)), (0.0, None)] {
         let last = g.ColorStops()?.Size()? == 3;
         let s = c.CreateColorGradientStopWithOffsetAndColor(last as u8 as f32, ui_color(Color::WHITE.alpha(a)))?;

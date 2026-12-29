@@ -274,6 +274,14 @@ impl Glass {
         v.StartAnimation(h!("Offset"), &x)
     }
 
+    /// Let `view`, which is the lowest thing on a pinned `page` that is `whole` tall, always end as far from the end of the glass
+    /// as it does at rest: `h` pixels tall then, and more or less while the glass swings or the page is not at its full size.
+    pub fn stretch(&self, view: &ContainerVisual, page: &ContainerVisual, w: f32, h: f32, whole: f32, least: f32) -> Result<()> {
+        let x = self.expr(&HSTRING::from(format!("Vector2({w}, Max({h} + (g.h / Max(p.Scale.Y, 0.1) - {whole}) * (1 - g.ay), {least}))")))?;
+        x.SetReferenceParameter(h!("p"), page)?;
+        view.StartAnimation(h!("Size"), &x)
+    }
+
     fn numbers(&self, s: Shape) -> [f32; 5] {
         let (ax, ay) = self.anchor.get();
         [s.rect.x + s.rect.w * ax, s.rect.y + s.rect.h * ay, s.rect.w, s.rect.h, s.radius]

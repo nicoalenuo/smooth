@@ -1,7 +1,7 @@
 //! A piece of glass together with what is in it. Painting happens only here; everything that
 //! moves is handed to the compositor.
 use crate::state::{Act, Field, State, Tile, What};
-use crate::ui::space::SIDE;
+use crate::ui::space::{PAD, SIDE};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, shrink, vanish, zoom};
@@ -49,6 +49,8 @@ pub enum Place {
 struct Body {
     /// The view and the scroll bar next to it.
     frame: ContainerVisual,
+    /// What cuts the list off.
+    view: ContainerVisual,
     scroller: ContainerVisual,
     strips: BTreeMap<i32, Layer>,
     hover: Light,
@@ -59,6 +61,8 @@ struct Body {
     /// The pointer is on the scroll bar.
     lit: bool,
     area: Rect,
+    /// How tall the page is that it is on.
+    whole: f32,
     total: f32,
     /// Where it is or is heading.
     scroll: f32,
@@ -78,23 +82,31 @@ fn thumb(view: f32, total: f32) -> (f32, f32) {
     (h, track - h)
 }
 
+/// Over how much of it a list fades at an end where it goes on.
+const SOFT: f32 = 26.0;
+
 /// How long it takes a light behind something to come up, and to go out.
 fn lighting(cx: &Cx) -> Duration {
     cx.motion.content_in().mul_f32(0.6)
 }
 
 impl Body {
-    fn new(cx: &Cx, host: &ContainerVisual, area: Rect, total: f32) -> Result<Body> {
+    /// `host`: the page it is on, which is `whole` tall.
+    fn new(cx: &Cx, glass: &Glass, host: &ContainerVisual, whole: f32, area: Rect, total: f32) -> Result<Body> {
         let c = &cx.gfx.compositor;
         let k = cx.scale;
         let a = px(area, k);
-        let (frame, clip) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
+        let (frame, view) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         frame.SetOffset(Vector3 { X: a.x, Y: a.y, Z: 0.0 })?;
-        frame.Children()?.InsertAtTop(&clip)?;
-        clip.SetSize(Vector2 { X: a.w, Y: a.h })?;
-        clip.SetClip(&c.CreateInsetClip()?)?;
+        frame.Children()?.InsertAtTop(&view)?;
+        view.SetSize(Vector2 { X: a.w, Y: a.h })?;
+        view.SetClip(&c.CreateInsetClip()?)?;
+        // With nothing below it the list goes along with the end of the glass.
+        if whole - area.bottom() <= PAD {
+            glass.stretch(&view, host, a.w, a.h, px(rect(0.0, 0.0, 0.0, whole), k).h, 2.0 * SOFT * k)?;
+        }
         let scroller = c.CreateContainerVisual()?;
-        clip.Children()?.InsertAtTop(&scroller)?;
+        view.Children()?.InsertAtTop(&scroller)?;
         let hover = Light::new(cx.gfx, (a.w, total * k), cx.st.pal.glow)?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
         let thumb = c.CreateSpriteVisual()?;
@@ -102,7 +114,24 @@ impl Body {
         thumb.SetOpacity(0.0)?;
         frame.Children()?.InsertAtTop(&thumb)?;
         host.Children()?.InsertAtTop(&frame)?;
-        Ok(Body { frame, lit: false, scroller, strips: BTreeMap::new(), hover, ring: None, focus: None, caret: None, thumb, area, total, scroll: 0.0, seen: Animated::new(0.0), out: Out::default() })
+        Ok(Body {
+            frame,
+            view,
+            whole,
+            lit: false,
+            scroller,
+            strips: BTreeMap::new(),
+            hover,
+            ring: None,
+            focus: None,
+            caret: None,
+            thumb,
+            area,
+            total,
+            scroll: 0.0,
+            seen: Animated::new(0.0),
+            out: Out::default(),
+        })
     }
     fn paint(&mut self, cx: &Cx, w: &What, again: bool) -> Result<()> {
         let k = cx.scale;
@@ -140,7 +169,7 @@ impl Body {
                 let top = (y * k).round();
                 l.visual.SetOffset(Vector3 { X: 0.0, Y: top, Z: 0.0 })?;
                 if self.limit() > 0.0 {
-                    soft_edges(cx.gfx, l, &self.scroller.cast()?, top, self.area.h * k, self.total * k, 26.0 * k)?;
+                    soft_edges(cx.gfx, l, &self.scroller.cast()?, &self.view.cast()?, top, self.total * k, SOFT * k)?;
                 }
                 kids.InsertAtBottom(&l.visual)?;
             }
@@ -358,9 +387,9 @@ impl Page {
         self.sprites(cx)?;
         match self.out.body {
             Some((area, total)) => {
-                if swap || self.body.as_ref().is_none_or(|b| b.area != area || b.total != total) {
+                if swap || self.body.as_ref().is_none_or(|b| b.area != area || b.total != total || b.whole != at.h) {
                     let was = self.body.take();
-                    let mut b = Body::new(cx, &self.root, area, total)?;
+                    let mut b = Body::new(cx, glass, &self.root, at.h, area, total)?;
                     if swap {
                         b.scroll = 0.0;
                         b.seen.set(0.0);
@@ -993,4 +1022,23 @@ fn the_mark_of_a_scroll_bar_stays_beside_its_list() {
     assert_eq!((h, h + way), (196.0, 392.0));
     assert_eq!(thumb(400.0, 1e6).0, SHORTEST);
     assert_eq!(thumb(20.0, 1e6), (12.0, 0.0), "a list lower than the mark");
+}
+#[test]
+fn a_list_goes_along_with_the_end_of_its_glass() {
+    use windows::Win32::System::WinRT::*;
+    let _queue = unsafe {
+        let _ = RoInitialize(RO_INIT_SINGLETHREADED);
+        CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA }).unwrap()
+    };
+    let gfx = Gfx::new().unwrap();
+    let st = State::new(Default::default(), smooth_platform::util::SystemLook::default());
+    let (style, lens) = (GlassStyle::new(&gfx, smooth_compose::Backdrop::Solid, 1.0, 1.0).unwrap(), Lens::new(&gfx).unwrap());
+    let cx = Cx { gfx: &gfx, st: &st, motion: Motion::default(), ctx: Ctx { apps: 0, main: None, monitor: 0, w: 1920.0, h: 1080.0 }, scale: 1.5, lens: &lens };
+    // Windows refuses a formula it does not understand, and then the panel would not open.
+    let what = What::Settings(crate::state::Page::Look);
+    let mut s = Surface::new(&cx, &style, (2880.0, 1620.0), &what, rect(100.0, 100.0, 880.0, 300.0), (0.5, 0.0)).unwrap();
+    let b = s.page.body.as_ref().unwrap();
+    assert!(b.limit() > 0.0 && b.whole - b.area.bottom() <= PAD, "{:?} of {}", b.area, b.whole);
+    s.update(&cx, &what, rect(100.0, 100.0, 880.0, 420.0), 0, cx.motion.panel()).unwrap();
+    assert_eq!(s.page.body.as_ref().unwrap().whole, 420.0);
 }
