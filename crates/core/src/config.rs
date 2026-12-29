@@ -85,6 +85,8 @@ pub enum Island {
     Music,
     /// Only there while one runs.
     Timer,
+    /// Only there while some are in the list.
+    Notes,
     Apps,
     /// Processor, memory and disks, which used to have an island each.
     #[serde(alias = "memory", alias = "cpu", alias = "disk")]
@@ -96,10 +98,15 @@ pub enum Island {
 }
 
 impl Island {
-    pub const ALL: &'static [Island] = &[Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries];
+    pub const ALL: &'static [Island] = &[Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Notes, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries];
+    /// What shares the middle of the bar, the most urgent first. In the order of the bar the pill stands for all of them.
+    pub const MIDDLE: [Island; 4] = [Island::Pill, Island::Music, Island::Timer, Island::Notes];
+    pub fn central(self) -> bool {
+        Island::MIDDLE.contains(&self)
+    }
     /// These are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
-        matches!(self, Island::Pill | Island::Music | Island::Timer | Island::Apps | Island::Status)
+        self.central() || matches!(self, Island::Apps | Island::Status)
     }
 }
 
@@ -177,6 +184,13 @@ pub struct Bar {
 }
 
 impl Bar {
+    /// The clock and the others go to the left of the pill, the apps to the right, unless something is on either side.
+    fn part(&mut self) {
+        if [self.order.first(), self.order.last()].contains(&Some(&Island::Pill)) {
+            self.order.retain(|i| !matches!(i, Island::Pill | Island::Apps));
+            self.order.extend([Island::Pill, Island::Apps]);
+        }
+    }
     pub fn toggle_tray_pin(&mut self, key: &str) {
         if self.tray_pins.iter().any(|k| k == key) {
             self.tray_pins.retain(|k| k != key);
@@ -286,7 +300,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![System, Status, Music, Pill, Timer, Apps, Ai],
+            order: vec![System, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             floating_panels: false,
@@ -387,24 +401,22 @@ impl Config {
             feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
         };
-        // It was an island once.
         let order = t.get("bar").and_then(|b| b.get("order")?.as_array());
-        c.bar.show_desktop |= order.is_some_and(|o| o.iter().any(|i| i.as_str() == Some("show-desktop")));
+        let had = |name: &str| order.is_some_and(|o| o.iter().any(|i| i.as_str() == Some(name)));
+        // It was an island once.
+        c.bar.show_desktop |= had("show-desktop");
         c.repair();
+        if had("music") {
+            c.bar.part();
+        }
         c
     }
     pub fn repair(&mut self) {
         let mut seen = std::collections::HashSet::new();
-        self.bar.order.retain(|i| seen.insert(*i));
+        self.bar.order.retain(|i| seen.insert(*i) && (*i == Island::Pill || !i.central()));
         for (must, at) in [(Island::Pill, self.bar.order.len() / 2), (Island::Status, 0), (Island::Apps, usize::MAX)] {
             if !self.bar.order.contains(&must) {
                 self.bar.order.insert(at.min(self.bar.order.len()), must);
-            }
-        }
-        for (own, after) in [(Island::Timer, 1), (Island::Music, 0)] {
-            if !self.bar.order.contains(&own) {
-                let pill = self.bar.order.iter().position(|i| *i == Island::Pill).unwrap_or(0);
-                self.bar.order.insert(pill + after, own);
             }
         }
         self.look.tint = if self.look.tint.is_finite() { self.look.tint.clamp(0.3, 0.95) } else { 0.62 };
@@ -468,7 +480,7 @@ mod tests {
     fn one_bad_value_costs_one_value() {
         let c = Config::parse("[look]\ntint = \"lots\"\nglass = \"solid\"\n[general]\nname = \"Ola\"\nsize = \"gigantic\"\n[bar]\norder = [\"cpu\", \"cpu\"]\n");
         assert_eq!((c.look.glass, c.look.tint, c.general.name.as_str(), c.general.size), (Glass::Solid, 0.62, "Ola", Size::Normal));
-        for must in [Island::Pill, Island::Music, Island::Timer, Island::Apps, Island::Status] {
+        for must in [Island::Pill, Island::Apps, Island::Status] {
             assert_eq!(c.bar.order.iter().filter(|i| **i == must).count(), 1);
         }
         assert_eq!(Config::parse("not toml ["), Config::default());
@@ -491,7 +503,15 @@ mod tests {
             "[bar]\norder = [\"github\", \"cpu\", \"notes\", \"apps\", \"pill\", \"tray\", \"status\"]\nall_tray = true\n[alerts]\nagents = \"all\"\nseconds = 9\n[feeds]\ngithub = \"ada\"\n",
         );
         assert!(c.bar.all_tray);
-        assert_eq!(c.bar.order, [Island::System, Island::Apps, Island::Music, Island::Pill, Island::Timer, Island::Status]);
+        assert_eq!(c.bar.order, [Island::System, Island::Apps, Island::Pill, Island::Status]);
+    }
+    #[test]
+    fn the_pill_gets_the_middle_once() {
+        let order = |s: &str| Config::parse(&format!("[bar]\norder = [{s}]\n")).bar.order;
+        let one_side = r#""music", "apps", "status", "timer", "batteries", "pill""#;
+        assert_eq!(order(one_side), [Island::Status, Island::Batteries, Island::Pill, Island::Apps]);
+        assert_eq!(order(r#""apps", "music", "pill", "timer", "status""#), [Island::Apps, Island::Pill, Island::Status], "somebody has parted them");
+        assert_eq!(order(r#""status", "apps", "pill""#), [Island::Status, Island::Apps, Island::Pill], "it was put there since");
     }
     #[test]
     fn the_way_to_the_desktop_was_an_island() {
@@ -501,7 +521,7 @@ mod tests {
     #[test]
     fn three_islands_became_one() {
         let c = Config::parse("[bar]\norder = [\"disk\", \"memory\", \"cpu\", \"apps\", \"pill\", \"status\"]\n");
-        assert_eq!(c.bar.order, [Island::System, Island::Apps, Island::Music, Island::Pill, Island::Timer, Island::Status]);
+        assert_eq!(c.bar.order, [Island::System, Island::Apps, Island::Pill, Island::Status]);
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
     #[test]

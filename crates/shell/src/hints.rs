@@ -110,6 +110,8 @@ impl Songs {
 }
 
 const GLANCE: Duration = Duration::from_secs(2);
+/// How long the pill stays for a notification that goes into it.
+const SETTLES: Duration = Duration::from_millis(700);
 /// How soon it goes once the pointer has left it, or the menu is closed.
 const HELD: Duration = Duration::from_millis(400);
 
@@ -154,11 +156,16 @@ impl App {
         let (now, held, read) = (Instant::now(), self.held(false), self.held(true));
         let replying = self.replying.as_ref().map(|r| r.0);
         let st = &mut self.st;
-        let had = (st.volume_until.is_some(), st.hint.is_some(), st.toasts.len());
+        let had = (st.volume_until.is_some(), st.hint.is_some(), st.sinking.is_some());
+        let told = st.toasts.len();
+        st.sinking = st.sinking.filter(|t| *t > now);
         st.volume_until = st.volume_until.and_then(|t| extended(t, now, held));
         st.hint = st.hint.take().and_then(|h| Some(Hint { until: extended(h.until, now, held)?, ..h }));
         st.keep_toasts(|t| extended(t.until, now, read || replying == Some(t.key)).map(|u| t.until = u).is_some());
-        if had != (st.volume_until.is_some(), st.hint.is_some(), st.toasts.len()) {
+        if st.toasts.len() < told {
+            st.sinking = Some(now + SETTLES);
+        }
+        if st.toasts.len() < told || had != (st.volume_until.is_some(), st.hint.is_some(), st.sinking.is_some()) {
             self.dirty |= topic::PILL | topic::NOTES;
         }
         self.shot_expires();

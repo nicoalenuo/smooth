@@ -76,11 +76,6 @@ pub struct Kept {
     /// The menu is that of a tray icon, so another program shows it. Has it been seen yet?
     tray: Option<bool>,
 }
-impl Kept {
-    pub fn at(&self) -> (isize, Slot, Option<Place>) {
-        self.at
-    }
-}
 
 /// Pointer travel that turns a click into a drag.
 const APP_DRAG: f32 = 5.0;
@@ -186,7 +181,7 @@ impl App {
                         self.grab = Grab::App(key, h);
                         self.drag_app(n, x);
                     }
-                    (Slot::Bar(i), None) if far > ISLAND_DRAG && *i != Island::Pill && self.shown.panel.is_none() => {
+                    (Slot::Bar(i), None) if far > ISLAND_DRAG && !i.central() && self.shown.panel.is_none() => {
                         let i = *i;
                         let place = *place;
                         self.hide_tip();
@@ -824,7 +819,7 @@ impl App {
         self.shown.held = Some((i, x));
         self.dirty |= topic::VIEW;
         // The first island to the right of the pointer comes after it.
-        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| b.0);
+        let next = self.screens[n].bar.iter().filter(|b| b.0 != i && b.1.rect.cx() > x).min_by(|a, b| a.1.rect.x.total_cmp(&b.1.rect.x)).map(|b| if b.0.central() { Island::Pill } else { b.0 });
         let mut order = self.st.cfg.bar.order.clone();
         order.retain(|o| *o != i);
         let at = next.and_then(|k| order.iter().position(|o| *o == k)).unwrap_or(order.len());
@@ -902,7 +897,7 @@ impl App {
             Some(Act::App(id)) if slot == Slot::Bar(Island::Apps) => Some(id.clone()),
             _ => None,
         };
-        let bar = app.is_some() || matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Music | Island::Status)));
+        let bar = app.is_some() || matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Music | Island::Status | Island::Notes)));
         if bar {
             // Fine wheels send many small steps.
             self.turned += delta;

@@ -172,11 +172,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     head.h = space::BUTTON;
     let rows = rows(st, on);
     if rows > 0 {
-        let (label, act) = (tr("Clear everything"), if on == Tab::Stash { Act::StashClear } else { Act::NotesClear });
-        let r = head.cut_right(ui.p.measure(label, font::SMALL, 400).ceil() + 1.0);
-        ui.right(label, r, font::SMALL, 400, c.dim);
-        ui.spot(r.center(r.w + 2.0 * NEXT, SMALL), label, space::ROUND, act);
-        head.cut_right(2.0 * NEXT);
+        clear(ui, &mut head, if on == Tab::Stash { Act::StashClear } else { Act::NotesClear });
     }
     let all = tabs(st);
     if all.len() > 1 {
@@ -212,6 +208,35 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     } else {
         ui.out.body = Some((list, whole_list(st, ui.p.shared(), on)));
     }
+}
+
+/// The way to empty a list, at the end of its head.
+fn clear(ui: &mut Ui, head: &mut Rect, act: Act) {
+    let label = tr("Clear everything");
+    let r = head.cut_right(ui.p.measure(label, font::SMALL, 400).ceil() + 1.0);
+    ui.right(label, r, font::SMALL, 400, ui.c.dim);
+    ui.spot(r.center(r.w + 2.0 * NEXT, SMALL), label, space::ROUND, act);
+    head.cut_right(2.0 * NEXT);
+}
+
+/// The notifications by themselves, as they open from the middle of the bar.
+fn notes_slack(st: &State) -> (f32, f32) {
+    (space::HEAD_SLACK, if st.notes.is_empty() { 0.0 } else { space::UNDER })
+}
+pub fn notes_size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
+    let (above, below) = notes_slack(st);
+    (W, (2.0 * PAD + space::HEAD + space::GAP + whole_list(st, sh, Tab::Notes).min(2.0 * LIST) - above - below).min(ctx.h - 90.0))
+}
+pub fn draw_notes(ui: &mut Ui) {
+    let st = ui.st;
+    let mut a = ui.panel_in(notes_slack(st));
+    let mut head = ui.head(&mut a, tr("Notifications"), None);
+    if st.notes.is_empty() {
+        return ui.empty(a, g::BELL, tr("No notifications"), "");
+    }
+    clear(ui, &mut head, Act::NotesClear);
+    ui.closes(0.0, head.right());
+    ui.out.body = Some((a, whole_list(st, ui.p.shared(), Tab::Notes)));
 }
 
 /// One line for each timer, and one to start another if it is `asked` for.
@@ -349,41 +374,44 @@ pub fn body(ui: &mut Ui) {
                 }
             }
         }
-        Tab::Notes => {
-            for row in st.note_rows() {
-                let (n, m) = (row[0], message(st, ui.p.shared(), &row));
-                let mut q = a.cut_top(m.tall + doing(n)).inset(0.0, space::APART);
-                let first = ui.out.spots.len();
-                ui.spot(q, &format!("{}: {}. {}", n.app, n.title, m.lines.join(". ")), space::ROUND, Act::NoteOpen(n.id));
-                let mut r = q.cut_top(m.tall - 2.0 * space::APART).inset(ROW, 0.0);
-                q.cut_top(space::SIDE);
-                super::bar::offer(ui, q.inset(ROW, 0.0), &n.later, Field::Answer(n.id), |b| Act::NoteAnswer(n.id, b));
-                let face = r.cut_left(FACE);
-                ui.sender(n, rect(face.x, face.y + space::slack(NOTE, FACE) - space::APART, FACE, FACE));
-                r.cut_left(space::AFTER);
-                let mut r = r.center(r.w, m.tall - NOTE + 20.0 + TEXT);
-                let (mut top, from, menu) = (r.cut_top(20.0), chat(n), Menu::Told(n.id));
-                // Its cross is for all of the chat.
-                let (label, act) = if row.len() > 1 { (tr("Dismiss all"), Act::NotesDismiss(from.clone())) } else { (tr("Dismiss"), Act::NoteDismiss(n.id)) };
-                since(ui, &mut top, n.at, st.pointed.as_ref() == Some(&menu), label, act);
-                ui.text(&n.title, top, font::BODY, 600, c.text);
-                if m.folds {
-                    let open = st.unfolded.contains(&from);
-                    let says = if open { tr("Show less").to_string() } else { format!("{} {}", row.len() - LAST, tr("more")) };
-                    let q = r.cut_bottom(TEXT);
-                    let q = rect(q.x, q.y, ui.p.measure(&says, font::SMALL, 400).ceil() + 1.0, q.h);
-                    ui.text(&says, q, font::SMALL, 400, c.dim);
-                    let b = ui.spot(q.inset(-6.0, -1.0), &format!("{}: {says}", n.title), space::ROUND, Act::NotesFold(from));
-                    b.role = Role::Toggle(open);
-                }
-                ui.about(first, menu);
-                for line in &m.lines {
-                    if m.two {
-                        ui.para(line, r, font::BODY, c.dim);
-                    } else {
-                        ui.text(line, r.cut_top(TEXT), font::BODY, 400, c.dim);
-                    }
-                }
+        Tab::Notes => notes(ui),
+    }
+}
+/// The rows of the notifications.
+pub(super) fn notes(ui: &mut Ui) {
+    let (st, c, mut a) = (ui.st, ui.c, ui.p.area());
+    for row in st.note_rows() {
+        let (n, m) = (row[0], message(st, ui.p.shared(), &row));
+        let mut q = a.cut_top(m.tall + doing(n)).inset(0.0, space::APART);
+        let first = ui.out.spots.len();
+        ui.spot(q, &format!("{}: {}. {}", n.app, n.title, m.lines.join(". ")), space::ROUND, Act::NoteOpen(n.id));
+        let mut r = q.cut_top(m.tall - 2.0 * space::APART).inset(ROW, 0.0);
+        q.cut_top(space::SIDE);
+        super::bar::offer(ui, q.inset(ROW, 0.0), &n.later, Field::Answer(n.id), |b| Act::NoteAnswer(n.id, b));
+        let face = r.cut_left(FACE);
+        ui.sender(n, rect(face.x, face.y + space::slack(NOTE, FACE) - space::APART, FACE, FACE));
+        r.cut_left(space::AFTER);
+        let mut r = r.center(r.w, m.tall - NOTE + 20.0 + TEXT);
+        let (mut top, from, menu) = (r.cut_top(20.0), chat(n), Menu::Told(n.id));
+        // Its cross is for all of the chat.
+        let (label, act) = if row.len() > 1 { (tr("Dismiss all"), Act::NotesDismiss(from.clone())) } else { (tr("Dismiss"), Act::NoteDismiss(n.id)) };
+        since(ui, &mut top, n.at, st.pointed.as_ref() == Some(&menu), label, act);
+        ui.text(&n.title, top, font::BODY, 600, c.text);
+        if m.folds {
+            let open = st.unfolded.contains(&from);
+            let says = if open { tr("Show less").to_string() } else { format!("{} {}", row.len() - LAST, tr("more")) };
+            let q = r.cut_bottom(TEXT);
+            let q = rect(q.x, q.y, ui.p.measure(&says, font::SMALL, 400).ceil() + 1.0, q.h);
+            ui.text(&says, q, font::SMALL, 400, c.dim);
+            let b = ui.spot(q.inset(-6.0, -1.0), &format!("{}: {says}", n.title), space::ROUND, Act::NotesFold(from));
+            b.role = Role::Toggle(open);
+        }
+        ui.about(first, menu);
+        for line in &m.lines {
+            if m.two {
+                ui.para(line, r, font::BODY, c.dim);
+            } else {
+                ui.text(line, r.cut_top(TEXT), font::BODY, 400, c.dim);
             }
         }
     }
@@ -467,7 +495,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
 fn everyone_who_listens_is_named() {
     let look = smooth_platform::util::SystemLook::default();
     let mut st = State::new(Default::default(), look);
-    let ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let ctx = Ctx { apps: 10, main: None, monitor: 1, w: 1920.0, h: 1080.0 };
     let sh = smooth_compose::Gfx::fonts().unwrap();
     let quiet = size(&st, &sh, ctx).1;
     assert!(uses(&st).is_empty());

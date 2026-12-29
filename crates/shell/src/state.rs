@@ -452,6 +452,8 @@ pub struct State {
     pub toasts: Vec<Toast>,
     toasted: u32,
     pub shot: Option<Shot>,
+    /// Until when one is on its way into the pill, which stays out for it.
+    pub sinking: Option<Instant>,
     pub volume_until: Option<Instant>,
     /// The app whose volume that is, and how loud it is; `None`: all of it.
     pub volume_of: Option<(String, f32)>,
@@ -559,6 +561,7 @@ impl State {
             toasts: vec![],
             toasted: 0,
             shot: None,
+            sinking: None,
             volume_until: None,
             volume_of: None,
             hint: None,
@@ -782,7 +785,7 @@ impl State {
     }
     /// Are there notifications to show? Those of other programs are not shown over something full screen.
     pub fn notifies(&self, full: bool) -> bool {
-        self.toasts.iter().any(|t| !full || t.ours())
+        self.toasts.iter().any(|t| !full || t.ours()) || self.sinking.is_some()
     }
     /// The timer that ends first; one that is paused only if no other runs.
     pub fn timer(&self) -> Option<&Timer> {
@@ -811,9 +814,20 @@ impl State {
     pub fn unread(&self) -> usize {
         self.notes.len()
     }
-    /// Nothing to say: then the pill is not on the bar.
-    pub fn pill_rests(&self) -> bool {
-        self.pill() == Pill::Idle
+    /// What the middle of the bar is for right now, the most urgent first. The pill is there while it has something to say.
+    pub fn ongoing(&self) -> Vec<Island> {
+        let on = |i: &Island| match i {
+            Island::Pill => self.pill() != Pill::Idle,
+            Island::Music => self.track.is_some(),
+            Island::Timer => !self.timers.is_empty(),
+            Island::Notes => self.cfg.home.notifications && self.unread() > 0,
+            _ => false,
+        };
+        Island::MIDDLE.into_iter().filter(on).collect()
+    }
+    /// What waits in circles next to the one that is there in full.
+    pub fn circles(&self, main: Option<Island>) -> Vec<Island> {
+        self.ongoing().into_iter().filter(|i| Some(*i) != main).collect()
     }
     /// The list of notifications: what is in each row, the newest first.
     pub fn note_rows(&self) -> Vec<Vec<&os::notify::Note>> {

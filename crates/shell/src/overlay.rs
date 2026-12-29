@@ -61,7 +61,7 @@ pub struct Cargo {
 pub fn grows_from(st: &State, p: &Panel) -> Option<Island> {
     let i = p.island.filter(|_| !st.cfg.bar.floating_panels)?;
     // One that the user has taken off the bar can be opened in other ways. The clock is always there.
-    Some(if st.cfg.bar.order.contains(&i) { i } else { Island::Status })
+    Some(if i.central() || st.cfg.bar.order.contains(&i) { i } else { Island::Status })
 }
 
 /// The island a panel belongs to, which has the button for it.
@@ -86,9 +86,9 @@ pub const REACH: f32 = 110.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Side {
     Here,
-    /// Only the pill, because it has something to say.
+    /// Only the middle of it: the pill has something to say, or there are notifications, which go into it.
     Pill,
-    /// Nothing of it, but there are notifications, or a panel in the middle of the screen.
+    /// Nothing of it, but there is a panel in the middle of the screen.
     Bare,
     /// Nothing at all, and the window is gone too.
     Gone,
@@ -113,15 +113,15 @@ impl Side {
     pub fn of(s: Scene) -> Side {
         match s {
             _ if !s.away || s.revealed || s.used => Side::Here,
-            _ if s.news => Side::Pill,
-            _ if s.middle || s.notes => Side::Bare,
+            _ if s.news || s.notes => Side::Pill,
+            _ if s.middle => Side::Bare,
             _ => Side::Gone,
         }
     }
     pub fn shows(self, i: Island) -> bool {
         match self {
             Side::Here => true,
-            Side::Pill => i == Island::Pill,
+            Side::Pill => i.central(),
             Side::Bare | Side::Gone => false,
         }
     }
@@ -135,8 +135,6 @@ pub struct Shown {
     /// An island under the pointer while it is being dragged, and the pointer's place.
     pub held: Option<(Island, f32)>,
     pub cargo: Option<Cargo>,
-    /// The island under the pointer, and in which window.
-    pub over: Option<(isize, Island)>,
 }
 
 /// The layers of a screen, from the top.
@@ -191,14 +189,6 @@ pub struct Overlay {
     held: Option<Held>,
     region: Vec<(i32, i32, i32, i32, i32)>,
     pub side: Side,
-    /// The pill is out without the others, so it takes the middle of the screen.
-    alone: bool,
-    /// What was out of sight goes to its new place unseen.
-    unseen: bool,
-    /// The pill says something, and this is what was under the pointer when it came: it stays where it is until the pill
-    /// has gone.
-    said: bool,
-    still: Option<Island>,
     /// Islands on their way out stay as they were. From when on they can catch up, and with what.
     pub behind: Option<Instant>,
     missed: u32,
@@ -228,7 +218,7 @@ impl Overlay {
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
         let o = Overlay {
-            ctx: Ctx { apps: 0, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
+            ctx: Ctx { apps: 0, main: None, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
             scale,
             show,
@@ -259,10 +249,6 @@ impl Overlay {
             held: None,
             region: vec![],
             side: Side::Here,
-            alone: false,
-            unseen: false,
-            said: false,
-            still: None,
             behind: None,
             missed: 0,
             owed: 0,
@@ -335,24 +321,13 @@ impl Overlay {
         self.strip = None;
     }
 
-    /// Where the islands go.
-    fn places(&mut self, st: &State, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
-        let mut places = layout::around(st, &self.gfx.shared, &mut self.ctx, grown, self.still);
-        if self.alone {
-            if let Some(p) = places.iter_mut().find(|p| p.0 == Island::Pill) {
-                p.1.x = ((self.ctx.w - p.1.w) / 2.0).round();
-            }
-        }
-        places
-    }
-
     /// Paint what has changed on the islands while they were out of sight, before anybody sees them or asks where things are.
     pub fn catch_up(&mut self, st: &State, motion: Motion) -> Result<()> {
         let dirty = std::mem::take(&mut self.owed);
         if dirty == 0 {
             return Ok(());
         }
-        let places = self.places(st, None);
+        let places = layout::islands(st, &self.gfx.shared, &mut self.ctx, None);
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for (i, s) in &mut self.bar {
             if self.side.shows(*i) || !matches!(s.what, What::Island(_)) {
@@ -376,11 +351,7 @@ impl Overlay {
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
         let (panel, menu, tip) = (mine(&shown.panel), mine(&shown.menu), mine(&shown.tip));
         let grown = panel.as_ref().and_then(|p| Some((grows_from(st, p)?, views::size(st, &sh, self.ctx, &p.what))));
-        let said = !st.pill_rests();
-        if said != std::mem::replace(&mut self.said, said) {
-            self.still = shown.over.filter(|o| said && o.0 == self.input).map(|o| o.1);
-        }
-        let mut places = self.places(st, grown);
+        let mut places = layout::islands(st, &sh, &mut self.ctx, grown);
         if let Some((i, x)) = shown.held {
             if let Some(p) = places.iter_mut().find(|p| p.0 == i) {
                 p.1.x = x - p.1.w / 2.0;
@@ -401,16 +372,22 @@ impl Overlay {
             Some((i, _)) => places.iter().find(|p| p.0 == i).map(|p| p.1),
             None => panel.as_ref().filter(|p| !in_the_middle(&p.what)).map(float),
         };
-        // Without the bar they are in the middle, as the pill is, and right at the edge unless that one is there.
-        let here = self.side == Side::Here;
-        let mid = if here { layout::hang(st, &sh, ctx, &places) } else { ctx.w / 2.0 };
-        let far = if self.side.shows(Island::Pill) { layout::inset(st) } else { layout::MARGIN };
+        // They hang below the pill, and right at the edge if there is nothing of the bar.
+        let main = layout::main(ctx, &places).filter(|_| self.side.shows(Island::Pill));
+        let mid = main.map_or(ctx.w / 2.0, |r| r.cx());
+        let far = match main {
+            None if self.side != Side::Here => layout::MARGIN,
+            Some(r) if grown.is_none() => layout::inset(st).max(layout::MARGIN + r.h + layout::GAP),
+            _ => layout::inset(st),
+        };
         let below = if self.side == Side::Gone { vec![] } else { layout::stack(st, &sh, ctx, mid, far, over) };
         let edge = if bottom { (0.5, 1.0) } else { (0.5, 0.0) };
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
         let first = self.bar.is_empty();
-        let unseen = std::mem::take(&mut self.unseen);
+        // What comes up in the middle comes out of the pill, and what is over goes back into it.
+        let drop = |r: Rect| main.map(|m| Away { x: (m.cx() - r.cx()) * self.scale, y: 0.0, scale: 0.3 });
+        let settled = self.bar.iter().any(|b| b.0.central());
 
         // Some islands are only there while they have something to say. They come over the edge, the pill also alone, and go
         // back that way.
@@ -443,7 +420,7 @@ impl Overlay {
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
                     // Growing swings a little, going back does not.
                     let spring = match panel {
-                        _ if held || unseen => None,
+                        _ if held => None,
                         // It has swallowed something.
                         _ if *i == Island::Status && matches!(st.catches(self.m.id), Some(Catch::Kept(_))) => motion.bounce(),
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
@@ -466,13 +443,22 @@ impl Overlay {
                 None => {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
-                    self.bars.Children()?.InsertAtTop(&c.visual)?;
+                    let from = drop(*r).filter(|_| settled && i.central() && matches!(what, What::Island(_)));
+                    match from {
+                        Some(_) => self.bars.Children()?.InsertAtBottom(&c.visual)?,
+                        None => self.bars.Children()?.InsertAtTop(&c.visual)?,
+                    }
                     let alone = self.side == Side::Pill;
                     let comes = !first && self.side.shows(*i) && (alone || matches!(what, What::Island(_)));
-                    if comes {
+                    if let Some(from) = from.filter(|_| comes) {
+                        c.stow()?;
+                        s.glass.show()?;
+                        c.enter(from, motion.emerge(1.0), Duration::ZERO, motion.content_out())?;
+                    } else if comes {
                         rises.push((*i, r.cx()));
-                    }
-                    if first || comes || !self.side.shows(*i) {
+                        c.stow()?;
+                        s.glass.show()?;
+                    } else if first || !self.side.shows(*i) {
                         c.stow()?;
                         s.glass.show()?;
                     } else {
@@ -486,7 +472,8 @@ impl Overlay {
         for (i, s) in old {
             let c = self.carriers.iter().position(|c| c.0 == i).map(|k| self.carriers.remove(k).1);
             if let Some(c) = c.as_ref().filter(|c| self.side.shows(i) && matches!(s.what, What::Island(_)) && c.leaving().is_none()) {
-                c.leave(Away { x: 0.0, y: self.beyond(st), scale: 0.3 }, motion.sink(), Duration::ZERO, motion.sinking())?;
+                let to = drop(s.rect).filter(|_| i.central()).unwrap_or(Away { x: 0.0, y: self.beyond(st), scale: 0.3 });
+                c.leave(to, motion.sink(), Duration::ZERO, motion.sinking())?;
             }
             let sinks = c.as_ref().is_some_and(|c| c.leaving().is_some());
             s.glass.pop_out(if sinks { motion.sinking() } else { motion.popover() })?;
@@ -503,6 +490,13 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         let mut old = std::mem::take(&mut self.notes);
+        // From a notification to the middle of an island, or of the first that is there.
+        let into = |s: Rect, all: &[Island]| {
+            let r = all.iter().find_map(|i| places.iter().find(|p| p.0 == *i))?.1;
+            let up = if bottom { r.cy() - s.bottom() } else { r.cy() - s.y };
+            Some(Away { x: (r.cx() - s.cx()) * self.scale, y: up * self.scale, scale: 0.12 })
+        };
+        let pill = ctx.main.filter(|_| main.is_some());
         let (none, over) = (old.is_empty(), Away { x: 0.0, y: self.beyond(st), scale: 0.3 });
         for (k, r) in &below {
             let what = What::Note(*k);
@@ -517,10 +511,10 @@ impl Overlay {
                     let c = Carrier::new(&self.gfx, &s.glass)?;
                     self.bars.Children()?.InsertAtBottom(&c.visual)?;
                     if none && self.notes.is_empty() {
-                        // The first one comes over the edge.
+                        // The first one comes out of the pill, or over the edge if there is none.
                         c.stow()?;
                         s.glass.show()?;
-                        c.enter(over, motion.emerge(1.0), Duration::ZERO, motion.content_out())?;
+                        c.enter(pill.and_then(|i| into(*r, &[i])).unwrap_or(over), motion.emerge(1.0), Duration::ZERO, motion.content_out())?;
                     } else {
                         // Out from behind the one before it.
                         s.glass.pop_in((r.cx() * self.scale, if bottom { r.bottom() } else { r.y } * self.scale), motion.popover())?;
@@ -531,14 +525,11 @@ impl Overlay {
             self.notes.push((*k, s, c, id));
         }
         for (_, s, c, id) in old {
-            // One that stays in the list goes into the clock, which leads there. Without the bar the last ones go back over
-            // the edge. What was dismissed just goes.
-            let to = if here {
-                let clock = if bottom { ctx.h - s.rect.bottom() } else { s.rect.y } - layout::MARGIN - views::bar::H / 2.0;
-                let into = Away { x: (mid - s.rect.cx()) * self.scale, y: clock * if bottom { self.scale } else { -self.scale }, scale: 0.12 };
-                st.notes.iter().any(|n| n.id == id).then_some(into)
-            } else {
-                below.is_empty().then_some(over)
+            // One that stays in the list goes into the circle that leads there, or into the pill. What was dismissed just goes.
+            let stays = st.notes.iter().any(|n| n.id == id);
+            let to = match pill {
+                Some(i) => into(s.rect, &[Island::Notes, i]).filter(|_| stays),
+                None => below.is_empty().then_some(over),
             };
             if let Some(to) = to {
                 c.leave(to, motion.sink(), Duration::ZERO, motion.sinking())?;
@@ -857,15 +848,16 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let x = from.unwrap_or(self.ctx.w / 2.0);
         let dy = self.beyond(st);
-        // The pill alone comes out from below itself.
-        let far = |r: Rect| if self.alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
+        // The middle alone comes out from below itself.
+        let alone = list.iter().all(|l| l.0.central());
+        let far = |r: Rect| if alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
         let (first, last) = list.iter().map(|l| far(l.1.rect)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
         let mut longest = Duration::ZERO;
         for (i, s, c, on) in list {
             let f = far(s.rect);
             // Gathered under the pointer, from where they spread out.
-            let pull = if self.alone { 0.0 } else { ((x - s.rect.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
+            let pull = if alone { 0.0 } else { ((x - s.rect.cx()) * 0.24).clamp(-150.0, 150.0) * self.scale };
             // What grows from less swings further, so the place of the pointer stands out.
             let near = (1.0 - f / 600.0).max(0.0);
             let there = Away { x: pull, y: dy, scale: 0.66 - 0.36 * near };
@@ -893,11 +885,6 @@ impl Overlay {
         let was = std::mem::replace(&mut self.side, side);
         if was == side {
             return;
-        }
-        if side.shows(Island::Pill) {
-            let alone = side == Side::Pill;
-            self.unseen |= !was.shows(Island::Pill) && self.alone != alone;
-            self.alone = alone;
         }
         let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
         if side == Side::Gone {
@@ -1119,8 +1106,14 @@ mod tests {
         for floating in [false, true, false] {
             st.cfg.bar.floating_panels = floating;
             let from = |st: &State, w: What| grows_from(st, &Panel::new(w, 1, Rect::default()));
-            for (what, i) in [(What::Start, Island::Apps), (What::Home, Island::Status), (What::Weather, Island::Status), (What::Music, Island::Music), (What::Widget(Island::System), Island::System)]
-            {
+            for (what, i) in [
+                (What::Start, Island::Apps),
+                (What::Home, Island::Status),
+                (What::Weather, Island::Status),
+                (What::Music, Island::Music),
+                (What::Widget(Island::Notes), Island::Notes),
+                (What::Widget(Island::System), Island::System),
+            ] {
                 assert_eq!(from(&st, what), (!floating).then_some(i));
             }
             assert_eq!(from(&st, What::Settings(Page::Look)), None);
@@ -1141,8 +1134,7 @@ mod tests {
         assert_eq!(Side::of(Scene { used: true, news: true, ..away }), Side::Here);
         assert_eq!(Side::of(Scene { news: true, middle: true, ..away }), Side::Pill);
         assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Bare);
-        assert_eq!(Side::of(Scene { notes: true, ..away }), Side::Bare);
-        assert_eq!(Side::of(Scene { notes: true, news: true, ..away }), Side::Pill);
-        assert!(Side::Pill.shows(Island::Pill) && !Side::Pill.shows(Island::Apps));
+        assert_eq!(Side::of(Scene { notes: true, ..away }), Side::Pill, "they go into it");
+        assert!(Side::Pill.shows(Island::Pill) && Side::Pill.shows(Island::Music) && !Side::Pill.shows(Island::Apps));
     }
 }

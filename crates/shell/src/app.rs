@@ -54,6 +54,8 @@ pub enum Tick {
     Windows,
     /// Is anything covering a screen?
     Look,
+    /// Another window has come to the front.
+    Raise,
     Cover,
     Tip,
     /// A device has stayed away.
@@ -473,10 +475,6 @@ impl App {
     }
 
     fn refresh(&mut self, dirty: u32) {
-        self.shown.over = match self.kept.as_ref().map(|k| k.at()).or(self.hover) {
-            Some((h, Slot::Bar(i), _)) => Some((h, i)),
-            _ => None,
-        };
         let mut failed = false;
         for s in &mut self.screens {
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
@@ -574,7 +572,7 @@ impl App {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
-        let ends = [self.st.volume_until, self.st.hint.as_ref().map(|h| h.until), self.st.told().iter().map(|t| t.until).min(), self.st.shot.map(|s| s.until)];
+        let ends = [self.st.volume_until, self.st.hint.as_ref().map(|h| h.until), self.st.told().iter().map(|t| t.until).min(), self.st.sinking, self.st.shot.map(|s| s.until)];
         if let Some(t) = ends.into_iter().flatten().min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -642,6 +640,7 @@ impl App {
                     self.after(Tick::Look, 10_000);
                 }
             }
+            Tick::Raise => self.raise(),
             Tick::Cover => taskbar::cover_again(),
             Tick::Gone => self.devices_gone(),
             Tick::Tip => self.show_tip(),
@@ -844,14 +843,18 @@ impl App {
         }
         if ACTIVATED.contains(&code) {
             self.activated();
-            for s in &self.screens {
-                // A tray app's own popup must be free to appear over Quick settings.
-                if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
-                    s.raise();
-                }
-            }
+            self.raise();
         }
         self.after(Tick::Windows, 40);
+    }
+    /// Go above the windows that stay on top as well, or the pointer would not find the edge there.
+    fn raise(&self) {
+        for s in &self.screens {
+            // A tray app's own popup must be free to appear over Quick settings.
+            if !self.tray_menu.as_ref().is_some_and(|menu| menu.input == s.input) {
+                s.raise();
+            }
+        }
     }
 
     /// Something was heard. Each kind has its place in one of the files next to this one.
@@ -947,6 +950,8 @@ impl App {
             wins::Change::Foreground => {
                 self.tray_foreground(false);
                 self.after(Tick::Look, 60);
+                // It goes above the others only after this is said.
+                self.after(Tick::Raise, 60);
                 // The key does not get to us from a program with more rights than ours, and Windows answers it.
                 if keys::WIN.load(Relaxed) && wins::start_menu(wins::foreground()) {
                     // It does not always close because another window comes to the front.
@@ -1207,7 +1212,7 @@ impl App {
             // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
-            let pointed = s.side == Side::Pill && s.island(Island::Pill).is_some() && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(i), _)) if w == s.input && i.central());
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
@@ -1269,7 +1274,7 @@ impl App {
 
     /// Is the bar or a panel on show?
     fn seen(&self) -> bool {
-        self.visible && (self.shown.panel.is_some() || self.screens.iter().any(|s| s.side == Side::Here))
+        self.visible && (self.shown.panel.is_some() || self.screens.iter().any(|s| s.side.shows(Island::Pill)))
     }
     /// Is there anyone to see the time, or anything that waits for it? `demand` starts it again.
     fn needs_clock(&self) -> bool {

@@ -129,7 +129,7 @@ mod tests {
     fn every_player_has_its_own_place() {
         let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
-        let ctx = Ctx { apps: 0, monitor: 0, w: 1920.0, h: 1080.0 };
+        let ctx = Ctx { apps: 0, main: None, monitor: 0, w: 1920.0, h: 1080.0 };
         let empty = size(&st, ctx).1;
         for (key, app, title, playing) in
             [(1, "x", "Song", true), (2, "y", "Video", false), (3, "z", "", true), (4, "w", "", false), (5, "x", "", true), (6, "x", "Before", false), (7, "y", "Before", false)]

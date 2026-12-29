@@ -26,20 +26,22 @@ player offers to Windows when it can match the app to a single media session.
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
 three speeds.
 
-**The music** has its own place, with a live sound wave and a button to pause it. A click opens
-every app that has something to play, each with its own buttons.
+**The pill** has the middle of the screen and shows what matters now: the next event, or else the music, a timer, the notifications. The
+next two wait in circles beside it, and with more than that the second one says how many. Each opens where it is. What has just happened, such as a
+device that came or went, takes the pill for a few seconds. Nothing else on the bar moves for any of that, and with nothing to tell the pill leaves.
 
-**The pill** next to it shows what matters now: the next event, a volume change, a device that came or went. With nothing to tell it leaves the
-bar, unless the stash is on: then it stays, to drop things on. The clock has a dot next to it while there are notifications, and opens the home panel:
+**The music** has a live sound wave and a button to pause it. A click opens every app that has something to play, each with its own buttons.
+
+**The clock** opens the home panel:
 
 - timers, also with do not disturb;
-- stash: your last screenshots, and the files and texts you dropped on the pill, ready to be dragged out again into any program;
+- stash: your last screenshots, and the files and texts you dropped on the clock, ready to be dragged out again into any program;
 - notifications, one row for each chat with its last three messages until you unfold it, and a calendar with the events of the addresses you add.
 
 Drag the cards and the tabs to arrange them. The tiles of the quick settings move the same way.
 Start shows what is pinned in the Start menu of Windows; with *Same pins as Windows* switched off it has pins of its own, which can be moved too.
 
-**Notifications** appear one below the other under the bar, with their buttons and a field to answer. They are in line with the clock, and go into it when their time is over: the panel behind it keeps them, and they can still be answered there if their program allows it. While the bar is hidden they are at the edge, in the middle of the screen.
+**Notifications** appear one below the other under the bar, with their buttons and a field to answer. They come out of the pill and go back into it when their time is over: it keeps them, and they can still be answered there if their program allows it. While the bar is hidden the pill comes out with them.
 
 **A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the stash if you need it later.

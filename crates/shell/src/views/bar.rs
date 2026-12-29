@@ -15,6 +15,8 @@ use std::rc::Rc;
 
 /// Every island is as tall as the others, the pill included.
 pub const H: f32 = 40.0;
+/// How tall the pill is for as long as it tells what has just happened.
+const TALL: f32 = 60.0;
 pub const SLOT: f32 = 42.0;
 /// How wide the bar below an app is that shows how far something is.
 const FAR: f32 = 28.0;
@@ -25,22 +27,20 @@ const END: f32 = 6.0;
 const EDGE: f32 = 15.0;
 /// How large the sign is with which the pill begins.
 const SIGN: f32 = space::GLYPH;
-/// The button for the desktop, and what is behind it.
-const DESKTOP: (f32, f32) = (14.0, 28.0);
-const EDGEWISE: f32 = 4.0;
+/// The button for the desktop is the end of its island, so that what is before it is hardly further from there than without.
+const DESKTOP: f32 = 12.0;
 /// How far the buttons of a notification are from its edge.
 const AROUND: f32 = 14.0;
 /// How wide it is at least when it can be answered.
 const REPLY: f32 = 360.0;
 /// How tall a notification is, without its buttons.
 const TOAST: f32 = 62.0;
-/// How tall a number is that says how much is waiting.
+/// How tall the number is that says how much is in the stash.
 const BUBBLE: f32 = 18.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
-/// The picture of a screenshot in the pill.
-const SHOT_H: f32 = 30.0;
-const SHOT_GAP: f32 = 5.0;
+/// The picture of what has just happened, such as a screenshot.
+const SHOT_H: f32 = 44.0;
 pub const SHOT_ROUND: f32 = SHOT_H * space::ICON;
 /// How far the cover of another player looks out from behind.
 const PEEK: f32 = 16.0;
@@ -52,8 +52,6 @@ struct Flow<'u, 'a, 'p> {
     c: Palette,
     x: f32,
     h: f32,
-    /// Where the last button begins, if there are several.
-    last: f32,
 }
 impl<'a, 'p> Flow<'_, 'a, 'p> {
     fn add(&mut self, w: f32, f: impl FnOnce(&mut Ui<'a, 'p>, Rect)) {
@@ -87,14 +85,27 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
 }
 
 pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: H, last: 0.0 };
+    if circle(ctx, i) {
+        return (H, H);
+    }
+    let h = if i == Island::Pill && matches!(st.pill(), Pill::Hint | Pill::Shot) { TALL } else { H };
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
-    let Some(c) = st.catches(ctx.monitor).filter(|_| i == Island::Status) else { return (f.x.ceil(), H) };
+    let Some(c) = st.catches(ctx.monitor).filter(|_| i == Island::Status) else { return (f.x.ceil(), h) };
     // It opens up the closer it gets, and the others make room. It is never smaller than it was.
     let mut g = Flow { x: 0.0, ..f };
     let usual = f.x;
     catch(&mut g, c);
     (usual.max(g.x).ceil() + 64.0 * c.open(), H + 16.0 * c.open())
+}
+/// Something else has the middle, so this one is only a circle.
+pub fn circle(ctx: Ctx, i: Island) -> bool {
+    i.central() && ctx.main.is_some_and(|m| m != i)
+}
+/// The second circle stands for all that is left, if there is more: how much that is.
+pub fn more(st: &State, ctx: Ctx, i: Island) -> Option<usize> {
+    let all = st.circles(ctx.main);
+    (circle(ctx, i) && all.len() > 2 && all[1] == i).then(|| all.len() - 1)
 }
 /// What the island of the clock says instead while something is dragged there.
 fn catch(f: &mut Flow, to: &Catch) {
@@ -114,12 +125,6 @@ fn catch(f: &mut Flow, to: &Catch) {
         f.add(w, |ui, r| ui.text(name, r, font::SMALL, 400, c.dim));
     }
     f.gap(EDGE);
-}
-/// The middle of the clock, from the left end of its island.
-pub fn clock(st: &State, sh: &Shared, ctx: Ctx) -> f32 {
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: H, last: 0.0 };
-    island(&mut f, st, ctx, Island::Status);
-    (f.last + f.x - END) / 2.0
 }
 fn note_height(t: &Toast) -> f32 {
     TOAST + offer_height(&t.note.offer)
@@ -148,7 +153,7 @@ pub(super) fn offer(ui: &mut Ui, mut a: Rect, o: &Offer, f: Field, press: impl F
     }
 }
 pub fn note_size(st: &State, sh: &Shared, t: &Toast) -> (f32, f32) {
-    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: TOAST, last: 0.0 };
+    let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h: TOAST };
     note(&mut f, t);
     (f.x.ceil(), note_height(t))
 }
@@ -158,7 +163,7 @@ pub fn draw_note(ui: &mut Ui, key: u32) {
     let (a, c, (label, act)) = (ui.p.area(), ui.c, note_opens(t));
     ui.spot(a, &label, super::radius(&What::Note(key), a.h), act);
     let sh = ui.p.shared();
-    note(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h: TOAST, last: 0.0 }, t);
+    note(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h: TOAST }, t);
 }
 fn note_opens(t: &Toast) -> (String, Act) {
     (format!("{}: {}. {}", t.note.app, t.note.title, t.note.body), Act::NoteOpen(t.note.id))
@@ -170,25 +175,26 @@ pub fn draw(ui: &mut Ui, i: Island) {
         let a = ui.p.area();
         ui.spot(a, tr("Stash"), super::radius(&What::Island(i), a.h), Act::Toggle(What::Home));
         // In the middle of the place it has made.
-        let mut f = Flow { ui: None, sh, c, x: 0.0, h, last: 0.0 };
+        let mut f = Flow { ui: None, sh, c, x: 0.0, h };
         catch(&mut f, to);
         let x = ((a.w - f.x) / 2.0).round();
-        return catch(&mut Flow { ui: Some(ui), sh, c, x, h, last: 0.0 }, to);
+        return catch(&mut Flow { ui: Some(ui), sh, c, x, h }, to);
     }
-    if let Some(whole) = whole(st, i) {
+    if let Some(whole) = whole(st, ctx, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, super::radius(&What::Island(i), a.h), whole.1);
         s.detail = detail(st, i);
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, or without all of them, it says them when pointed at.
         s.tip = match i {
+            _ if circle(ctx, i) => Some(s.label.clone()),
             Island::System | Island::Batteries => Some(s.detail.clone()),
             Island::Ai if st.cfg.ai.detail != Detail::Names => Some(s.detail.clone()),
-            Island::Music if music(&mut Flow { ui: None, sh, c, x: 0.0, h, last: 0.0 }, st) => Some(s.label.clone()),
+            Island::Music if music(&mut Flow { ui: None, sh, c, x: 0.0, h }, st) => Some(s.label.clone()),
             _ => None,
         };
     }
-    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h, last: 0.0 }, st, ctx, i);
+    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
 }
 
 /// What the icons in the corner stand for.
@@ -268,7 +274,10 @@ fn detail(st: &State, i: Island) -> String {
 }
 
 /// Islands that are one big button: what they are called and what they open.
-fn whole(st: &State, i: Island) -> Option<(String, Act)> {
+fn whole(st: &State, ctx: Ctx, i: Island) -> Option<(String, Act)> {
+    if let Some(n) = more(st, ctx, i) {
+        return Some((format!("{n} {}", tr("more")), Act::Toggle(What::Home)));
+    }
     let w = |s: &'static str| Some((tr(s).to_string(), Act::Toggle(What::Widget(i))));
     match i {
         Island::Pill => Some(match st.pill() {
@@ -280,6 +289,7 @@ fn whole(st: &State, i: Island) -> Option<(String, Act)> {
         }),
         Island::Music => Some((st.track.as_ref().map(|t| if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) })?, Act::Toggle(What::Music))),
         Island::Timer => Some((if st.timer()?.focus { tr("Do not disturb") } else { tr("Timer") }.to_string(), Act::Toggle(What::Widget(i)))),
+        Island::Notes => w("Notifications"),
         Island::System => w("System"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -431,6 +441,9 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
 
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
+    if circle(ctx, i) {
+        return f.add(H, |ui, r| round(ui, r, i));
+    }
     let day = Date::of(st.now);
     match i {
         Island::Pill => return pill(f, st),
@@ -440,6 +453,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Apps => return apps(f, st, ctx),
         Island::Timer => return timer(f, st),
+        Island::Notes => return notes(f, st),
         Island::Batteries => {
             for (n, (d, b)) in charged(st).enumerate() {
                 if n == 0 {
@@ -470,7 +484,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             tray(f, st, ctx);
             let chunk = |f: &mut Flow, label: &str, detail: String, says: Vec<(String, Menu)>, act: Act, draw: &mut dyn FnMut(&mut Flow, &mut Vec<f32>)| {
                 let from = f.x;
-                f.last = from;
                 let mut cuts = vec![];
                 // The clickable area goes under what is drawn, so reserve it first.
                 f.gap(9.0);
@@ -520,13 +533,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             let uses = super::home::uses(st);
             // Only for what the panel behind it shows.
-            let waiting = [
-                (tr("Notifications"), if st.cfg.home.notifications { st.unread() } else { 0 }, Menu::notifications(), c.accent, c.on_accent),
-                (tr("Stash"), if st.cfg.home.stash { st.stash.items.len() } else { 0 }, Menu::Clock, c.track, c.text),
-            ];
-            let waiting: Vec<_> = waiting.into_iter().filter(|w| w.1 > 0).collect();
+            let kept = Some(st.stash.items.len()).filter(|n| st.cfg.home.stash && *n > 0);
             let date = smooth_core::i18n::capital(&smooth_core::i18n::long_date(day));
-            let says = uses.iter().map(|u| (format!("{}: {}", u.2, u.3), u.4.clone())).chain([(date, Menu::Clock)]).chain(waiting.iter().map(|w| (format!("{}: {}", w.0, w.1), w.2.clone()))).collect();
+            let says = uses.iter().map(|u| (format!("{}: {}", u.2, u.3), u.4.clone())).chain([(date, Menu::Clock)]).chain(kept.map(|n| (format!("{}: {n}", tr("Stash")), Menu::Clock))).collect();
             chunk(f, tr("Home"), now, says, Act::Toggle(What::Home), &mut |f, cuts| {
                 for (glyph, color, ..) in &uses {
                     f.icon(*glyph, SIGN, *color);
@@ -537,25 +546,24 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.sized(&time, &time.replace(|c: char| c.is_ascii_digit(), "0"), font::BODY, 600, c.text);
                 f.gap(7.0);
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), font::BODY, 400, c.dim);
-                for (_, n, _, ground, ink) in &waiting {
-                    let n = if *n > 99 { "99+".into() } else { n.to_string() };
+                if let Some(n) = kept {
+                    let n = if n > 99 { "99+".into() } else { n.to_string() };
                     between(f, cuts, 7.0);
                     // Round with one digit, longer with more.
                     let w = (f.sh.measure(&n, font::TINY, 600, None).0 + 10.0).max(BUBBLE).ceil();
                     f.add(w, |ui, r| {
                         let r = r.center(w, BUBBLE);
-                        ui.p.fill(r, BUBBLE / 2.0, *ground);
-                        ui.p.middle(&n, r, Ui::style(font::TINY, 600, *ink, Align::Center));
+                        ui.p.fill(r, BUBBLE / 2.0, c.track);
+                        ui.p.middle(&n, r, Ui::style(font::TINY, 600, c.text, Align::Center));
                     });
                 }
             });
             if st.cfg.bar.show_desktop {
                 // Nothing to see until it is pointed at, like that of Windows.
-                f.add(DESKTOP.0, |ui, r| {
+                f.add(DESKTOP, |ui, r| {
                     let label = tr("Show desktop");
-                    ui.spot(r.center(DESKTOP.0, DESKTOP.1), label, space::ROUND, Act::ShowDesktop).tip = Some(label.into());
+                    ui.spot(r, label, 0.0, Act::ShowDesktop).tip = Some(label.into());
                 });
-                f.gap(EDGEWISE);
             } else {
                 f.gap(END);
             }
@@ -736,18 +744,85 @@ pub fn music_color(st: &State) -> Color {
 }
 /// Two lines of text in the pill.
 fn lines(r: Rect) -> (Rect, Rect) {
-    (rect(r.x, 3.0, r.w, 18.0), rect(r.x, 20.0, r.w, 16.0))
+    (rect(r.x, r.cy() - 17.0, r.w, 18.0), rect(r.x, r.cy(), r.w, 16.0))
+}
+/// What there is to see of an island that is a circle.
+fn round(ui: &mut Ui, r: Rect, i: Island) {
+    let (st, c) = (ui.st, ui.c);
+    let count = |ui: &Ui, s: &str| ui.p.middle(s, r, Ui::style(font::BODY, 600, c.text, Align::Center));
+    match i {
+        _ if more(st, ui.ctx, i).is_some_and(|n| {
+            count(ui, &format!("+{n}"));
+            true
+        }) => {}
+        Island::Music => cover(ui, r.center(26.0, 26.0)),
+        Island::Timer => {
+            if let Some(t) = st.timer() {
+                dial(ui, r, t);
+            }
+        }
+        Island::Notes => count(ui, &st.unread().min(99).to_string()),
+        _ => ui.glyph(if matches!(st.pill(), Pill::Next(_)) { g::CALENDAR } else { volume_glyph(st) }, r, SIGN, c.text),
+    }
+}
+/// The cover of the song on the bar, or the app that plays it.
+fn cover(ui: &mut Ui, r: Rect) {
+    match (&ui.st.cover, &ui.st.track) {
+        (Some(k), _) => ui.p.image(&k.1, r, r.h * space::ICON, 1.0),
+        (_, Some(t)) => ui.picture(&IconRef::App(t.app.clone()), r),
+        _ => {}
+    }
+}
+/// The ring of a timer, with its sign.
+fn dial(ui: &mut Ui, r: Rect, t: &Timer) {
+    let c = ui.c;
+    ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, t.left().as_secs_f32() / t.total.max(1) as f32, timer_color(&c, t), c.track);
+    ui.glyph(if t.focus { g::FOCUS } else { g::TIMER }, r, space::MINOR, c.dim);
+}
+/// What waits in the list: the newest if it is alone, or else how many there are.
+fn notes(f: &mut Flow, st: &State) {
+    let (c, Some(n)) = (f.c, st.notes.first()) else { return };
+    f.lead(26.0);
+    f.add(26.0, |ui, r| ui.sender(n, r.center(26.0, 26.0)));
+    f.gap(space::GAP);
+    let count = plural(st.unread() as u64, "notification", "notifications", ["powiadomienie", "powiadomienia", "powiadomień"], ["notificación", "notificaciones"]);
+    let alone = st.unread() == 1 && !n.title.is_empty();
+    let title = if alone { &n.title } else { &count };
+    let w = f.sh.measure(title, font::BODY, 600, None).0.min(140.0).ceil() + 1.0;
+    f.add(w, |ui, r| ui.text(title, r, font::BODY, 600, c.text));
+    if alone && !n.body.is_empty() {
+        let body = n.body.replace('\n', " ");
+        f.gap(8.0);
+        let w = f.sh.measure(&body, font::SMALL, 400, None).0.min(90.0).ceil() + 1.0;
+        f.add(w, |ui, r| ui.text(&body, r, font::SMALL, 400, c.dim));
+    }
+    f.gap(EDGE);
+}
+/// What has just happened: a picture, and next to it what it is and more about that.
+fn news(f: &mut Flow, wide: f32, picture: impl FnOnce(&mut Ui, Rect), title: &str, more: &str) {
+    let c = f.c;
+    f.lead(SHOT_H);
+    f.add(wide, |ui, r| picture(ui, r.center(wide, SHOT_H)));
+    f.gap(space::AFTER);
+    let w = f.sh.measure(title, font::BODY, 600, None).0.max(f.sh.measure(more, font::SMALL, 400, None).0).min(200.0).ceil() + 2.0;
+    f.add(w, |ui, r| {
+        let (top, below) = if more.is_empty() { (r, r) } else { lines(r) };
+        ui.text(title, top, font::BODY, 600, c.text);
+        ui.text(more, below, font::SMALL, 400, c.dim);
+    });
+    f.gap(EDGE);
 }
 
 /// Where the picture of a screenshot sits in the pill.
 pub fn shot_place(st: &State) -> Option<Rect> {
     let p = st.stash.get(st.shot?.id)?.picture?;
-    let w = (SHOT_H * p.w as f32 / p.h.max(1) as f32).clamp(SHOT_H, 64.0).round();
-    Some(rect(SHOT_GAP, (H - SHOT_H) / 2.0, w, SHOT_H))
+    let w = (SHOT_H * p.w as f32 / p.h.max(1) as f32).clamp(SHOT_H, 80.0).round();
+    let around = (TALL - SHOT_H) / 2.0;
+    Some(rect(around, around, w, SHOT_H))
 }
 
 /// The colour of the ring around a timer. It has another one in the last minute.
-pub fn timer_color(c: &Palette, t: &crate::state::Timer) -> Color {
+pub fn timer_color(c: &Palette, t: &Timer) -> Color {
     match t.left().as_secs() {
         _ if t.paused.is_some() => c.dim,
         0..=59 => c.warn,
@@ -759,10 +834,7 @@ fn timer(f: &mut Flow, st: &State) {
     let (c, Some(t)) = (f.c, st.timer()) else { return };
     let left = t.left().as_secs_f32();
     f.lead(28.0);
-    f.add(28.0, |ui, r| {
-        ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, left / t.total.max(1) as f32, timer_color(&c, t), c.track);
-        ui.glyph(if t.focus { g::FOCUS } else { g::TIMER }, r, space::MINOR, c.dim);
-    });
+    f.add(28.0, |ui, r| dial(ui, r, t));
     f.gap(7.0);
     // The room of as many digits as there are now, so that what follows stays close.
     let now = countdown(left.ceil() as i64);
@@ -818,10 +890,7 @@ fn music(f: &mut Flow, st: &State) -> bool {
             }
         }
         on_top(ui, main, behind.first());
-        match &st.cover {
-            Some(k) => ui.p.image(&k.1, main, main.h * space::ICON, 1.0),
-            None => ui.picture(&IconRef::App(t.app.clone()), main),
-        }
+        cover(ui, main);
     });
     if others.len() > more {
         // Those whose cover has no place here.
@@ -935,9 +1004,7 @@ fn pill(f: &mut Flow, st: &State) {
         }
         Pill::Shot => {
             let Some((shot, item, place)) = st.shot.and_then(|s| Some((s, st.stash.get(s.id)?, shot_place(st)?))) else { return };
-            f.gap(SHOT_GAP);
-            f.add(place.w, |ui, r| {
-                let r = r.center(place.w, place.h);
+            let picture = |ui: &mut Ui, r: Rect| {
                 match item.face().and_then(|p| st.icon(&format!("{}{p}", crate::icons::BIG))) {
                     Some(b) if !shot.away => {
                         ui.p.image(&b, r, SHOT_ROUND, 1.0);
@@ -946,39 +1013,20 @@ fn pill(f: &mut Flow, st: &State) {
                     // Its place, until it is there.
                     _ => ui.p.fill(r, SHOT_ROUND, c.track),
                 }
-            });
-            f.gap(space::GAP);
-            let (title, sub) = (tr("Screenshot"), tr("Drag it anywhere"));
-            let w = f.sh.measure(title, font::BODY, 600, None).0.max(f.sh.measure(sub, font::SMALL, 400, None).0).ceil() + 2.0;
-            f.add(w, |ui, r| {
-                let (top, bottom) = lines(r);
-                ui.text(title, top, font::BODY, 600, c.text);
-                ui.text(sub, bottom, font::SMALL, 400, c.dim);
-            });
-            f.gap(EDGE);
+            };
+            news(f, place.w, picture, tr("Screenshot"), tr("Drag it anywhere"));
         }
         Pill::Volume => volume(f, st),
         Pill::Hint => {
             let Some(h) = &st.hint else { return };
-            match st.cover.as_ref().filter(|_| matches!(h.act, Act::Toggle(What::Music))) {
-                Some(cover) => {
-                    f.lead(26.0);
-                    f.add(26.0, |ui, r| ui.p.image(&cover.1, r.center(26.0, 26.0), 26.0 * space::ICON, 1.0));
-                }
+            let picture = |ui: &mut Ui, r: Rect| match st.cover.as_ref().filter(|_| matches!(h.act, Act::Toggle(What::Music))) {
+                Some(cover) => ui.p.image(&cover.1, r, SHOT_ROUND, 1.0),
                 None => {
-                    f.lead(SIGN);
-                    f.icon(h.glyph, SIGN, c.text);
+                    ui.p.fill(r, SHOT_ROUND, c.track);
+                    ui.glyph(h.glyph, r, space::MAJOR, c.text);
                 }
-            }
-            f.gap(space::GAP);
-            let w = f.sh.measure(&h.text, font::BODY, 600, None).0.min(240.0).ceil() + 1.0;
-            f.add(w, |ui, r| ui.text(&h.text, r, font::BODY, 600, c.text));
-            if !h.more.is_empty() {
-                f.gap(8.0);
-                let w = f.sh.measure(&h.more, font::SMALL, 400, None).0.min(140.0).ceil() + 1.0;
-                f.add(w, |ui, r| ui.text(&h.more, r, font::SMALL, 400, c.dim));
-            }
-            f.gap(EDGE);
+            };
+            news(f, SHOT_H, picture, &h.text, &h.more);
         }
         Pill::Next(i) => {
             let e = &st.events[i];
@@ -986,7 +1034,7 @@ fn pill(f: &mut Flow, st: &State) {
             f.lead(SIGN);
             f.icon(g::CALENDAR, SIGN, c.dim);
             f.gap(space::GAP);
-            let w = f.sh.measure(&e.title, font::BODY, 600, None).0.min(210.0).ceil() + 1.0;
+            let w = f.sh.measure(&e.title, font::BODY, 600, None).0.min(150.0).ceil() + 1.0;
             f.add(w, |ui, r| ui.text(&e.title, r, font::BODY, 600, c.text));
             f.gap(8.0);
             f.text(&if min > 0 { format!("{} {}", tr("in"), smooth_core::date::span(min * 60)) } else { tr("now").to_string() }, font::SMALL, 400, c.dim);

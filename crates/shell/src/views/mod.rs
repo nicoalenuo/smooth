@@ -71,6 +71,8 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Music) => MEDIA | PLAYERS | ICONS,
         What::Island(I::Timer) => TIMER,
         What::Widget(I::Timer) => TIMER | EDIT | VIEW,
+        What::Island(I::Notes) => NOTES | ICONS,
+        What::Widget(I::Notes) => NOTES | ICONS | CLOCK | EDIT | VIEW,
         What::Island(I::Status) => CLOCK | NOTES | NET | SOUND | POWER | WEATHER | PRIVACY | TRAY | ICONS | LISTS,
         What::Island(I::Batteries) => NET,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
@@ -120,9 +122,10 @@ pub fn change(old: &Key, new: &Key) -> Change {
     }
 }
 
-pub fn key(st: &State, w: &What) -> Key {
+pub fn key(st: &State, ctx: Ctx, w: &What) -> Key {
     use smooth_core::config::Island as I;
     let (shell, content) = match w {
+        What::Island(i) if bar::circle(ctx, *i) => (format!("circle{i:?}{:?}", bar::more(st, ctx, *i)), String::new()),
         What::Island(I::Pill) => (
             match st.pill() {
                 Pill::Shot => format!("s{}", st.shot.map_or(0, |s| s.id)),
@@ -153,6 +156,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Start => start::size(st, ctx),
         What::Shot => clips::shot_size(st),
         What::Quick(q) => quick::size(st, ctx, *q),
+        What::Widget(smooth_core::config::Island::Notes) => home::notes_size(st, sh, ctx),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
@@ -177,6 +181,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Start => start::draw(ui),
         What::Shot => clips::shot(ui),
         What::Quick(q) => quick::draw(ui, *q),
+        What::Widget(smooth_core::config::Island::Notes) => home::draw_notes(ui),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),
         What::Tip(t) => ui.center(t, ui.p.area().inset(6.0, 0.0), font::SMALL, 400, ui.c.text),
@@ -193,6 +198,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Start => start::body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
+        What::Widget(smooth_core::config::Island::Notes) => home::notes(ui),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}
     }
@@ -205,6 +211,7 @@ mod tests {
     fn only_the_list_changes_under_the_same_chrome() {
         let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
+        let key = |st: &State, w: &What| key(st, Ctx { apps: 0, main: None, monitor: 0, w: 1920.0, h: 1080.0 }, w);
         let home = key(&st, &What::Home);
         st.tab = Tab::Stash;
         let notes = key(&st, &What::Home);

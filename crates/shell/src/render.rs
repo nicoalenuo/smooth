@@ -138,6 +138,7 @@ const VIEWS: &[&str] = &[
     "widget-system",
     "widget-network",
     "widget-timer",
+    "widget-notes",
     "widget-batteries",
     "widget-ai",
     "pill-music",
@@ -160,6 +161,9 @@ const VIEWS: &[&str] = &[
     "pill-timer",
     "pill-timers",
     "pill-next",
+    "pill-notes",
+    "pill-note",
+    "crowd",
     "pill-shot",
 ];
 fn names() -> impl Iterator<Item = String> {
@@ -229,6 +233,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     let island = |s: &str| Island::ALL.iter().copied().find(|i| format!("{i:?}").to_lowercase() == s);
     Some(vec![match name {
         "bar" => return Some(vec![]),
+        "crowd" => {
+            st.events[0].start = st.now + 720;
+            st.timers = vec![Timer { id: 1, total: 600, ends: Instant::now() + Duration::from_secs(95), paused: None, focus: false }];
+            return Some(vec![]);
+        }
         "signs" => {
             (st.sound.input_muted, st.quiet) = (true, true);
             return Some(vec![]);
@@ -448,12 +457,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     }
                     _ => {}
                 }
+                if mode == "note" {
+                    st.notes.truncate(1);
+                }
                 if mode == "next" {
                     st.events[0].start = st.now + 720;
                 }
                 What::Island(match mode {
                     "timer" | "timers" => Island::Timer,
                     "music" | "players" => Island::Music,
+                    "note" | "notes" => Island::Notes,
                     _ => Island::Pill,
                 })
             }
@@ -512,7 +525,7 @@ fn layers(gfx: &Rc<Gfx>, demo: impl Fn() -> State, mut icons: std::collections::
             }
             _ => {}
         }
-        let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+        let mut ctx = Ctx { apps: 10, main: None, monitor: 1, w: 1920.0, h: 1080.0 };
         let whole = list.is_empty();
         let parts: Vec<(What, Rect)> = if whole {
             layout::islands(&st, sh, &mut ctx, None).into_iter().map(|(i, r)| (What::Island(i), r)).collect()
@@ -630,7 +643,7 @@ pub fn view(p: &mut Painter, st: &State, ctx: Ctx, w: &What, r: Rect) -> Out {
 }
 fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u32, Vec<u8>)> {
     let sh = &gfx.shared;
-    let mut ctx = Ctx { apps: 10, monitor: 1, w: 1920.0, h: 1080.0 };
+    let mut ctx = Ctx { apps: 10, main: None, monitor: 1, w: 1920.0, h: 1080.0 };
     let (w, h) = match list.first() {
         None => (1920.0, if st.toasts.is_empty() { 130.0 } else { 480.0 }),
         Some(x) => {
@@ -647,7 +660,8 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
         match list.first() {
             None => {
                 let all = layout::islands(st, sh, &mut ctx, None);
-                let below = layout::stack(st, sh, ctx, layout::hang(st, sh, ctx, &all), layout::inset(st), None);
+                let main = layout::main(ctx, &all).map_or(0.0, |r| r.h);
+                let below = layout::stack(st, sh, ctx, ctx.w / 2.0, layout::inset(st).max(layout::MARGIN + main + layout::GAP), None);
                 for (what, r) in all.into_iter().map(|(i, r)| (What::Island(i), r)).chain(below.into_iter().map(|(k, r)| (What::Note(k), r))) {
                     let r = r.offset(0.0, h - ctx.h);
                     glass(p, st, r, views::radius(&what, r.h));
@@ -668,7 +682,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::System, Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Apps, Island::Ai];
+    cfg.bar.order = vec![Island::System, Island::Status, Island::Pill, Island::Apps, Island::Ai];
     cfg.bar.show_desktop = true;
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     let mut st = State::new(cfg, os::util::SystemLook { dark, ..Default::default() });

@@ -219,6 +219,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Pill => tr("Pill"),
         Island::Music => tr("Music"),
         Island::Timer => tr("Timer"),
+        Island::Notes => tr("Notifications"),
         Island::Apps => tr("Apps"),
         Island::System => tr("System"),
         Island::Network => tr("Network"),
@@ -310,7 +311,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Islands"));
             l.note(tr("Drag islands here or along the bar to arrange them."));
             let order = &cfg.bar.order;
-            for i in order.iter().chain(Island::ALL.iter().filter(|i| !order.contains(i))) {
+            for i in order.iter().chain(Island::ALL.iter().filter(|i| !order.contains(i) && !i.central())) {
                 l.island(*i, order.contains(i));
             }
             l.toggle(tr("Show desktop"), tr("A narrow button after the clock"), cfg.bar.show_desktop, |c| c.bar.show_desktop ^= true);

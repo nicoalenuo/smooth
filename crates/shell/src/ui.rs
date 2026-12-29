@@ -3,6 +3,7 @@
 use crate::state::*;
 use smooth_compose::{Align, Bitmap, Painter, TextStyle};
 use smooth_core::color::{Color, Palette};
+use smooth_core::config::Island;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
 
@@ -286,6 +287,8 @@ pub struct Ui<'a, 'p> {
 pub struct Ctx {
     /// How many app buttons fit in the bar.
     pub apps: usize,
+    /// What the middle of the bar shows in full. The others there are circles.
+    pub main: Option<Island>,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,
@@ -351,7 +354,7 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// Of the line with the name, only what is between these two closes the panel, and lights up for that. The rest is for
     /// other buttons.
-    fn closes(&mut self, from: f32, to: f32) {
+    pub fn closes(&mut self, from: f32, to: f32) {
         if let Some(s) = self.out.spots.iter_mut().rfind(|s| matches!(s.act, Act::Close)) {
             let (left, right) = (s.r.x.max(from - space::NEXT), s.r.right().min(to + space::NEXT));
             (s.r.x, s.r.w) = (left, right - left);
