@@ -88,7 +88,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     if circle(ctx, i) {
         return (H, H);
     }
-    let h = if i == Island::Pill && matches!(st.pill(), Pill::Hint | Pill::Shot) { TALL } else { H };
+    let h = if i == Island::Pill && matches!(st.pill(), Pill::Hint | Pill::Alarm | Pill::Shot) { TALL } else { H };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
     let Some(c) = st.catches(ctx.monitor).filter(|_| i == Island::Status) else { return (f.x.ceil(), h) };
@@ -294,6 +294,7 @@ fn whole(st: &State, ctx: Ctx, i: Island) -> Option<(String, Act)> {
             Pill::Idle => (tr("Home").to_string(), Act::Toggle(What::Home)),
             Pill::Volume => (tr("Sound").to_string(), Act::Toggle(What::Quick(Quick::Sound))),
             Pill::Hint => st.hint.as_ref().map(|h| (format!("{} {}", h.text, h.more), h.act.clone()))?,
+            Pill::Alarm => st.alarm.as_ref().map(|h| (format!("{} {}", h.text, h.more), h.act.clone()))?,
         }),
         Island::Music => Some((st.track.as_ref().map(|t| if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) })?, Act::Toggle(What::Music))),
         Island::Timer => Some((if st.timer()?.focus { tr("Do not disturb") } else { tr("Timer") }.to_string(), Act::Toggle(What::Widget(i)))),
@@ -1119,8 +1120,9 @@ fn pill(f: &mut Flow, st: &State) {
             news(f, place.w, picture, tr("Screenshot"), tr("Drag it anywhere"));
         }
         Pill::Volume => volume(f, st),
-        Pill::Hint => {
-            let Some(h) = &st.hint else { return };
+        says @ (Pill::Hint | Pill::Alarm) => {
+            let rings = says == Pill::Alarm;
+            let Some(h) = (if rings { &st.alarm } else { &st.hint }) else { return };
             let picture = |ui: &mut Ui, r: Rect| {
                 let glyph = match h.shows {
                     Shows::Glyph(glyph) => glyph,
@@ -1137,6 +1139,15 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.glyph(glyph, r, space::MAJOR, c.text);
             };
             news(f, SHOT_H, picture, &h.text, &h.more);
+            if rings {
+                // All of the pill stops it; this says so.
+                f.add(space::BUTTON, |ui, r| {
+                    let r = r.center(space::BUTTON, space::BUTTON);
+                    ui.p.fill(r, r.h / 2.0, c.track);
+                    ui.glyph(g::CLOSE, r, space::GLYPH, c.text);
+                });
+                f.gap(EDGE);
+            }
         }
     }
 }

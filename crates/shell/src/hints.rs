@@ -1,7 +1,7 @@
 //! What has just changed on this computer, told in the pill for a moment like the volume: no sound, no list, nothing to
 //! close. Windows reports all of it, so nothing here asks again and again.
 use crate::app::{App, Tick};
-use crate::overlay::{in_the_middle, Side, Slot};
+use crate::overlay::{in_the_middle, Slot};
 use crate::state::*;
 use crate::ui::g;
 use crate::views::{bar, topic};
@@ -109,7 +109,8 @@ impl Songs {
     }
 }
 
-const GLANCE: Duration = Duration::from_secs(2);
+/// How long the pill shows something that needs no answer, whether the bar is there or not.
+pub const GLANCE: Duration = Duration::from_secs(2);
 /// How long the pill stays for a notification that goes into it.
 const SETTLES: Duration = Duration::from_millis(700);
 /// How soon it goes once the pointer has left it, or the menu is closed.
@@ -124,24 +125,6 @@ fn extended(until: Instant, now: Instant, held: bool) -> Option<Instant> {
 }
 
 impl App {
-    /// How long the pill shows something that needs no answer. If it comes out only for that, it is soon gone again. With
-    /// the bar on show it is in nobody's way, so it stays as long as a notification.
-    pub fn glance(&self) -> Duration {
-        let there = self.screens.iter().any(|s| s.side == Side::Here);
-        if there {
-            Duration::from_secs(self.st.look.seconds as u64)
-        } else {
-            GLANCE
-        }
-    }
-    /// The rest of the bar has joined the pill: what it says stays for as long as it would have with the bar there.
-    pub fn linger(&mut self) {
-        let (now, whole) = (Instant::now(), Duration::from_secs(self.st.look.seconds as u64));
-        let more = whole.saturating_sub(GLANCE);
-        for t in [self.st.volume_until.as_mut(), self.st.hint.as_mut().map(|h| &mut h.until)].into_iter().flatten().filter(|t| **t > now) {
-            *t = (*t + more).min(now + whole);
-        }
-    }
     /// What is said stays under the pointer, and next to an open menu. `note`: notifications, or else the pill.
     fn held(&self, note: bool) -> bool {
         let pointed = match self.hover {
@@ -156,16 +139,17 @@ impl App {
         let (now, held, read) = (Instant::now(), self.held(false), self.held(true));
         let replying = self.replying.as_ref().map(|r| r.0);
         let st = &mut self.st;
-        let had = (st.volume_until.is_some(), st.hint.is_some(), st.sinking.is_some());
+        let had = (st.volume_until.is_some(), st.hint.is_some(), st.alarm.is_some(), st.sinking.is_some());
         let told = st.toasts.len();
         st.sinking = st.sinking.filter(|t| *t > now);
         st.volume_until = st.volume_until.and_then(|t| extended(t, now, held));
         st.hint = st.hint.take().and_then(|h| Some(Hint { until: extended(h.until, now, held)?, ..h }));
+        st.alarm = st.alarm.take().filter(|h| h.until > now);
         st.keep_toasts(|t| extended(t.until, now, read || replying == Some(t.key)).map(|u| t.until = u).is_some());
         if st.toasts.len() < told {
             st.sinking = Some(now + SETTLES);
         }
-        if st.toasts.len() < told || had != (st.volume_until.is_some(), st.hint.is_some(), st.sinking.is_some()) {
+        if st.toasts.len() < told || had != (st.volume_until.is_some(), st.hint.is_some(), st.alarm.is_some(), st.sinking.is_some()) {
             self.dirty |= topic::PILL | topic::NOTES;
         }
         self.shot_expires();
@@ -181,7 +165,7 @@ impl App {
             return;
         }
         crate::uia::announce(self, &format!("{text} {more}"));
-        self.st.say(Hint { shows: shows.into(), text: text.into(), more: more.into(), act, until: Instant::now() + self.glance() });
+        self.st.say(Hint { shows: shows.into(), text: text.into(), more: more.into(), act, until: Instant::now() + GLANCE });
         self.dirty |= topic::PILL;
     }
 

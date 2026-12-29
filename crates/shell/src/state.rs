@@ -198,6 +198,7 @@ pub enum Act {
     /// Both with the number of the timer.
     TimerPause(u64),
     TimerStop(u64),
+    AlarmStop,
     Tab(Tab),
     StashCopy(u64),
     StashPin(u64),
@@ -382,6 +383,7 @@ impl Catch {
 pub enum Pill {
     Volume,
     Hint,
+    Alarm,
     Shot,
     Idle,
 }
@@ -471,6 +473,8 @@ pub struct State {
     /// The app whose volume that is, and how loud it is; `None`: all of it.
     pub volume_of: Option<(String, f32)>,
     pub hint: Option<Hint>,
+    /// A timer that is done, until the user stops it.
+    pub alarm: Option<Hint>,
     pub tray: Vec<os::tray::Icon>,
 
     pub weather: Option<Weather>,
@@ -576,6 +580,7 @@ impl State {
             volume_until: None,
             volume_of: None,
             hint: None,
+            alarm: None,
             tray: vec![],
             weather: None,
             towns: vec![],
@@ -779,6 +784,8 @@ impl State {
             Pill::Volume
         } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
             Pill::Hint
+        } else if self.alarm.is_some() {
+            Pill::Alarm
         } else if self.shot.is_some_and(|s| s.until > now) {
             Pill::Shot
         } else {
@@ -787,9 +794,7 @@ impl State {
     }
     /// Has the pill something to say that is worth coming out for?
     pub fn news(&self) -> bool {
-        let now = Instant::now();
-        let ends = [self.volume_until, self.hint.as_ref().map(|h| h.until), self.shot.map(|s| s.until)];
-        ends.into_iter().flatten().any(|t| t > now)
+        self.pill() != Pill::Idle
     }
     pub fn catches(&self, monitor: isize) -> Option<&Catch> {
         self.catching.as_ref().filter(|c| c.0 == monitor).map(|c| &c.1)
@@ -958,6 +963,12 @@ mod tests {
         assert_eq!(st.pill(), Pill::Hint);
         st.hint = None;
         assert_eq!(st.pill(), Pill::Shot, "back again, unlike what only said something");
+        st.alarm = Some(hint());
+        assert!(st.pill() == Pill::Alarm && st.news());
+        st.say_volume(None, soon);
+        assert_eq!(st.pill(), Pill::Volume);
+        st.volume_until = None;
+        assert_eq!(st.pill(), Pill::Alarm, "it goes on until it is stopped");
     }
     #[test]
     fn a_notification_without_a_place_waits_for_one() {

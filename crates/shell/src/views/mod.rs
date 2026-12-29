@@ -131,6 +131,7 @@ pub fn key(st: &State, ctx: Ctx, w: &What) -> Key {
         What::Island(I::Pill) => (
             match st.pill() {
                 Pill::Shot => format!("s{}", st.shot.map_or(0, |s| s.id)),
+                Pill::Alarm => st.alarm.as_ref().map_or(String::new(), |h| format!("a{}", h.more)),
                 Pill::Hint => st.hint.as_ref().map_or(String::new(), |h| format!("h{:?}{}{}", h.shows, h.text, h.more)),
                 p => format!("{p:?}"),
             },

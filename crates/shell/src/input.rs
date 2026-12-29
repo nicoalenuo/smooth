@@ -959,7 +959,7 @@ impl App {
     }
     /// `of`: an app and how loud it is, or else everything.
     pub fn volume_shown(&mut self, of: Option<(String, f32)>) {
-        self.st.say_volume(of, Instant::now() + self.glance());
+        self.st.say_volume(of, Instant::now() + crate::hints::GLANCE);
         self.dirty |= topic::SOUND | topic::PILL;
     }
 

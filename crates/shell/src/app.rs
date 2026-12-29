@@ -210,6 +210,8 @@ pub struct App {
     pub spring: Option<crate::input::Over>,
     /// A timer keeps things quiet, and whether it was the one that turned do not disturb on.
     hush: Option<bool>,
+    /// The alarm can be heard.
+    rings: bool,
     visible: bool,
     /// The player whose sound moves the bars.
     listening: Option<String>,
@@ -319,6 +321,7 @@ impl App {
             dropped: false,
             spring: None,
             hush: None,
+            rings: false,
             visible: true,
             listening: None,
             said: (String::new(), Instant::now()),
@@ -436,6 +439,7 @@ impl App {
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
         self.hush();
+        self.ring();
         self.check_reply();
         // Shown twice they would be a nuisance. Those we cannot read Windows has to show, and over something full screen it decides.
         os::banner::hide(self.st.cfg.alerts.in_pill && !self.st.notes_denied && !self.full());
@@ -583,7 +587,14 @@ impl App {
             self.after(Tick::Second, 1000);
         }
         // When does what the pill shows run out?
-        let ends = [self.st.volume_until, self.st.hint.as_ref().map(|h| h.until), self.st.told().iter().map(|t| t.until).min(), self.st.sinking, self.st.shot.map(|s| s.until)];
+        let ends = [
+            self.st.volume_until,
+            self.st.hint.as_ref().map(|h| h.until),
+            self.st.alarm.as_ref().map(|h| h.until),
+            self.st.told().iter().map(|t| t.until).min(),
+            self.st.sinking,
+            self.st.shot.map(|s| s.until),
+        ];
         if let Some(t) = ends.into_iter().flatten().min() {
             self.cancel(Tick::Pill);
             self.at(Tick::Pill, t);
@@ -1239,9 +1250,6 @@ impl App {
                 // Out of sight the time stood still.
                 if side == Side::Here && !self.waiting(Tick::Minute) {
                     self.clock();
-                }
-                if side == Side::Here {
-                    self.linger();
                 }
                 self.catch_up(n);
                 let from = self.along(&self.screens[n]);

@@ -1,5 +1,9 @@
 //! Timers, and do not disturb, which one of them can keep on.
 use super::*;
+use crate::ui::g;
+
+/// Nobody may be there to stop it.
+const RINGS: Duration = Duration::from_secs(60);
 impl App {
     pub(super) fn timer(&mut self, secs: i64, focus: bool) {
         let all = &mut self.st.timers;
@@ -15,13 +19,34 @@ impl App {
     }
     pub(super) fn timers_done(&mut self) {
         let done: Vec<_> = self.st.timers.extract_if(.., |t| t.paused.is_none() && t.left().is_zero()).collect();
-        let Some(first) = done.first() else { return };
-        unsafe {
-            let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
+        if done.is_empty() {
+            return;
         }
-        let len: Vec<_> = done.iter().map(|t| smooth_core::date::exact(t.total)).collect();
-        self.say(if first.focus { tr("Do not disturb is over") } else { tr("Time is up") }, &len.join(", "));
-        self.dirty |= topic::TIMER;
+        self.dirty |= topic::TIMER | topic::PILL;
+        if done.iter().any(|t| t.focus) {
+            unsafe {
+                let _ = windows::Win32::System::Diagnostics::Debug::MessageBeep(MB_ICONASTERISK);
+            }
+            self.hint(g::MOON, tr("Do not disturb is over"), "", Act::None);
+        }
+        let len: Vec<_> = done.iter().filter(|t| !t.focus).map(|t| smooth_core::date::exact(t.total)).collect();
+        if len.is_empty() {
+            return;
+        }
+        let (text, more) = (tr("Time is up"), len.join(", "));
+        crate::uia::announce(self, &format!("{text} {more}"));
+        self.st.alarm = Some(Hint { shows: g::TIMER.into(), text: text.into(), more, act: Act::AlarmStop, until: Instant::now() + RINGS });
+        // What has grown out of the pill would hide the button that stops it.
+        if self.shown.panel.as_ref().and_then(|p| p.island).is_some_and(|i| i.central()) {
+            self.close(!self.soft);
+        }
+    }
+    /// There is a sound for as long as the pill says that a timer is done.
+    pub(super) fn ring(&mut self) {
+        let rings = self.st.alarm.is_some();
+        if std::mem::replace(&mut self.rings, rings) != rings {
+            audio::alarm(rings);
+        }
     }
     /// Turn do not disturb of Windows on or off.
     pub fn set_quiet(&mut self, on: bool) {

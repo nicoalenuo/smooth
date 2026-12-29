@@ -1,6 +1,6 @@
 //! Volume, outputs and inputs, per-app volume, and the live levels behind the music animation.
 #![allow(non_snake_case)] // for `IPolicyConfig`, whose names are not ours
-use crate::util::{process_path, take};
+use crate::util::{process_path, reg_text, take};
 use crate::Post;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
@@ -14,6 +14,7 @@ use windows::Win32::Media::Audio::*;
 use windows::Win32::Media::KernelStreaming::{IKsControl, KSIDENTIFIER, KSIDENTIFIER_0, KSIDENTIFIER_0_0};
 use windows::Win32::System::Com::StructuredStorage::PropVariantToGUID;
 use windows::Win32::System::Com::*;
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 
 #[derive(Clone, Debug, PartialEq, Default)]
 pub struct Device {
@@ -599,6 +600,18 @@ fn fft(re: &mut [f32], im: &mut [f32]) {
     }
 }
 
+/// The sound Windows has for alarms, which the user can change, or else the one it comes with.
+fn alarm_sound() -> String {
+    let chosen = reg_text(HKEY_CURRENT_USER, r"AppEvents\Schemes\Apps\.Default\Notification.Looping.Alarm\.Current", "");
+    let own = || format!(r"{}\Media\Alarm01.wav", std::env::var("SystemRoot").unwrap_or(r"C:\Windows".into()));
+    chosen.filter(|p| std::path::Path::new(p).is_file()).unwrap_or_else(own)
+}
+/// Play it over and over, or stop. It is as loud as the sounds of Windows.
+pub fn alarm(on: bool) {
+    unsafe {
+        let _ = if on { PlaySoundW(&HSTRING::from(alarm_sound()), None, SND_FILENAME | SND_ASYNC | SND_LOOP | SND_NODEFAULT | SND_SYSTEM) } else { PlaySoundW(None, None, SND_FLAGS(0)) };
+    }
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -654,5 +667,9 @@ mod tests {
         assert!(rank(app, &[s("Tunes.exe", false)], 0.0, false) < rank(app, &game, 0.9, true));
         assert!(rank("308046B0AF4A39CB", &its, 0.9, false) < rank("308046B0AF4A39CB", &game, 0.1, true));
         assert!(rank("308046B0AF4A39CB", &its, 0.9, false) > rank("308046B0AF4A39CB", &[], 0.0, true));
+    }
+    #[test]
+    fn there_is_a_sound_for_alarms() {
+        assert!(std::path::Path::new(&alarm_sound()).is_file());
     }
 }

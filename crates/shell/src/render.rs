@@ -153,6 +153,7 @@ const VIEWS: &[&str] = &[
     "pill-app",
     "pill-device",
     "pill-mic",
+    "pill-alarm",
     "pill-drive",
     "pill-song",
     "pill-kept",
@@ -469,6 +470,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                         };
                         st.hint = Some(Hint { shows, text: text.into(), more: more.into(), act, until: soon });
                     }
+                    "alarm" => st.alarm = Some(Hint { shows: g::TIMER.into(), text: tr("Time is up").into(), more: "10 min".into(), act: Act::AlarmStop, until: soon }),
                     "work" => works(st),
                     "timer" => st.timers = vec![Timer { id: 1, total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }],
                     "timers" => {

@@ -82,6 +82,10 @@ impl App {
             Act::Focus => self.timer(FOCUS * 60, true),
             Act::TimerPause(id) => self.pause_timer(id),
             Act::TimerStop(id) => self.stop_timer(id),
+            Act::AlarmStop => {
+                self.st.alarm = None;
+                self.dirty |= topic::PILL;
+            }
             Act::Quiet(on) => self.set_quiet(on),
 
             Act::Tab(t) => {
