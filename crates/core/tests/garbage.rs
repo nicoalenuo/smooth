@@ -1,6 +1,5 @@
 //! Every parser gets damaged versions of what it expects. None may panic or run for long: what
 //! they read comes from the network, from other programs and from people.
-use smooth_core::date::Date;
 use smooth_core::*;
 
 /// Small and repeatable (xorshift).
@@ -41,20 +40,6 @@ fn feed(seeds: &[&str], mut f: impl FnMut(&str)) {
             f(&damage(s, &mut d));
         }
     }
-}
-
-#[test]
-fn calendars() {
-    let (from, to) = (Date::new(2026, 12, 1), Date::new(2027, 2, 1));
-    feed(
-        &[
-            "BEGIN:VEVENT\nUID:a\nSUMMARY:Stand\\, up\nDTSTART;TZID=Europe/Warsaw:20261130T093000\nDTEND:20261130T100000Z\nRRULE:FREQ=WEEKLY;INTERVAL=2;BYDAY=MO,-1FR;UNTIL=20270101\nEXDATE:20261225T093000\nEND:VEVENT",
-            "BEGIN:VEVENT\nSUMMARY:x\nDTSTART;VALUE=DATE:19900315\nDURATION:P1DT2H\nRRULE:FREQ=MONTHLY;COUNT=400;BYDAY=2TU\nRECURRENCE-ID:20261223T093000\nEND:VEVENT",
-            "BEGIN:VEVENT\nDTSTART:20260101\nRRULE:FREQ=DAILY\nEND:VEVENT\nBEGIN:VEVENT\nDTSTART:20240229\nRRULE:FREQ=YEARLY\nEND:VEVENT",
-            "BEGIN:VCALENDAR\nBEGIN:VTIMEZONE\nTZID:A\nBEGIN:STANDARD\nDTSTART:16010101T020000\nTZOFFSETFROM:-0400\nTZOFFSETTO:-0500\nRRULE:FREQ=YEARLY;BYMONTH=11;BYDAY=1SU\nEND:STANDARD\nBEGIN:DAYLIGHT\nDTSTART:19700308T020000\nTZOFFSETFROM:-0500\nTZOFFSETTO:-0400\nRDATE:20260308T020000\nEND:DAYLIGHT\nEND:VTIMEZONE\nBEGIN:VEVENT\nDTSTART;TZID=\"A\":20261130T093000\nRRULE:FREQ=WEEKLY;UNTIL=20270101T000000Z\nEND:VEVENT",
-        ],
-        |t| drop(ics::events(t, from, to, &|x| x + 3600)),
-    );
 }
 
 #[test]

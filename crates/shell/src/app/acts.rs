@@ -285,20 +285,6 @@ impl App {
                     self.set(|c| c.weather.town = Some(t));
                 }
             }
-            Field::Calendar => {
-                let url = text.replacen("webcal://", "https://", 1);
-                if url.starts_with("http://") {
-                    self.say(tr("Only addresses that start with https:// work"), "");
-                } else if url.starts_with("https://") {
-                    clear(self);
-                    self.set_field(None);
-                    self.set(|c| {
-                        if !c.feeds.calendars.contains(&url) {
-                            c.feeds.calendars.push(url)
-                        }
-                    });
-                }
-            }
             Field::Limits => {
                 // Explorer copies paths in quotes.
                 let from = text.trim().trim_matches('"').to_string();

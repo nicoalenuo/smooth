@@ -26,8 +26,8 @@ player offers to Windows when it can match the app to a single media session.
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
 three speeds.
 
-**The pill** has the middle of the screen and shows what matters now: the next event, or else the music, a timer, what is being copied or downloaded, the notifications. The
-next two wait in circles beside it, and with more than that the second one says how many. Each opens where it is. What has just happened, such as a
+**The pill** has the middle of the screen and shows what matters now: the music, who uses the microphone or the camera, a timer, what is being copied or downloaded, the notifications. The
+next two wait in circles beside it, and with more than that the second one says how many. Each opens where it is, and the one of the microphone mutes it. The wheel over the pill goes from one to the next; over the clock it changes the volume. What has just happened, such as a
 device that came or went or a file you put in the stash, takes the pill for a few seconds. What comes out of it or goes back in runs together with it like a drop: whatever opens there or has just happened takes the circles in, and they come out again when it is over. With nothing to tell the pill leaves.
 
 **The music** has a live sound wave and a button to pause it. A click opens every app that has something to play, each with its own buttons.
@@ -36,7 +36,7 @@ device that came or went or a file you put in the stash, takes the pill for a fe
 
 - timers, also with do not disturb;
 - stash: your last screenshots, and the files and texts you dropped on the clock, ready to be dragged out again into any program;
-- notifications, one row for each chat with its last three messages until you unfold it, and a calendar with the events of the addresses you add.
+- notifications, one row for each chat with its last three messages until you unfold it; and a calendar.
 
 Drag the cards and the tabs to arrange them. The tiles of the quick settings move the same way.
 Start shows what is pinned in the Start menu of Windows; with *Same pins as Windows* switched off it has pins of its own, which can be moved too.
@@ -141,7 +141,6 @@ There is no telemetry and no account. Smooth talks to the network only once you 
 | | |
 |---|---|
 | Weather | what you type to find your town, then its coordinates, to [Open-Meteo](https://open-meteo.com) |
-| Calendars | the `.ics` addresses you add |
 | AI plan limits | the `https://` addresses you add, if any |
 
 Screenshots wait in a folder on your computer and nothing

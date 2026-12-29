@@ -27,7 +27,6 @@ pub mod topic {
     pub const NOTES: u32 = 1 << 8;
     pub const TRAY: u32 = 1 << 9;
     pub const WEATHER: u32 = 1 << 10;
-    pub const AGENDA: u32 = 1 << 11;
     pub const LISTS: u32 = 1 << 12;
     pub const TIMER: u32 = 1 << 13;
     pub const SEARCH: u32 = 1 << 14;
@@ -66,22 +65,23 @@ pub fn topics(w: &What) -> u32 {
     use smooth_core::config::Island as I;
     use topic::*;
     match w {
-        What::Island(I::Pill) => PILL | ICONS | AGENDA | CLOCK | SOUND | LISTS,
+        What::Island(I::Pill) => PILL | ICONS | CLOCK | SOUND | LISTS,
         What::Note(_) => NOTES | EDIT | ICONS,
         What::Island(I::Music) => MEDIA | PLAYERS | ICONS,
+        What::Island(I::InUse) => PRIVACY | SOUND | APPS,
         What::Island(I::Timer) => TIMER,
         What::Widget(I::Timer) => TIMER | EDIT | VIEW,
         What::Island(I::Work) | What::Widget(I::Work) => APPS | ICONS,
         What::Island(I::Notes) => NOTES | ICONS,
         What::Widget(I::Notes) => NOTES | ICONS | CLOCK | EDIT | VIEW,
-        What::Island(I::Status) => CLOCK | NOTES | NET | SOUND | POWER | WEATHER | PRIVACY | TRAY | ICONS | LISTS,
+        What::Island(I::Status) => CLOCK | NOTES | NET | SOUND | POWER | WEATHER | TRAY | ICONS | LISTS,
         What::Island(I::Batteries) => NET,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::System | I::Network) => STATS,
         What::Widget(I::System | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Widget(_) => VIEW,
-        What::Home => TIMER | TRAY | NOTES | ICONS | AGENDA | CLOCK | LISTS | EDIT | VIEW | PRIVACY | APPS,
+        What::Home => TIMER | TRAY | NOTES | ICONS | CLOCK | LISTS | EDIT | VIEW | PRIVACY | APPS,
         What::Music => PLAYERS | MEDIA | ICONS | APPS | VIEW,
         What::Start => SEARCH | NET | ICONS | APPS | EDIT | VIEW,
         What::Shot => PILL | LISTS | ICONS | VIEW,

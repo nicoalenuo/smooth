@@ -5,7 +5,6 @@ use smooth_core::config::{AppsOn, Card, Config, Island, Switch};
 use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Town, Weather};
-use smooth_core::ics::Event;
 use smooth_core::stash::Stash;
 use smooth_core::tasks::{Progress, Task};
 use smooth_core::usage::Plan;
@@ -129,7 +128,6 @@ pub enum Field {
     Timer,
     WifiPassword,
     Town,
-    Calendar,
     /// A file or address with limits.
     Limits,
     /// The answer to the notification with this key.
@@ -383,7 +381,6 @@ pub enum Pill {
     Volume,
     Hint,
     Shot,
-    Next(usize),
     Idle,
 }
 
@@ -449,6 +446,8 @@ pub struct State {
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    /// What the user has turned to among what goes on.
+    pub front: Option<Island>,
 
     pub stats: os::stats::Stats,
     pub cpu: VecDeque<f32>,
@@ -475,7 +474,6 @@ pub struct State {
     pub weather: Option<Weather>,
     pub towns: Vec<Town>,
     pub town_search: TownSearch,
-    pub events: Vec<Event>,
     pub stash: Stash,
     pub accounts: Vec<Plan>,
     pub found: crate::jobs::Found,
@@ -562,6 +560,7 @@ impl State {
             mode: None,
             plans: vec![],
             in_use: Default::default(),
+            front: None,
             stats: Default::default(),
             cpu: Default::default(),
             traffic: Default::default(),
@@ -581,7 +580,6 @@ impl State {
             weather: None,
             towns: vec![],
             town_search: TownSearch::Done,
-            events: vec![],
             stash: Default::default(),
             accounts: vec![],
             found: Default::default(),
@@ -784,8 +782,6 @@ impl State {
             Pill::Hint
         } else if self.shot.is_some_and(|s| s.until > now) {
             Pill::Shot
-        } else if let Some(i) = self.next_event() {
-            Pill::Next(i)
         } else {
             Pill::Idle
         }
@@ -818,36 +814,41 @@ impl State {
     pub fn alert(&self, t: &Task) -> bool {
         t.windows.iter().any(|w| self.attention.contains(w))
     }
-    /// An event starting within the hour.
-    fn next_event(&self) -> Option<usize> {
-        self.events.iter().position(|e| !e.all_day && e.start >= self.now - 300 && e.start <= self.now + 3600)
-    }
-    /// Events of one day, in order: start, end, title, place.
-    pub fn agenda(&self, day: Date) -> Vec<(i64, i64, String, String)> {
-        let (a, b) = (day.at(0), day.add(1).at(0));
-        let mut v: Vec<_> = self
-            .events
-            .iter()
-            .filter(|e| e.start < b && e.end.max(e.start + 1) > a)
-            .map(|e| (if e.all_day { a } else { e.start }, if e.all_day { b } else { e.end }, e.title.clone(), e.place.clone()))
-            .collect();
-        v.sort_by(|a, b| a.0.cmp(&b.0).then(a.2.cmp(&b.2)));
-        v
-    }
     pub fn unread(&self) -> usize {
         self.notes.len()
     }
-    /// What the middle of the bar is for right now, the most urgent first. The pill is there while it has something to say.
+    /// What the middle of the bar is for right now: what the user has turned to, or else the most urgent, and then the others in
+    /// their order. The pill is there while it has something to say, and comes before all of them.
     pub fn ongoing(&self) -> Vec<Island> {
         let on = |i: &Island| match i {
             Island::Pill => self.pill() != Pill::Idle,
             Island::Music => self.track.is_some(),
+            Island::InUse => !self.in_use.microphone.is_empty() || !self.in_use.camera.is_empty(),
             Island::Timer => !self.timers.is_empty(),
             Island::Work => !self.works().is_empty(),
             Island::Notes => self.cfg.home.notifications && self.unread() > 0,
             _ => false,
         };
-        Island::MIDDLE.into_iter().filter(on).collect()
+        let mut all: Vec<_> = Island::MIDDLE.into_iter().filter(on).collect();
+        let rest = usize::from(all.first() == Some(&Island::Pill));
+        if let Some(n) = all[rest..].iter().position(|i| Some(*i) == self.front) {
+            all[rest..].rotate_left(n);
+        }
+        all
+    }
+    /// Go `by` things further among what goes on. `false`: there is nothing else, or the pill has something to say.
+    pub fn turn(&mut self, by: i32) -> bool {
+        let all = self.ongoing();
+        let can = all.len() > 1 && all[0] != Island::Pill;
+        if can {
+            self.front = Some(all[by.rem_euclid(all.len() as i32) as usize]);
+        }
+        can
+    }
+    /// What is over has no place to come back to.
+    pub fn forget_front(&mut self) {
+        let all = self.ongoing();
+        self.front = self.front.filter(|i| all.contains(i));
     }
     /// What waits in circles next to the one that is there in full. What the pill says for a moment takes them in.
     pub fn circles(&self, main: Option<Island>) -> Vec<Island> {
@@ -1015,14 +1016,22 @@ mod tests {
         assert_eq!(rows, [vec![5, 2], vec![4], vec![3], vec![1]]);
     }
     #[test]
-    fn a_holiday_lasts_all_day() {
+    fn the_wheel_goes_round_what_goes_on() {
         let mut st = State::new(Config::default(), os::util::SystemLook::default());
-        let d = Date::new(2026, 12, 24);
-        st.events = vec![Event { title: "Holiday".into(), place: String::new(), start: d.at(0), end: d.add(2).at(0), all_day: true }];
-        for day in [d, d.add(1)] {
-            let v = st.agenda(day);
-            assert_eq!((v.len(), v[0].0, v[0].1), (1, day.at(0), day.add(1).at(0)));
-        }
-        assert!(st.agenda(d.add(2)).is_empty());
+        assert!(!st.turn(1), "nothing goes on");
+        st.in_use.microphone = vec!["chat".into()];
+        assert!(!st.turn(1) && st.ongoing() == [Island::InUse]);
+        st.timers = vec![Timer { id: 1, total: 60, ends: Instant::now() + HOUR, paused: None, focus: false }];
+        st.owner = [(1, "x".to_string())].into();
+        st.progress = [(1, Progress::Going(0.5))].into();
+        assert!(st.turn(1) && st.ongoing() == [Island::Timer, Island::Work, Island::InUse]);
+        assert!(st.turn(-2) && st.ongoing() == [Island::Work, Island::InUse, Island::Timer]);
+        // The news come first, and nothing turns meanwhile.
+        st.volume_until = Some(Instant::now() + HOUR);
+        assert!(!st.turn(1) && st.ongoing() == [Island::Pill, Island::Work, Island::InUse, Island::Timer]);
+        st.volume_until = None;
+        st.progress.clear();
+        st.forget_front();
+        assert!(st.front.is_none() && st.ongoing() == [Island::InUse, Island::Timer]);
     }
 }

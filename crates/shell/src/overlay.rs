@@ -278,6 +278,10 @@ impl Overlay {
         win::visible(input, true);
         Ok(o)
     }
+    /// Do pieces in the middle move right now?
+    pub fn flows(&self) -> bool {
+        self.flows.is_some()
+    }
     /// Pieces in the middle are about to move, from and to these places.
     fn flow(&mut self, motion: Motion, places: impl Iterator<Item = Rect>) {
         let Some(g) = self.goo.as_ref().filter(|_| self.side.shows(Island::Pill)) else { return };
@@ -445,6 +449,14 @@ impl Overlay {
             self.carriers.iter_mut().filter(|c| c.0 == was).for_each(|c| c.0 = now);
         }
         self.body = ctx.main;
+        // A circle does not cross what is in the middle to get to the other side: it goes in there, and comes out here.
+        if let Some((m, was)) = main.zip(old.iter().find(|b| Some(b.0) == ctx.main).map(|b| b.1.rect)) {
+            for (i, r) in places.iter().filter(|p| p.0.central() && Some(p.0) != ctx.main) {
+                if let Some(k) = old.iter().position(|b| b.0 == *i && (b.1.rect.cx() > was.cx()) != (r.cx() > m.cx())) {
+                    gone.push((*i, old.remove(k).1, taken(&mut self.carriers, *i)));
+                }
+            }
+        }
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
             match old.iter().position(|b| b.0 == *i) {

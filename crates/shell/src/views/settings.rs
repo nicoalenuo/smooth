@@ -218,6 +218,7 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Status => tr("Clock and status"),
         Island::Pill => tr("Pill"),
         Island::Music => tr("Music"),
+        Island::InUse => tr("Microphone and camera"),
         Island::Timer => tr("Timer"),
         Island::Work => tr("In progress"),
         Island::Notes => tr("Notifications"),
@@ -344,20 +345,6 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Stash"), tr("Keeps screenshots and what you drop on the clock"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
-            l.section(tr("Calendars"));
-            for (i, u) in cfg.feeds.calendars.iter().enumerate() {
-                l.button(
-                    &short_url(u),
-                    tr("Refreshes every half hour"),
-                    tr("Remove"),
-                    Act::Set(Rc::new(move |c| {
-                        if i < c.feeds.calendars.len() {
-                            c.feeds.calendars.remove(i);
-                        }
-                    })),
-                );
-            }
-            l.field(tr("Add a calendar"), tr("Private .ics address from Google, Outlook or Apple"), Field::Calendar, "https://…");
             l.section(tr("Start and search"));
             l.toggle(tr("Find files"), tr("Uses the index Windows already keeps"), cfg.search.files, |c| c.search.files ^= true);
             l.toggle(tr("Same pins as Windows"), tr("They are pinned and unpinned in the Start menu of Windows"), cfg.search.windows_pins, |c| c.search.windows_pins ^= true);
@@ -457,7 +444,7 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("What stays here"));
             l.note(tr("There is no account and no tracking. Notes and screenshots live in one folder on this PC and are never sent anywhere."));
             l.section(tr("What goes online"));
-            l.note(tr("Only what you switch on: weather (Open-Meteo) and calendars at the addresses you add."));
+            l.note(tr("Only what you switch on: the weather (Open-Meteo), and limits at the addresses you add."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }

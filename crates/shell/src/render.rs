@@ -10,7 +10,6 @@ use smooth_core::date::Date;
 use smooth_core::edit::TextBox;
 use smooth_core::feeds::{Sky, Town, Weather};
 use smooth_core::i18n::tr;
-use smooth_core::ics::Event;
 use smooth_core::removal::{Entry, Remove};
 use smooth_core::stash::{Picture, StashKind};
 use smooth_core::tasks::{Progress, Task};
@@ -162,7 +161,8 @@ const VIEWS: &[&str] = &[
     "pill-timer",
     "pill-timers",
     "pill-work",
-    "pill-next",
+    "pill-use",
+    "pill-used",
     "pill-notes",
     "pill-note",
     "crowd",
@@ -236,7 +236,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     Some(vec![match name {
         "bar" => return Some(vec![]),
         "crowd" => {
-            st.events[0].start = st.now + 720;
+            st.in_use.microphone = vec![r"C:\Chat\Chat.exe".into()];
             st.timers = vec![Timer { id: 1, total: 600, ends: Instant::now() + Duration::from_secs(95), paused: None, focus: false }];
             return Some(vec![]);
         }
@@ -468,12 +468,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 if mode == "note" {
                     st.notes.truncate(1);
                 }
-                if mode == "next" {
-                    st.events[0].start = st.now + 720;
+                if matches!(mode, "use" | "used") {
+                    st.in_use.microphone = vec![r"C:\Chat\Chat.exe".into()];
+                    st.sound.input_muted = mode == "used";
+                }
+                if mode == "used" {
+                    st.in_use.camera = st.in_use.microphone.clone();
                 }
                 What::Island(match mode {
                     "timer" | "timers" => Island::Timer,
                     "work" => Island::Work,
+                    "use" | "used" => Island::InUse,
                     "music" | "players" => Island::Music,
                     "note" | "notes" => Island::Notes,
                     _ => Island::Pill,
@@ -850,8 +855,6 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         st.stash.push(k, utc - t, None);
     }
     st.stash.items[1].pinned = true;
-    let ev = |t: &str, place: &str, d: i64, m: i64, len: i64| Event { title: t.into(), place: place.into(), start: day.add(d).at(m), end: day.add(d).at(m + len), all_day: false };
-    st.events = vec![ev("Design review", "Small room", 0, 990, 45), ev("Dinner with Ola", "", 0, 1140, 90), ev("Dentist", "", 2, 600, 30), ev("Release day", "", 4, 540, 60)];
     st.weather = Some(Weather {
         temp: 17.0,
         feels: 15.4,

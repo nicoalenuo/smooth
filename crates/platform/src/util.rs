@@ -47,7 +47,7 @@ pub fn now() -> i64 {
 }
 const EPOCH: i64 = 11_644_473_600;
 /// Seconds of local time for a moment in UTC, daylight saving included.
-pub fn to_local(utc: i64) -> i64 {
+fn to_local(utc: i64) -> i64 {
     unsafe {
         let t = ((utc + EPOCH) * 10_000_000) as u64;
         let ft = FILETIME { dwLowDateTime: t as u32, dwHighDateTime: (t >> 32) as u32 };

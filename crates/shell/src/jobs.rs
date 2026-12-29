@@ -1,15 +1,14 @@
 //! Work done away from the interface: files, network, pictures. Each job sends its result back.
 use smooth_core::color::Color;
-use smooth_core::date::{self, Date};
+use smooth_core::date;
 use smooth_core::feeds::{self, Town, Weather};
 use smooth_core::i18n::tr;
-use smooth_core::ics::{self, Event};
 use smooth_core::removal::Remove;
 use smooth_core::stash::{is_shot, Picture};
 use smooth_core::usage::{self, Plan};
 use smooth_platform as os;
 use smooth_platform::image::Pixels;
-use smooth_platform::util::{data_dir, hwnd, thread, to_local};
+use smooth_platform::util::{data_dir, hwnd, thread};
 use smooth_platform::Post;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering::SeqCst};
@@ -67,7 +66,6 @@ pub enum Msg {
     Weather(Option<Weather>),
     /// The towns of that name; `None` if nobody could be asked.
     Towns(String, Option<Vec<Town>>),
-    Events(Vec<Event>),
     Limits(Vec<Plan>, Found),
     /// The colour of the desktop, and blurred pictures of it for glass, by screen.
     Wallpaper(Option<Color>, Vec<(isize, Pixels)>),
@@ -336,33 +334,6 @@ pub fn towns(link: &Link, name: &str) {
         link.send(Msg::Towns(name, found))
     });
 }
-/// Calendars from last year to next year; a calendar that cannot be fetched keeps its last copy.
-pub fn calendars(link: &Link, urls: Vec<String>) {
-    let link = link.clone();
-    thread("calendars", move || {
-        let today = Date::of(os::util::local_now());
-        let dir = data_dir().join("calendars");
-        let _ = std::fs::create_dir_all(&dir);
-        let mut all = vec![];
-        for u in &urls {
-            let copy = dir.join(format!("{:016x}.ics", hash(u)));
-            let text = match os::web::get(u) {
-                Ok(t) if t.contains("BEGIN:VCALENDAR") => {
-                    let _ = smooth_core::store::write_atomic(&copy, t.as_bytes());
-                    t
-                }
-                _ => std::fs::read_to_string(&copy).unwrap_or_default(),
-            };
-            all.extend(ics::events(&text, today.add(-60), today.add(370), &to_local));
-        }
-        all.sort_by_key(|e| e.start);
-        link.send(Msg::Events(all));
-    });
-}
-fn hash(s: &str) -> u64 {
-    s.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ b as u64).wrapping_mul(0x100_0000_01b3))
-}
-
 fn age(p: &std::path::Path) -> Option<i64> {
     Some(p.metadata().ok()?.modified().ok()?.duration_since(std::time::UNIX_EPOCH).ok()?.as_secs() as i64)
 }

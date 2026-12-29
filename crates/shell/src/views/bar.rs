@@ -182,7 +182,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, or without all of them, it says them when pointed at.
         s.tip = match i {
             Island::Work => Some(s.detail.clone()),
-            _ if circle(ctx, i) => Some(s.label.clone()),
+            _ if circle(ctx, i) || i == Island::InUse => Some(s.label.clone()),
             Island::System | Island::Batteries => Some(s.detail.clone()),
             Island::Ai if st.cfg.ai.detail != Detail::Names => Some(s.detail.clone()),
             Island::Music if music(&mut Flow { ui: None, sh, c, x: 0.0, h }, st) => Some(s.label.clone()),
@@ -263,6 +263,7 @@ fn detail(st: &State, i: Island) -> String {
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
             what + &all.join(", ")
         }
+        Island::InUse if silenced(st) => tr("Microphone muted").to_string(),
         Island::Work => st.works().iter().map(|(h, p)| format!("{} {}", st.window_app(*h), percent(p.value().unwrap_or(0.0)))).collect::<Vec<_>>().join(", "),
         Island::Batteries => charged(st).map(|(d, b)| format!("{} {b}%", d.name)).collect::<Vec<_>>().join(", "),
         _ => String::new(),
@@ -281,10 +282,19 @@ fn whole(st: &State, ctx: Ctx, i: Island) -> Option<(String, Act)> {
             Pill::Idle => (tr("Home").to_string(), Act::Toggle(What::Home)),
             Pill::Volume => (tr("Sound").to_string(), Act::Toggle(What::Quick(Quick::Sound))),
             Pill::Hint => st.hint.as_ref().map(|h| (format!("{} {}", h.text, h.more), h.act.clone()))?,
-            Pill::Next(_) => (tr("Home").to_string(), Act::Toggle(What::Home)),
         }),
         Island::Music => Some((st.track.as_ref().map(|t| if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) })?, Act::Toggle(What::Music))),
         Island::Timer => Some((if st.timer()?.focus { tr("Do not disturb") } else { tr("Timer") }.to_string(), Act::Toggle(What::Widget(i)))),
+        Island::InUse => {
+            let all = super::home::uses(st);
+            let says = all.iter().map(|u| format!("{}: {}", u.2, u.3)).collect::<Vec<_>>().join(" · ");
+            // Only a microphone can be silenced from here.
+            let act = match all.first()? {
+                u if u.0 == g::MIC && !st.sound.input.is_empty() => Act::MuteMicrophone(!st.sound.input_muted),
+                u => Act::Open(What::Menu(u.4.clone())),
+            };
+            Some((says, act))
+        }
         Island::Work => w("In progress"),
         Island::Notes => w("Notifications"),
         Island::System => w("System"),
@@ -449,6 +459,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             return;
         }
         Island::Apps => return apps(f, st, ctx),
+        Island::InUse => return in_use(f, st),
         Island::Timer => return timer(f, st),
         Island::Work => return work(f, st),
         Island::Notes => return notes(f, st),
@@ -529,16 +540,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
-            let uses = super::home::uses(st);
             // Only for what the panel behind it shows.
             let kept = Some(st.stash.items.len()).filter(|n| st.cfg.home.stash && *n > 0);
             let date = smooth_core::i18n::capital(&smooth_core::i18n::long_date(day));
-            let says = uses.iter().map(|u| (format!("{}: {}", u.2, u.3), u.4.clone())).chain([(date, Menu::Clock)]).chain(kept.map(|n| (format!("{}: {n}", tr("Stash")), Menu::Clock))).collect();
+            let says = [(date, Menu::Clock)].into_iter().chain(kept.map(|n| (format!("{}: {n}", tr("Stash")), Menu::Clock))).collect();
             chunk(f, tr("Home"), now, says, Act::Toggle(What::Home), &mut |f, cuts| {
-                for (glyph, color, ..) in &uses {
-                    f.icon(*glyph, SIGN, *color);
-                    between(f, cuts, space::NEXT);
-                }
                 // As wide as its digits can be, but no wider in the hours that have only one.
                 let time = st.clock(minutes(st.now));
                 f.sized(&time, &time.replace(|c: char| c.is_ascii_digit(), "0"), font::BODY, 600, c.text);
@@ -758,6 +764,7 @@ fn round(ui: &mut Ui, r: Rect, i: Island) {
             true
         }) => {}
         Island::Music => cover(ui, r.center(26.0, 26.0)),
+        Island::InUse => listeners(ui, r),
         Island::Timer => {
             if let Some(t) = st.timer() {
                 dial(ui, r, t);
@@ -769,7 +776,7 @@ fn round(ui: &mut Ui, r: Rect, i: Island) {
             }
         }
         Island::Notes => count(ui, &st.unread().min(99).to_string()),
-        _ => ui.glyph(if matches!(st.pill(), Pill::Next(_)) { g::CALENDAR } else { volume_glyph(st) }, r, SIGN, c.text),
+        _ => ui.glyph(volume_glyph(st), r, SIGN, c.text),
     }
 }
 /// The cover of the song on the bar, or the app that plays it.
@@ -792,6 +799,37 @@ fn gauge(ui: &mut Ui, r: Rect, window: isize, p: Progress) {
     ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, v, col, ui.c.track);
     let id = ui.st.owner.get(&window).cloned().unwrap_or_default();
     ui.picture(&IconRef::App(id), r.center(14.0, 14.0));
+}
+/// Does somebody listen without hearing anything?
+fn silenced(st: &State) -> bool {
+    !st.in_use.microphone.is_empty() && st.sound.input_muted
+}
+/// The signs of the microphone and of the camera, as far as somebody uses them.
+fn listeners(ui: &mut Ui, r: Rect) {
+    let all = super::home::uses(ui.st);
+    let (n, size) = (all.len() as f32, if all.len() > 1 { space::MINOR } else { space::GLYPH });
+    for (k, (glyph, color, ..)) in all.into_iter().enumerate() {
+        let at = r.offset((k as f32 - (n - 1.0) / 2.0) * BESIDE, 0.0);
+        match glyph {
+            g::MIC if silenced(ui.st) => ui.glyph(g::MIC_OFF, at, size, ui.c.bad),
+            _ => ui.glyph(glyph, at, size, color),
+        }
+    }
+}
+/// How far apart two of those are.
+const BESIDE: f32 = 16.0;
+/// Who uses the microphone or the camera.
+fn in_use(f: &mut Flow, st: &State) {
+    let (c, all) = (f.c, super::home::uses(st));
+    let mut names: Vec<&str> = all.iter().map(|u| u.3.as_str()).collect();
+    names.dedup();
+    let names = names.join(", ");
+    f.gap(EDGE);
+    f.add(BESIDE * all.len() as f32, listeners);
+    f.gap(space::GAP);
+    let w = f.sh.measure(&names, font::BODY, 600, None).0.min(170.0).ceil() + 1.0;
+    f.add(w, |ui, r| ui.text(&names, r, font::BODY, 600, c.text));
+    f.gap(EDGE);
 }
 /// What is being copied, downloaded or the like: how far the first is, whose it is, and how many more there are.
 fn work(f: &mut Flow, st: &State) {
@@ -1069,18 +1107,6 @@ fn pill(f: &mut Flow, st: &State) {
                 ui.glyph(glyph, r, space::MAJOR, c.text);
             };
             news(f, SHOT_H, picture, &h.text, &h.more);
-        }
-        Pill::Next(i) => {
-            let e = &st.events[i];
-            let min = (e.start - st.now + 59) / 60;
-            f.lead(SIGN);
-            f.icon(g::CALENDAR, SIGN, c.dim);
-            f.gap(space::GAP);
-            let w = f.sh.measure(&e.title, font::BODY, 600, None).0.min(150.0).ceil() + 1.0;
-            f.add(w, |ui, r| ui.text(&e.title, r, font::BODY, 600, c.text));
-            f.gap(8.0);
-            f.text(&if min > 0 { format!("{} {}", tr("in"), smooth_core::date::span(min * 60)) } else { tr("now").to_string() }, font::SMALL, 400, c.dim);
-            f.gap(EDGE);
         }
     }
 }

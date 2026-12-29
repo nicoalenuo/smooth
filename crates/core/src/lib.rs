@@ -6,7 +6,6 @@ pub mod date;
 pub mod edit;
 pub mod feeds;
 pub mod i18n;
-pub mod ics;
 pub mod layout;
 pub mod quickadd;
 pub mod removal;

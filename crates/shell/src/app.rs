@@ -91,7 +91,6 @@ pub enum Tick {
     Towns,
     Rescan,
     Weather,
-    Calendars,
     Limits,
     Save,
     Restyle,
@@ -357,7 +356,7 @@ impl App {
         // The search can set the brightness once it is known which screens let it.
         let _ = a.to.light.send(power::Cmd::Refresh);
         let now = Instant::now();
-        for t in [Tick::Minute, Tick::Weather, Tick::Calendars, Tick::Limits, Tick::Look] {
+        for t in [Tick::Minute, Tick::Weather, Tick::Limits, Tick::Look] {
             a.at(t, now);
         }
         crate::install::refresh();
@@ -483,6 +482,7 @@ impl App {
 
     fn refresh(&mut self, dirty: u32) {
         let mut failed = false;
+        self.st.forget_front();
         for s in &mut self.screens {
             failed |= s.refresh(&self.st, self.motion, &self.shown, dirty).is_err();
         }
@@ -492,6 +492,10 @@ impl App {
             for s in &mut self.screens {
                 let _ = s.refresh(&self.st, self.motion, &self.shown, topic::ALL);
             }
+        }
+        // Something else may have come under the pointer.
+        if self.screens.iter().any(|s| s.flows()) {
+            self.after(Tick::Scroll, 25);
         }
         let wanted: Vec<String> = self.st.wanted.borrow_mut().drain().collect();
         self.take_off();
@@ -554,7 +558,7 @@ impl App {
         if seen {
             self.after(Tick::Look, 2000);
         }
-        if self.needs_clock() && !self.waiting(Tick::Minute) {
+        if self.seen() && !self.waiting(Tick::Minute) {
             self.after(Tick::Minute, 0);
         }
         // Windows does not say when a battery changes. This comes by every minute at the least.
@@ -605,7 +609,7 @@ impl App {
         let seen = self.seen();
         match t {
             Tick::Minute => {
-                if self.needs_clock() {
+                if self.seen() {
                     self.clock();
                 }
             }
@@ -705,13 +709,6 @@ impl App {
                 }
                 self.weather_due = !seen;
             }
-            Tick::Calendars => {
-                let urls = self.st.cfg.feeds.calendars.clone();
-                if !urls.is_empty() {
-                    jobs::calendars(&self.link, urls);
-                    self.after(Tick::Calendars, 30 * 60_000);
-                }
-            }
             Tick::Limits => jobs::limits(&self.link, &self.st.cfg.ai, self.claude.clone()),
             Tick::Save => self.save(),
             Tick::Restyle => self.restyle(),
@@ -791,9 +788,7 @@ impl App {
             Ev::Resumed => {
                 self.after(Tick::Display, 800);
                 self.after(Tick::Minute, 0);
-                for t in [Tick::Weather, Tick::Calendars] {
-                    self.later(t, 8000);
-                }
+                self.later(Tick::Weather, 8000);
                 let _ = self.to.net.send(net::Cmd::Refresh);
             }
             Ev::Visible(on) => {
@@ -929,7 +924,6 @@ impl App {
             }
             Msg::Weather(w) => self.weather_heard(w),
             Msg::Towns(name, found) => self.towns_heard(&name, found),
-            Msg::Events(v) => (st.events, self.dirty) = (v, self.dirty | topic::AGENDA),
             Msg::Limits(accounts, found) => self.limits_heard(accounts, found),
             Msg::Wallpaper(accent, blurred) => {
                 self.walls = blurred.into_iter().map(|(id, p)| (id, Bitmap::new(p.w, p.h, p.bgra))).collect();
@@ -1285,18 +1279,14 @@ impl App {
         self.at_edge(s) || self.depth(s).is_some() && s.among(&self.st, util::cursor())
     }
 
-    /// Is the bar or a panel on show?
+    /// Is the bar or a panel on show? Nothing needs the time otherwise, and `demand` starts the clock again.
     fn seen(&self) -> bool {
         self.visible && (self.shown.panel.is_some() || self.screens.iter().any(|s| s.side.shows(Island::Pill)))
-    }
-    /// Is there anyone to see the time, or anything that waits for it? `demand` starts it again.
-    fn needs_clock(&self) -> bool {
-        self.seen() || !self.st.events.is_empty()
     }
     /// What changes with the minute, now and at the next one.
     fn clock(&mut self) {
         self.st.now = util::local_now();
-        self.dirty |= topic::CLOCK | topic::AGENDA;
+        self.dirty |= topic::CLOCK;
         self.power();
         self.later(Tick::Minute, (60 - self.st.now.rem_euclid(60)) as u64 * 1000 + 20);
     }
@@ -1562,10 +1552,6 @@ impl App {
             self.st.weather = None;
             self.st.towns.clear();
             self.later(Tick::Weather, 0);
-        }
-        if was.feeds.calendars != now.feeds.calendars {
-            self.st.events.clear();
-            self.later(Tick::Calendars, 0);
         }
         let shown = |c: &Config| c.bar.order.contains(&Island::Ai);
         if was.ai != now.ai || shown(&was) != shown(&now) {

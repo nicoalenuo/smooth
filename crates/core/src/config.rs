@@ -85,6 +85,8 @@ pub enum Island {
     Music,
     /// Only there while one runs.
     Timer,
+    /// Only there while a program listens or watches.
+    InUse,
     /// Only there while a program copies, downloads or does something else of which it says how far it is.
     Work,
     /// Only there while some are in the list.
@@ -101,9 +103,9 @@ pub enum Island {
 
 impl Island {
     pub const ALL: &'static [Island] =
-        &[Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Work, Island::Notes, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries];
+        &[Island::Status, Island::Music, Island::Pill, Island::InUse, Island::Timer, Island::Work, Island::Notes, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries];
     /// What shares the middle of the bar, the most urgent first. In the order of the bar the pill stands for all of them.
-    pub const MIDDLE: [Island; 5] = [Island::Pill, Island::Music, Island::Timer, Island::Work, Island::Notes];
+    pub const MIDDLE: [Island; 6] = [Island::Pill, Island::Music, Island::InUse, Island::Timer, Island::Work, Island::Notes];
     pub fn central(self) -> bool {
         Island::MIDDLE.contains(&self)
     }
@@ -124,7 +126,6 @@ pub struct Config {
     pub weather: WeatherCfg,
     pub search: SearchCfg,
     pub alerts: Alerts,
-    pub feeds: Feeds,
     pub ai: Ai,
 }
 
@@ -254,12 +255,6 @@ pub struct Alerts {
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
     pub muted: Vec<String>,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
-pub struct Feeds {
-    pub calendars: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -401,7 +396,6 @@ impl Config {
             weather: section(&t, "weather"),
             search: section(&t, "search"),
             alerts: section(&t, "alerts"),
-            feeds: section(&t, "feeds"),
             ai: section(&t, "ai"),
         };
         let order = t.get("bar").and_then(|b| b.get("order")?.as_array());

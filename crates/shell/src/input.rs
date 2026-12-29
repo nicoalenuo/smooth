@@ -897,8 +897,22 @@ impl App {
             Some(Act::App(id)) if slot == Slot::Bar(Island::Apps) => Some(id.clone()),
             _ => None,
         };
-        let bar = app.is_some() || matches!(self.screens[n].surface(slot).map(|s| &s.what), Some(What::Island(Island::Pill | Island::Music | Island::Status | Island::Notes)));
-        if bar {
+        let island = match self.screens[n].surface(slot).map(|s| &s.what) {
+            Some(What::Island(i)) => Some(*i),
+            _ => None,
+        };
+        if island.is_some_and(Island::central) {
+            // One notch is one thing further.
+            self.turned += delta;
+            let steps = self.turned / 120;
+            self.turned -= steps * 120;
+            if steps != 0 && self.st.turn(-steps) {
+                self.hide_tip();
+                self.dirty |= topic::PILL;
+            }
+            return;
+        }
+        if app.is_some() || island == Some(Island::Status) {
             // Fine wheels send many small steps.
             self.turned += delta;
             let steps = self.turned / 60;

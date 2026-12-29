@@ -5,7 +5,7 @@ use smooth_compose::painter::Shared;
 use smooth_compose::Align;
 use smooth_core::color::Color;
 use smooth_core::config::Card;
-use smooth_core::date::{clock, countdown, exact, minutes};
+use smooth_core::date::{countdown, exact, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::{rect, Rect};
 use space::{KEY, NEXT, OUT, PAD, PART, ROW, SMALL};
@@ -21,8 +21,6 @@ const NAMES: f32 = space::BUTTON + 6.0;
 const MONTH: f32 = 34.0;
 /// Someone who uses the microphone or the camera.
 const USE: f32 = space::LINE;
-/// An event of the day.
-const EVENT: f32 = 28.0;
 /// A week of the calendar, and the light on one of its days.
 const DAY: f32 = 40.0;
 const DAY_LIT: f32 = 36.0;
@@ -48,12 +46,6 @@ fn weeks(st: &State) -> usize {
     let start = first.week_start(st.look.monday);
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
-fn agenda_height(st: &State) -> f32 {
-    match st.agenda(st.day).len() {
-        0 => 0.0,
-        n => 6.0 + n.min(4) as f32 * EVENT,
-    }
-}
 /// How tall all rows of the list are, or what is said when there are none.
 fn whole_list(st: &State, sh: &Shared, t: Tab) -> f32 {
     match t {
@@ -77,7 +69,7 @@ fn cards(st: &State, sh: &Shared) -> Vec<(Card, f32)> {
             let used = uses(st).len() as f32 * USE;
             tab(st).map(|t| NAMES + whole_list(st, sh, t).min(LIST) + used).or((used > 0.0).then_some(used))
         }
-        Card::Calendar => h.calendar.then(|| MONTH + 22.0 + weeks(st) as f32 * DAY + agenda_height(st)),
+        Card::Calendar => h.calendar.then(|| MONTH + 22.0 + weeks(st) as f32 * DAY),
     };
     h.cards.iter().filter_map(|c| Some((*c, tall(*c)?))).collect()
 }
@@ -88,7 +80,6 @@ fn slack(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
         super::quick::TRAY_SLACK
     } else {
         match cards(st, sh).last().map(|c| c.0) {
-            Some(Card::Calendar) if agenda_height(st) > 0.0 => space::slack(EVENT, 10.0),
             Some(Card::Calendar) => space::slack(DAY, DAY_LIT),
             Some(Card::Lists) if tab(st).is_none() => space::slack(USE, space::SIGN),
             Some(Card::Lists) if tab(st).is_some_and(|t| rows(st, t) > 0) => space::UNDER,
@@ -467,30 +458,8 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
                 c.text
             };
             ui.p.middle(&d.d.to_string(), q, Ui::style(font::BODY, if on || d == today { 600 } else { 400 }, col, Align::Center));
-            for k in 0..st.agenda(d).len().min(3) {
-                let n = st.agenda(d).len().min(3) as f32;
-                ui.p.circle(q.cx() + (k as f32 - (n - 1.0) / 2.0) * 5.0, q.bottom() - 6.5, 1.5, if on { c.on_accent } else { c.dim });
-            }
             ui.spot(q, &long_date(d), DAY_LIT / 2.0, Act::Day(d)).role = Role::Radio(on);
         }
-    }
-    a.cut_top(6.0);
-    let list = st.agenda(st.day);
-    for (i, (start, end, title, place)) in list.iter().take(4).enumerate() {
-        let mut r = a.cut_top(EVENT).inset(ROW, 0.0);
-        let all_day = end - start >= 86400 || minutes(*start) == 0 && end > start && minutes(*end) == 0;
-        let past = if all_day { st.day < today } else { *end.max(start) < st.now };
-        let when = if all_day { tr("All day").to_string() } else { clock(minutes(*start), st.look.h24) };
-        ui.text(&when, r.cut_left(56.0), font::BODY, 400, c.dim);
-        if i == 3 && list.len() > 4 {
-            ui.right(&format!("+{}", list.len() - 4), r.cut_right(34.0), font::SMALL, 400, c.dim);
-        }
-        if !place.is_empty() {
-            let w = ui.p.measure(place, font::SMALL, 400).ceil() + 1.0;
-            ui.right(place, r.cut_right(w.min(r.w * 0.4)), font::SMALL, 400, c.dim);
-            r.cut_right(space::NEXT);
-        }
-        ui.text(title, r, font::BODY, 400, if past { c.dim } else { c.text });
     }
 }
 
