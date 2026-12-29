@@ -41,11 +41,9 @@ pub struct GlassStyle {
     pub backdrop: Backdrop,
     pub shadow: CompositionNineGridBrush,
     pub shadow_reach: f32,
-    /// How dark the shadow is, from 0 to 1.
-    pub shade: f32,
 }
 /// How far below the glass its shadow is, as a share of how far it reaches.
-pub(crate) const BELOW: f32 = 0.25;
+const BELOW: f32 = 0.25;
 
 impl GlassStyle {
     pub fn new(gfx: &Rc<Gfx>, backdrop: Backdrop, scale: f32, strength: f32) -> Result<GlassStyle> {
@@ -59,7 +57,7 @@ impl GlassStyle {
         let nine = gfx.compositor.CreateNineGridBrush()?;
         nine.SetInsets(inset)?;
         nine.SetSource(layer.brush())?;
-        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach, shade: strength })
+        Ok(GlassStyle { backdrop, shadow: nine, shadow_reach: reach })
     }
 }
 

@@ -6,19 +6,19 @@
 //!
 //! How far they feel each other grows from nearly nothing and goes back to it, and there the two look the same. Glass is never
 //! half there: its layers would let more light through than all of it does, which is a flash. So that of the pieces comes and
-//! goes at once, while the body is still below it. Only shadows and rims fade. So nobody sees when one takes the place of
-//! the other.
+//! goes at once, while the body is still below it, and only rims fade. Every piece keeps its own shadow all the time. So nobody
+//! sees when one takes the place of the other.
 use crate::effect::Effect;
 use crate::gfx::Gfx;
-use crate::glass::{put, span, ui_color, Backdrop, Glass, GlassStyle, BELOW};
+use crate::glass::{put, span, ui_color, Backdrop, Glass, GlassStyle};
 use crate::play::Carrier;
 use smooth_shapes::color::{Color, Palette};
 use smooth_shapes::Rect;
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::Duration;
 use windows::core::*;
-use windows::Graphics::Effects::{IGraphicsEffect, IGraphicsEffectSource};
+use windows::Graphics::Effects::IGraphicsEffectSource;
 use windows::UI::Composition::*;
 use windows_collections::IIterable;
 use windows_numerics::Vector2;
@@ -28,22 +28,18 @@ pub struct Goo {
     pub visual: ContainerVisual,
     /// The shadows of the pieces, below all of them.
     own: ContainerVisual,
-    /// What is only there while something moves: the shadow of all, in two parts, and their body.
+    /// The body of all, which is only there while something moves.
     pool: ContainerVisual,
-    shades: [SpriteVisual; 2],
     body: SpriteVisual,
     /// The shapes, which are never on the screen themselves.
     shapes: ContainerVisual,
     picture: CompositionVisualSurface,
     mask: CompositionSurfaceBrush,
-    /// The same picture where the shadow is, and how much lower that is.
-    cast: CompositionSurfaceBrush,
-    drop: Cell<f32>,
     clip: InsetClip,
     /// `on`: how much of the glass is drawn here, and not by the pieces.
     state: CompositionPropertySet,
-    /// Those of the body and of the two parts of the shadow; `None` until there is a style that works.
-    brushes: RefCell<Option<[CompositionEffectBrush; 3]>>,
+    /// `None` until there is a style that works.
+    brush: RefCell<Option<CompositionEffectBrush>>,
     size: (f32, f32),
     sigma: f32,
 }
@@ -59,9 +55,6 @@ const REST: f32 = 0.1;
 const TAKEN: f32 = 0.1;
 const OVER: f32 = 0.8;
 const GIVEN: f32 = 0.95;
-/// The shadow of `glass::shadow_pixels`, once wide and soft and once close to the edge: how dark, and how far it is blurred
-/// as a share of its reach. Each is drawn by itself, as both are too much for one effect.
-const SHADOW: [(f32, f32); 2] = [(0.6, 0.3), (0.75, 0.08)];
 
 /// The part a piece has in it, for as long as this is kept.
 pub struct Bead {
@@ -86,7 +79,6 @@ impl Drop for Bead {
         let _ = self.shadow.Parent().and_then(|p| p.Children()).and_then(|c| c.Remove(&self.shadow));
         let _ = self.root.Children().and_then(|c| c.InsertAtBottom(&self.shadow));
         self.body.iter().for_each(|v| drop(put(v, h!("Opacity"), 1.0)));
-        let _ = put(&self.shadow, h!("Opacity"), 1.0);
     }
 }
 
@@ -99,12 +91,10 @@ impl Goo {
         shapes.SetSize(whole)?;
         let picture = c.CreateVisualSurface()?;
         picture.SetSourceVisual(&shapes)?;
-        let (mask, cast) = (c.CreateSurfaceBrushWithSurface(&picture)?, c.CreateSurfaceBrushWithSurface(&picture)?);
-        for b in [&mask, &cast] {
-            b.SetStretch(CompositionStretch::None)?;
-            b.SetHorizontalAlignmentRatio(0.0)?;
-            b.SetVerticalAlignmentRatio(0.0)?;
-        }
+        let mask = c.CreateSurfaceBrushWithSurface(&picture)?;
+        mask.SetStretch(CompositionStretch::None)?;
+        mask.SetHorizontalAlignmentRatio(0.0)?;
+        mask.SetVerticalAlignmentRatio(0.0)?;
         // As large as the overlay, because the picture of the wallpaper is.
         let (visual, own, pool, clip) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?, c.CreateContainerVisual()?, c.CreateInsetClip()?);
         visual.Children()?.InsertAtTop(&own)?;
@@ -112,26 +102,17 @@ impl Goo {
         pool.SetSize(whole)?;
         pool.SetClip(&clip)?;
         pool.SetIsVisible(false)?;
-        let (shade, shades, body) = (c.CreateContainerVisual()?, [c.CreateSpriteVisual()?, c.CreateSpriteVisual()?], c.CreateSpriteVisual()?);
-        shade.SetSize(whole)?;
-        for v in &shades {
-            v.SetSize(whole)?;
-            shade.Children()?.InsertAtTop(v)?;
-        }
+        let body = c.CreateSpriteVisual()?;
         body.SetSize(whole)?;
-        pool.Children()?.InsertAtTop(&shade)?;
         pool.Children()?.InsertAtTop(&body)?;
         let state = c.CreatePropertySet()?;
         state.InsertScalar(h!("on"), 0.0)?;
-        let there = c.CreateExpressionAnimationWithExpression(h!("s.on"))?;
-        there.SetReferenceParameter(h!("s"), &state)?;
-        shade.StartAnimation(h!("Opacity"), &there)?;
-        Ok(Goo { gfx: gfx.clone(), visual, own, pool, shades, body, shapes, picture, mask, cast, drop: Cell::new(0.0), clip, state, brushes: RefCell::new(None), size, sigma })
+        Ok(Goo { gfx: gfx.clone(), visual, own, pool, body, shapes, picture, mask, clip, state, brush: RefCell::new(None), size, sigma })
     }
 
     /// The same glass as that of the pieces.
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
-        self.brushes.replace(None);
+        self.brush.replace(None);
         let source = |name: &HSTRING| -> Result<IGraphicsEffectSource> { CompositionEffectSourceParameter::Create(name)?.cast() };
         let flood = |c: Color| Effect::color([c.r, c.g, c.b, c.a]);
         let c = &self.gfx.compositor;
@@ -146,28 +127,15 @@ impl Goo {
             (None, _) => flood(p.solid).cast()?,
         };
         let glass = Effect::over(ground, flood(p.tint).cast()?);
-        let shape = || -> Result<IGraphicsEffectSource> { Effect::firm("Firm", Effect::soft("Feel", source(h!("shapes"))?, self.sigma * REST).cast()?, SLOPE[1]).cast() };
-        let make = |e: &IGraphicsEffect| -> Result<CompositionEffectBrush> {
-            let numbers: IIterable<HSTRING> = NUMBERS.map(HSTRING::from).to_vec().into();
-            c.CreateEffectFactoryWithProperties(e, &numbers)?.CreateBrush()
-        };
-        let body = make(&Effect::masked(glass.cast()?, shape()?))?;
-        body.SetSourceParameter(h!("shapes"), &self.mask)?;
+        let shape = Effect::firm("Firm", Effect::soft("Feel", source(h!("shapes"))?, self.sigma * REST).cast()?, SLOPE[1]);
+        let numbers: IIterable<HSTRING> = NUMBERS.map(HSTRING::from).to_vec().into();
+        let brush = c.CreateEffectFactoryWithProperties(&Effect::masked(glass.cast()?, shape.cast()?), &numbers)?.CreateBrush()?;
+        brush.SetSourceParameter(h!("shapes"), &self.mask)?;
         if let Some(b) = &behind {
-            body.SetSourceParameter(h!("behind"), b)?;
+            brush.SetSourceParameter(h!("behind"), b)?;
         }
-        let dark = |(a, far): (f32, f32)| -> Result<CompositionEffectBrush> {
-            let black = flood(Color { r: 0.0, g: 0.0, b: 0.0, a: a * s.shade });
-            let b = make(&Effect::masked(black.cast()?, Effect::soft("", shape()?, s.shadow_reach * far).cast()?))?;
-            b.SetSourceParameter(h!("shapes"), &self.cast)?;
-            Ok(b)
-        };
-        let (wide, close) = (dark(SHADOW[0])?, dark(SHADOW[1])?);
-        self.drop.set((s.shadow_reach * BELOW).round());
-        self.body.SetBrush(&body)?;
-        self.shades[0].SetBrush(&wide)?;
-        self.shades[1].SetBrush(&close)?;
-        self.brushes.replace(Some([body, wide, close]));
+        self.body.SetBrush(&brush)?;
+        self.brush.replace(Some(brush));
         Ok(())
     }
 
@@ -212,19 +180,17 @@ impl Goo {
         inner.Children()?.InsertAtTop(&shadow)?;
         below.Children()?.InsertAtTop(&inner)?;
         self.own.Children()?.InsertAtTop(&below)?;
-        shadow.StartAnimation(h!("Opacity"), &rest)?;
         carrier.bead.replace(Some(Bead { shapes: self.shapes.clone(), visual: v, body, own: self.own.clone(), below, shadow, root: glass.root.clone() }));
         Ok(())
     }
     /// Run together within this part of the overlay for this long. `false`: there is nothing to do it with.
     pub fn flow(&self, a: Rect, time: Duration) -> Result<bool> {
-        let brushes = self.brushes.borrow();
-        let Some(brushes) = brushes.as_ref().filter(|_| !time.is_zero()) else { return Ok(false) };
+        let brush = self.brush.borrow();
+        let Some(brush) = brush.as_ref().filter(|_| !time.is_zero()) else { return Ok(false) };
         let at = Vector2 { X: a.x, Y: a.y };
         self.picture.SetSourceOffset(at)?;
         self.picture.SetSourceSize(Vector2 { X: a.w, Y: a.h })?;
         self.mask.SetOffset(at)?;
-        self.cast.SetOffset(Vector2 { Y: a.y + self.drop.get(), ..at })?;
         self.clip.SetLeftInset(a.x)?;
         self.clip.SetTopInset(a.y)?;
         self.clip.SetRightInset(self.size.0 - a.right())?;
@@ -240,10 +206,8 @@ impl Goo {
         let there = |on: f32, off: f32| run(&[(TAKEN * 1.5, on), (0.4, on), (OVER, off), (1.0, off)]);
         let [on, off] = SLOPE;
         let all = [there(self.sigma, self.sigma * REST)?, there(Effect::offset(on), Effect::offset(off))?, there(on, off)?];
-        for b in brushes {
-            let numbers = b.Properties()?;
-            NUMBERS.iter().zip(&all).try_for_each(|(n, x)| numbers.StartAnimation(&HSTRING::from(*n), x))?;
-        }
+        let numbers = brush.Properties()?;
+        NUMBERS.iter().zip(&all).try_for_each(|(n, x)| numbers.StartAnimation(&HSTRING::from(*n), x))?;
         self.body.StartAnimation(h!("Opacity"), &run(&[(0.0, 1.0), (GIVEN, 1.0), (1.0, 0.0)])?)?;
         self.state.StartAnimation(h!("on"), &run(&[(TAKEN, 1.0), (OVER, 1.0), (GIVEN, 0.0), (1.0, 0.0)])?)?;
         Ok(true)
