@@ -19,7 +19,7 @@ use crate::win::{self, Call, Ev};
 use acts::At;
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, MotionStyle, Seat, Theme};
+use smooth_core::config::{Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, Seat, Theme};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::store;
@@ -27,7 +27,7 @@ use smooth_core::tasks::Progress;
 use smooth_core::tray_menu::{self, Foreground, MenuFocus};
 use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
-use smooth_motion::{Motion, Speed, Style};
+use smooth_motion::{Motion, Speed};
 use smooth_platform as os;
 use smooth_platform::{audio, band, keys, media, net, notify, power, taskbar, tray, util, wins};
 use std::collections::HashMap;
@@ -1019,7 +1019,6 @@ impl App {
         };
         let accent = accent.unwrap_or(self.st.accent);
         self.motion = Motion {
-            style: if cfg.look.style == MotionStyle::Calm { Style::Calm } else { Style::Springy },
             speed: match cfg.look.speed {
                 MotionSpeed::Relaxed => Speed::Relaxed,
                 MotionSpeed::Normal => Speed::Normal,

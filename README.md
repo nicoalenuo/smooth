@@ -22,8 +22,7 @@ Hover over a player on the bar to play, pause or skip tracks from its window pre
 player offers to Windows when it can match the app to a single media session.
 
 **It answers to the touch.** Icons give way when pressed and hop when they open something, until its window is there. Buttons
-light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
-three speeds.
+light up from the point of the click, islands rise to meet the pointer. There are three speeds.
 
 **The pill** has the middle of the screen and shows what matters now: the music, who uses the microphone or the camera, a timer, what is being copied or downloaded, the notifications, the batteries of Bluetooth devices. The
 next two wait in circles beside it, and with more than that the second one says how many, and lists them when it is clicked. The batteries are never among those: they stay beside the pill, a ring for each device. Each opens where it is, and the one of the microphone mutes it. The wheel over the pill goes from one to the next; over the clock it changes the volume. What has just happened, such as a

@@ -47,7 +47,6 @@ choice!(
 );
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
-choice!(MotionStyle { Springy, Calm });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Lang { Auto, En, Pl, Es });
 choice!(Size { Normal, Small, Large, Larger });
@@ -151,7 +150,6 @@ pub struct Look {
     /// `#rrggbb`; empty follows the wallpaper.
     pub accent: String,
     pub font: String,
-    pub style: MotionStyle,
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
@@ -281,17 +279,7 @@ impl Default for General {
 }
 impl Default for Look {
     fn default() -> Self {
-        Self {
-            theme: Theme::Auto,
-            glass: Glass::Live,
-            tint: 0.62,
-            accent: String::new(),
-            font: String::new(),
-            style: MotionStyle::Springy,
-            speed: MotionSpeed::Normal,
-            marquee: true,
-            album_colour: true,
-        }
+        Self { theme: Theme::Auto, glass: Glass::Live, tint: 0.62, accent: String::new(), font: String::new(), speed: MotionSpeed::Normal, marquee: true, album_colour: true }
     }
 }
 impl Default for Bar {

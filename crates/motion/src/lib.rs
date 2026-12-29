@@ -125,13 +125,6 @@ impl Animated {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
-pub enum Style {
-    #[default]
-    Springy,
-    Calm,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub enum Speed {
     Relaxed,
     #[default]
@@ -142,7 +135,6 @@ pub enum Speed {
 /// Every duration and spring in the shell comes from here.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Motion {
-    pub style: Style,
     pub speed: Speed,
     /// Windows' "Animation effects" is off: everything arrives at once.
     pub reduced: bool,
@@ -160,7 +152,6 @@ impl Motion {
         if self.reduced {
             return None;
         }
-        let zeta = if self.style == Style::Calm { 1.0 } else { zeta };
         Some(Spring::new(omega * self.k(), zeta))
     }
     fn time(&self, ms: f32) -> Duration {
@@ -236,23 +227,15 @@ impl Motion {
     }
     /// One hop of an icon, from the ground to the ground.
     pub fn hop(&self) -> Duration {
-        if self.style == Style::Calm {
-            Duration::ZERO
-        } else {
-            self.time(520.0)
-        }
+        self.time(520.0)
     }
     /// Light spreading from a click.
     pub fn bloom(&self) -> Duration {
         self.time(420.0)
     }
-    /// A picture on its way across the screen; not at all for those who like it calm.
+    /// A picture on its way across the screen.
     pub fn flight(&self) -> Duration {
-        if self.style == Style::Calm {
-            Duration::ZERO
-        } else {
-            self.time(560.0)
-        }
+        self.time(560.0)
     }
     /// Hover and press feedback drawn by the app itself.
     pub fn feedback(&self) -> Option<Spring> {
@@ -329,13 +312,5 @@ mod tests {
         assert!(s.sample(0.0, 0.0, 1.0, time).0 > 0.9);
         // Still on its way after a few frames, or it would look cut off.
         assert!(s.sample(0.0, 0.0, 1.0, 0.05).0 < 0.3);
-    }
-
-    #[test]
-    fn calm_never_overshoots() {
-        let m = Motion { style: Style::Calm, ..Default::default() };
-        assert_eq!(m.panel().unwrap().overshoot(), 0.0);
-        assert_eq!(m.emerge(1.0).unwrap().overshoot(), 0.0);
-        assert!(m.hop().is_zero());
     }
 }
