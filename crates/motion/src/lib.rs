@@ -50,10 +50,12 @@ impl Spring {
     }
 
     /// The same for how tall something gets while this one moves its sides: it spreads first and then runs down, and on the
-    /// way back it is drawn up before it closes.
+    /// way back it is drawn up before it closes. If it swings, all sides turn around at the same moment.
     pub fn down(&self, grows: bool) -> Spring {
         if grows {
-            Spring::new(self.omega * 0.76, 1.0 - (1.0 - self.zeta) * 1.3)
+            let zeta = 1.0 - (1.0 - self.zeta) * 1.3;
+            let pace = if self.zeta < 1.0 { ((1.0 - self.zeta * self.zeta) / (1.0 - zeta * zeta)).sqrt() } else { 0.76 };
+            Spring::new(self.omega * pace, zeta)
         } else {
             Spring::new(self.omega * 1.3, self.zeta)
         }
@@ -265,6 +267,8 @@ mod tests {
         let (open, close) = (Motion::default().panel().unwrap(), Motion::default().retreat().unwrap());
         assert!(half(open.down(true)) < half(open) && half(close.down(false)) > half(close));
         assert_eq!(close.down(false).overshoot(), 0.0);
+        let turns = |s: Spring| (1..1000i32).find(|i| s.sample(0.0, 0.0, 1.0, *i as f32 / 1000.0).1 <= 0.0).unwrap();
+        assert!(turns(open).abs_diff(turns(open.down(true))) <= 1, "{} and {}", turns(open), turns(open.down(true)));
         let more = open.down(true).overshoot();
         assert!((0.04..0.08).contains(&more), "it can be seen, and is no jelly: {more}");
     }
