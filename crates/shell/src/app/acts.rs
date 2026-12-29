@@ -31,8 +31,8 @@ impl App {
             Act::Open(w) => self.open_at(w, at),
             Act::Toggle(w) if self.is_open(&w, at.monitor) && !self.soft => self.close(true),
             Act::Toggle(w) => {
-                let floats = self.st.cfg.bar.floating_panels || panel_owner(&w).is_none();
-                self.open(w, Some(at.monitor), floats.then_some(at.from));
+                let from = panel_owner(&w).is_none().then_some(at.from);
+                self.open(w, Some(at.monitor), from);
                 // It comes out of what was clicked, whichever island has the button.
                 if let (Some(p), Slot::Bar(i)) = (&mut self.shown.panel, at.slot) {
                     p.island = p.island.map(|_| i);
@@ -282,23 +282,6 @@ impl App {
                     clear(self);
                     self.set_field(None);
                     self.set(|c| c.weather.town = Some(t));
-                }
-            }
-            Field::Limits => {
-                // Explorer copies paths in quotes.
-                let from = text.trim().trim_matches('"').to_string();
-                if from.starts_with("http://") {
-                    self.say(tr("Only addresses that start with https:// work"), "");
-                } else if from.starts_with("https://") || std::path::Path::new(&from).is_file() {
-                    clear(self);
-                    self.set_field(None);
-                    self.set(|c| {
-                        if !c.ai.sources.contains(&from) {
-                            c.ai.sources.push(from)
-                        }
-                    });
-                } else if !from.is_empty() {
-                    self.say(tr("There is no such file"), &from);
                 }
             }
             Field::Reply(key) => {

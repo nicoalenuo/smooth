@@ -42,7 +42,7 @@ pub fn duration(text: &str) -> Option<i64> {
             }
             num.push(c);
         } else if matches!(c, '.' | ',') && !num.is_empty() && unit.is_empty() {
-            // "1.5h", or "2,5 min" the way it is written in Polish and Spanish.
+            // "1.5h", or "2,5 min" the way it is written in Spanish.
             num.push(c);
         } else if c.is_alphabetic() {
             unit.push(c);

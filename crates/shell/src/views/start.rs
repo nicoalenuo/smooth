@@ -38,11 +38,11 @@ fn searching(st: &State) -> bool {
 /// How tall the list is with this many rows of pins and of all apps.
 fn tall(st: &State, pins: usize, apps: f32) -> f32 {
     let group = |h: f32| if h > 0.0 { GAP + space::LABEL + h } else { 0.0 };
-    space::LABEL + pins as f32 * TILE + group(recent(st).div_ceil(2) as f32 * space::LINE) + group(if listed(st).is_empty() { 0.0 } else { apps * space::LINE })
+    space::LABEL + pins as f32 * TILE + group(if listed(st).is_empty() { 0.0 } else { apps * space::LINE })
 }
 
 pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
-    // Pins, recent files and the beginning of all apps, so that it is clear there is more below.
+    // Pins and the beginning of all apps, so that it is clear there is more below.
     let list = tall(st, pinned(st).len().div_ceil(COLS).clamp(1, 3), 5.5);
     let whole = TOP + list + PAD;
     // What is found takes the place it needs.
@@ -65,13 +65,6 @@ pub fn draw(ui: &mut Ui) {
         return results(ui, a);
     }
     ui.out.body = Some((a, tall(st, pinned(st).len().div_ceil(COLS).max(1), listed(st).len() as f32) + PAD));
-}
-fn recent(st: &State) -> usize {
-    if st.cfg.search.recent {
-        st.recent.len().min(6)
-    } else {
-        0
-    }
 }
 
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
@@ -105,18 +98,6 @@ pub fn body(ui: &mut Ui) {
             // Their order is that of Windows.
             if !theirs {
                 ui.tile(from, r.inset(2.0, 2.0), ROUND, Tile::Pin(id.clone()));
-            }
-        }
-    }
-    if recent(st) > 0 {
-        a.cut_top(GAP);
-        ui.label(&mut a, tr("Recent"));
-        let mut rows = a.cut_top(recent(st).div_ceil(2) as f32 * space::LINE);
-        for row in st.recent[..recent(st)].chunks(2) {
-            for ((name, path), r) in row.iter().zip(rows.cut_top(space::LINE).columns(2, 0.0)) {
-                let r = r.inset(space::APART, space::APART);
-                ui.spot(r, name, space::ROUND, Act::Url(path.clone())).alt = Act::Open(What::Menu(Menu::File(path.clone())));
-                ui.row(r.inset(-space::APART, 0.0), Sign::Picture(&IconRef::File(path.clone())), name, ("", c.dim), 0.0);
             }
         }
     }

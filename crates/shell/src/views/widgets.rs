@@ -380,19 +380,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
         ui.text(&t, q.cut_top(LINE), font::SMALL, 400, c.warn);
     }
     if p.spare > 0 {
-        ui.text(
-            &plural(
-                p.spare as u64,
-                "reset left to use",
-                "resets left to use",
-                ["reset do wykorzystania", "resety do wykorzystania", "resetów do wykorzystania"],
-                ["reinicio disponible", "reinicios disponibles"],
-            ),
-            q.cut_top(LINE),
-            font::SMALL,
-            400,
-            c.dim,
-        );
+        ui.text(&plural(p.spare as u64, "reset left to use", "resets left to use", ["reinicio disponible", "reinicios disponibles"]), q.cut_top(LINE), font::SMALL, 400, c.dim);
     }
 }
 

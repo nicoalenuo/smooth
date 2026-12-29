@@ -96,16 +96,6 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
 pub fn inset(st: &State) -> f32 {
     MARGIN + bar::H + if st.cfg.bar.magnify { 16.0 } else { 10.0 }
 }
-/// A panel always has the same place below its button. Notifications make room for it, see `stack`.
-pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
-    let inset = inset(st);
-    let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
-    let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
-    let x = (from.cx() - w / 2.0).clamp(MARGIN, (ctx.w - w - MARGIN).max(MARGIN));
-    let y = if st.cfg.bar.edge == Edge::Bottom { ctx.h - inset - h } else { inset };
-    rect(x, y, w, h)
-}
-
 /// The pill, or what else is in the middle in full. Notifications hang below it, go into it, and come out of it.
 pub fn main(ctx: Ctx, places: &[(Island, Rect)]) -> Option<Rect> {
     places.iter().find(|p| Some(p.0) == ctx.main).map(|p| p.1)
@@ -212,7 +202,8 @@ mod tests {
             }
             // A panel that opens there has its usual place, and they go next to it: on the right, or else on the left.
             for (x, right) in [(mid, true), (ctx.w, false)] {
-                let r = popover(&st, ctx, rect(x, 0.0, 0.0, 0.0), (400.0, 600.0));
+                let y = if edge == Edge::Bottom { ctx.h - inset(&st) - 600.0 } else { inset(&st) };
+                let r = rect((x - 200.0).min(ctx.w - MARGIN - 400.0), y, 400.0, 600.0);
                 let list = stack(&st, &sh, ctx, x, far, Some(r));
                 assert!(list.len() == 3 && list.iter().all(|n| if right { n.1.x == r.right() + GAP } else { n.1.right() == r.x - GAP }));
                 assert!(if edge == Edge::Top { list[0].1.y == r.y } else { list[0].1.bottom() == r.bottom() });
@@ -385,41 +376,6 @@ mod tests {
                     assert!(r.x >= 0.0 && r.right() <= w && r.y >= 0.0 && r.bottom() <= h, "{i:?} {r:?} on {w}x{h}");
                 }
             }
-        }
-    }
-    #[test]
-    fn popovers_clear_the_bar_on_both_edges() {
-        let sh = shared();
-        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (800.0, 600.0), (540.0, 960.0)] {
-            let (mut ctx, mut st) = screen(w, h);
-            for edge in [Edge::Bottom, Edge::Top] {
-                st.cfg.bar.edge = edge;
-                let row = islands(&st, &sh, &mut ctx, None);
-                for (_, from) in &row {
-                    for size in [(640.0, 740.0), (800.0, 478.0), (384.0, 500.0)] {
-                        let r = popover(&st, ctx, *from, size);
-                        assert!(r.x >= MARGIN && r.right() <= w - MARGIN && r.y >= MARGIN && r.bottom() <= h - MARGIN, "{r:?} on {w}x{h}");
-                        for (_, island) in &row {
-                            match edge {
-                                Edge::Bottom => assert!(r.bottom() + 10.0 <= island.y),
-                                Edge::Top => assert!(r.y >= island.bottom() + 10.0),
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-    #[test]
-    fn start_and_search_share_an_anchor() {
-        let (ctx, mut st) = screen(1920.0, 1080.0);
-        st.cfg.bar.magnify = false;
-        let button = rect(902.0, 1033.0, 36.0, 32.0);
-        for size in [(640.0, 615.0), (800.0, 478.0)] {
-            let r = popover(&st, ctx, button, size);
-            assert_eq!((r.w, r.h), size);
-            assert_eq!(r.cx(), button.cx());
-            assert_eq!(r.bottom(), ctx.h - MARGIN - bar::H - 10.0);
         }
     }
     #[test]

@@ -42,7 +42,6 @@ fn main() {
                 }
                 println!("pins: {:#?}", apps::taskbar_pins());
                 println!("in Start: {:#?}", apps::start_pins());
-                println!("recent: {}", apps::recent(8).len());
             }
             "icons" => {
                 for id in apps::taskbar_pins().into_iter().map(|p| p.id).chain(apps::all().into_iter().rev().take(std::env::var("ICONS").ok().and_then(|n| n.parse().ok()).unwrap_or(24)).map(|a| a.id))

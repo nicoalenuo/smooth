@@ -59,7 +59,7 @@ pub struct Cargo {
 
 /// Which island a panel grows out of, if it does.
 pub fn grows_from(st: &State, p: &Panel) -> Option<Island> {
-    let i = p.island.filter(|_| !st.cfg.bar.floating_panels)?;
+    let i = p.island?;
     // One that the user has taken off the bar can be opened in other ways. The clock is always there.
     Some(if i.central() || st.cfg.bar.order.contains(&i) { i } else { Island::Status })
 }
@@ -406,11 +406,7 @@ impl Overlay {
         let ctx = self.ctx;
         let float = |p: &Panel| {
             let s = views::size(st, &sh, ctx, &p.what);
-            if st.cfg.bar.floating_panels && p.island.is_some() {
-                layout::popover(st, ctx, p.from, s)
-            } else {
-                layout::above(st, ctx, p.from, s, 10.0)
-            }
+            layout::above(st, ctx, p.from, s, 10.0)
         };
         let over = match grown {
             Some((i, _)) => places.iter().find(|p| p.0 == i).map(|p| p.1),
@@ -1212,24 +1208,21 @@ mod tests {
         assert!(p.answers(&main) && !p.answers(&devices), "at another page");
     }
     #[test]
-    fn floating_panels_leave_their_islands_in_place() {
+    fn panels_grow_out_of_their_islands() {
         let look = smooth_platform::util::SystemLook::default();
-        let mut st = State::new(Default::default(), look);
-        for floating in [false, true, false] {
-            st.cfg.bar.floating_panels = floating;
-            let from = |st: &State, w: What| grows_from(st, &Panel::new(w, 1, Rect::default()));
-            for (what, i) in [
-                (What::Start, Island::Apps),
-                (What::Home, Island::Status),
-                (What::Weather, Island::Status),
-                (What::Music, Island::Music),
-                (What::Widget(Island::Notes), Island::Notes),
-                (What::Widget(Island::System), Island::System),
-            ] {
-                assert_eq!(from(&st, what), (!floating).then_some(i));
-            }
-            assert_eq!(from(&st, What::Settings(Page::Look)), None);
+        let st = State::new(Default::default(), look);
+        let from = |w: What| grows_from(&st, &Panel::new(w, 1, Rect::default()));
+        for (what, i) in [
+            (What::Start, Island::Apps),
+            (What::Home, Island::Status),
+            (What::Weather, Island::Status),
+            (What::Music, Island::Music),
+            (What::Widget(Island::Notes), Island::Notes),
+            (What::Widget(Island::System), Island::System),
+        ] {
+            assert_eq!(from(what), Some(i));
         }
+        assert_eq!(from(What::Settings(Page::Look)), None);
         let mut p = Panel::new(What::Quick(Quick::Bluetooth), 1, Rect::default());
         p.island = Some(Island::Batteries);
         assert_eq!(grows_from(&st, &p), Some(Island::Batteries), "the one that was clicked");

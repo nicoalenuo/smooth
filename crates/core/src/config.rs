@@ -48,7 +48,7 @@ choice!(
 choice!(Glass { Live, Wallpaper, Solid });
 choice!(Theme { Dark, Light, Auto });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
-choice!(Lang { Auto, En, Pl, Es });
+choice!(Lang { Auto, En, Es });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(
     /// The parts of the home panel, from the top.
@@ -163,15 +163,12 @@ pub struct Bar {
     pub all_screens: bool,
     /// Only with a bar on every screen.
     pub apps_on: AppsOn,
-    /// Open panels beside the bar without moving its islands.
-    pub floating_panels: bool,
     pub hide: Hide,
     /// Only while the bar never hides.
     pub reserve_space: bool,
     /// App icon size in device-independent pixels.
     pub icon_size: f32,
     pub magnify: bool,
-    pub middle_click_closes: bool,
     pub labels: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
@@ -239,7 +236,6 @@ pub struct WeatherCfg {
 #[serde(default)]
 pub struct SearchCfg {
     pub files: bool,
-    pub recent: bool,
     /// Every app below the pins in Start; without it the search still finds them.
     pub all_apps: bool,
     /// Start has the pins of the Start menu of Windows instead of `bar.start_pins`.
@@ -261,9 +257,6 @@ pub struct Alerts {
 pub struct Ai {
     /// Read what T3 Code knows.
     pub t3: bool,
-    pub codex: bool,
-    /// Files and https addresses with numbers of one's own.
-    pub sources: Vec<String>,
     pub number: Number,
     pub count: Count,
     pub detail: Detail,
@@ -290,12 +283,10 @@ impl Default for Bar {
             order: vec![System, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
-            floating_panels: false,
             hide: Hide::Never,
             reserve_space: true,
             icon_size: 26.0,
             magnify: true,
-            middle_click_closes: false,
             labels: true,
             disk: DiskShows::Free,
             pins: None,
@@ -319,7 +310,7 @@ impl Default for QuickCfg {
 }
 impl Default for SearchCfg {
     fn default() -> Self {
-        Self { files: true, recent: true, all_apps: true, windows_pins: true }
+        Self { files: true, all_apps: true, windows_pins: true }
     }
 }
 impl Default for Alerts {
@@ -330,7 +321,7 @@ impl Default for Alerts {
 
 impl Default for Ai {
     fn default() -> Self {
-        Self { t3: true, codex: true, sources: vec![], number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
+        Self { t3: true, number: Number::Fullest, count: Count::Left, detail: Detail::Rings, warn: true, accounts: BTreeMap::new() }
     }
 }
 impl Ai {
@@ -434,22 +425,11 @@ impl Config {
 mod tests {
     use super::*;
     #[test]
-    fn middle_click_keeps_the_old_default_and_remembers_the_choice() {
-        let mut c = Config::parse("[bar]\nmagnify = false");
-        assert!(!c.bar.middle_click_closes);
-        c.bar.middle_click_closes = true;
-        let saved = Config::parse(&toml::to_string_pretty(&c).unwrap());
-        assert!(saved.bar.middle_click_closes);
-        assert!(!saved.bar.magnify);
-    }
-
-    #[test]
     fn round_trip() {
         let mut c = Config::default();
         c.weather.town = Some(Town { name: "Łódź".into(), region: "PL".into(), lat: 51.7, lon: 19.4 });
         c.bar.pins = Some(vec!["a".into()]);
-        assert!(!Config::parse("[bar]\nall_screens = false").bar.floating_panels);
-        c.bar.floating_panels = true;
+        c.bar.magnify = false;
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }
 
@@ -485,7 +465,7 @@ mod tests {
     #[test]
     fn settings_that_are_gone_do_no_harm() {
         let c = Config::parse("[home]\ntimer = false\ncards = [\"timer\", \"calendar\"]\nmedia = false\ntodo = false\ncalendar = false\n[search]\nengine = \"bing\"\nrecent = false\n");
-        assert_eq!((c.home.calendar, c.search.recent, c.search.files), (false, false, true));
+        assert_eq!((c.home.calendar, c.search.files), (false, true));
         assert_eq!(c.home.cards, [Card::Calendar, Card::Lists]);
         // An island that is gone does not take the arrangement of the others with it.
         let c = Config::parse(

@@ -207,7 +207,7 @@ macro_rules! picks {
 }
 
 fn with_limits(n: usize) -> String {
-    plural(n as u64, "account with limits", "accounts with limits", ["konto z limitami", "konta z limitami", "kont z limitami"], ["cuenta con límites", "cuentas con límites"])
+    plural(n as u64, "account with limits", "accounts with limits", ["cuenta con límites", "cuentas con límites"])
 }
 
 pub fn island_name(i: Island) -> &'static str {
@@ -233,7 +233,7 @@ fn rows(l: &mut List, p: Page) {
     match p {
         Page::General => {
             l.section(tr("Basics"));
-            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Polski" => Lang::Pl, "Español" => Lang::Es));
+            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Español" => Lang::Es));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.section("Windows");
@@ -291,7 +291,6 @@ fn rows(l: &mut List, p: Page) {
             if cfg.bar.all_screens {
                 l.pick(tr("Open apps"), "", picks!(cfg.bar.apps_on, bar.apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own));
             }
-            l.toggle(tr("Floating panels"), tr("Open panels without moving the icons on the bar"), cfg.bar.floating_panels, |c| c.bar.floating_panels ^= true);
             l.pick(
                 tr("Hide by itself"),
                 tr("Touch the edge of the screen to bring it back"),
@@ -311,7 +310,6 @@ fn rows(l: &mut List, p: Page) {
                 l.pick(tr("Disk on the system island"), "", picks!(cfg.bar.disk, bar.disk; tr("Free space") => DiskShows::Free, tr("Activity") => DiskShows::Activity));
             }
             l.section(tr("Apps"));
-            l.toggle(tr("Middle-click to close an app"), "", cfg.bar.middle_click_closes, |c| c.bar.middle_click_closes ^= true);
             if let Some(q) = l.row(tr("App icon size"), "", 250.0) {
                 let size = cfg.bar.icon_size;
                 let slider = rect(q.right() - 198.0, q.cy() - 14.0, 132.0, 28.0);
@@ -336,7 +334,6 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("Start and search"));
             l.toggle(tr("Find files"), "", cfg.search.files, |c| c.search.files ^= true);
             l.toggle(tr("Same pins as Windows"), tr("They are pinned and unpinned in the Start menu of Windows"), cfg.search.windows_pins, |c| c.search.windows_pins ^= true);
-            l.toggle(tr("Show recent files"), "", cfg.search.recent, |c| c.search.recent ^= true);
             l.toggle(tr("Show all apps"), "", cfg.search.all_apps, |c| c.search.all_apps ^= true);
             l.note(tr("Type a sum to calculate it, or “timer 10” to start a timer."));
             l.section(tr("Weather"));
@@ -386,19 +383,6 @@ fn rows(l: &mut List, p: Page) {
             } else {
                 l.button("Claude Code", tr("Reads your limits from its status line, never your account"), tr("Connect"), Act::ClaudeSetup);
             }
-            l.toggle("Codex", "", cfg.ai.codex, |c| c.ai.codex ^= true);
-            for (i, s) in cfg.ai.sources.iter().enumerate() {
-                let name = if s.starts_with("https://") { short_url(s) } else { smooth_platform::util::file_stem(s) };
-                let sub = match st.found.own.get(i) {
-                    Some(0) => tr("No limits in there").to_string(),
-                    Some(n) => with_limits(*n),
-                    None => String::new(),
-                };
-                let gone = s.clone();
-                l.button(&name, &sub, tr("Remove"), Act::Set(Rc::new(move |c| c.ai.sources.retain(|x| *x != gone))));
-            }
-            l.field(tr("Something else"), tr("A JSON file or an https:// address"), Field::Limits, "C:\\…\\limits.json");
-            l.button(tr("Example of such a file"), "", tr("Copy"), Act::Copy(EXAMPLE.into()));
             if !st.accounts.is_empty() {
                 l.section(tr("Accounts"));
                 for (p, seat) in st.accounts.iter().zip(seats(&cfg.ai, &st.accounts)) {
@@ -428,15 +412,12 @@ fn rows(l: &mut List, p: Page) {
             l.section(tr("What stays here"));
             l.note(tr("There is no account and no tracking. Notes and screenshots live in one folder on this PC and are never sent anywhere."));
             l.section(tr("What goes online"));
-            l.note(tr("Only what you switch on: the weather (Open-Meteo), and limits at the addresses you add."));
+            l.note(tr("Only the weather (Open-Meteo), once you choose a town."));
             l.button(tr("Your data"), "", tr("Open folder"), Act::Url(smooth_platform::util::data_dir().to_string_lossy().into_owned()));
             l.button(tr("Quit"), tr("The Windows taskbar comes back at once"), tr("Quit"), Act::Quit);
         }
     }
 }
-
-/// Limits from anywhere, in the format of `usage::own`.
-const EXAMPLE: &str = r#"{"name": "Budget", "windows": [{"label": "Tokens", "used": 40, "of": 200, "resets_at": "2027-02-01", "minutes": 43200}]}"#;
 
 fn accent(l: &mut List) {
     let st = l.ui.st;
@@ -470,9 +451,4 @@ fn accent(l: &mut List) {
         };
         l.ui.spot(r, name, 13.0, Act::Set(Rc::new(move |c| c.look.accent = v.clone()))).role = Role::Radio(*hex == cur);
     }
-}
-
-fn short_url(u: &str) -> String {
-    let host = u.split("//").nth(1).unwrap_or(u).split('/').next().unwrap_or(u);
-    format!("{host}/…")
 }

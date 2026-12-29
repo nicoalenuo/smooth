@@ -183,9 +183,7 @@ pub fn system_look() -> SystemLook {
             fahrenheit: region("iMeasure").is_some_and(|m| m == "1"),
             seconds: seconds.max(1),
             lang: match (windows::Win32::Globalization::GetUserDefaultUILanguage() & 0x3ff, text(&lang)) {
-                (0x15, _) => Lang::Pl,
                 (0x0a, _) => Lang::Es,
-                (_, l) if l.starts_with("pl") => Lang::Pl,
                 (_, l) if l.starts_with("es") => Lang::Es,
                 _ => Lang::En,
             },

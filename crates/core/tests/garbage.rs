@@ -67,20 +67,13 @@ fn plan_limits() {
     feed(
         &[
             r#"{"displayName":"Work","driver":"cursor","instanceId":"cursor_work","enabled":true,"usageLimits":{"checkedAt":"2026-12-24T21:05:33.309Z","windows":[{"label":"Overall","usedPercent":66.6,"resetsAt":"2027-01-16T12:10:54.000Z","windowDurationMins":44640}],"resetCredits":{"availableCount":1}}}"#,
-            r#"[{"name":"Budget","windows":[{"label":"Tokens","used":40,"of":200,"resets_at":"2027-02-01T00:00:00+02:00","minutes":43200}]}]"#,
         ],
-        |t| usage::own(t, "file", 0).into_iter().for_each(look),
+        |t| usage::t3(t).into_iter().for_each(look),
     );
     feed(&[r#"<toast><visual><image placement="appLogoOverride" hint-crop="circle" src="file:///C%3A/a%C4%85.png"/></visual></toast>"#], |t| drop(smooth_core::toast::face(t)));
     feed(&[r#"<toast launch="ms-settings:a&amp;b"><actions><input id="r" type="text"/><action content="x" arguments="a" hint-inputId="r"/></actions></toast>"#], |t| {
         drop((smooth_core::toast::answer(t, None, "a"), smooth_core::toast::answer(t, Some("x"), "a"), smooth_core::toast::later(t, true)))
     });
-    feed(
-        &[
-            r#"{"timestamp":"2026-12-24T10:00:00Z","type":"event_msg","payload":{"type":"token_count","rate_limits":{"primary":{"used_percent":81.0,"window_minutes":300,"resets_at":1782300000},"secondary":{"used_percent":61.0,"window_minutes":10080,"resets_in_seconds":4000},"plan_type":"plus"}}}"#,
-        ],
-        |t| drop(usage::codex(t, 0)),
-    );
 }
 
 #[test]

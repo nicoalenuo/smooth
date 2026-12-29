@@ -131,8 +131,6 @@ pub enum Field {
     Timer,
     WifiPassword,
     Town,
-    /// A file or address with limits.
-    Limits,
     /// The answer to the notification with this key.
     Reply(u32),
     /// The answer to the one with this number in the list.
@@ -481,7 +479,6 @@ pub struct State {
     pub found: crate::jobs::Found,
     /// The desktop behind a view that is drawn into a file.
     pub wallpaper: Option<Rc<Bitmap>>,
-    pub recent: Vec<(String, String)>,
     /// In the order they were started.
     pub timers: Vec<Timer>,
 
@@ -584,7 +581,6 @@ impl State {
             accounts: vec![],
             found: Default::default(),
             wallpaper: None,
-            recent: vec![],
             timers: vec![],
             tab: Tab::Notes,
             day: Date::of(now),

@@ -219,8 +219,8 @@ first minute it is put together from the picture in `HKCU\Control Panel\NotifyIc
 ## Limits and faces
 
 Plan limits are read, never asked for. `core/usage.rs` turns each source into the same accounts: the files T3 Code refreshes in
-`~/.t3/caches` (only the limits; the rest of those files is left alone), the sessions Codex writes down, what Claude Code hands to its status
-line, and files or addresses in a format of our own. The same account from two sources is one account, with the newer numbers. An
+`~/.t3/caches` (only the limits; the rest of those files is left alone) and what Claude Code hands to its status
+line. The same account from two sources is one account, with the newer numbers. An
 account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. Numbers, bars and rings say what is left, unless the settings ask for what is used.
 
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
@@ -257,7 +257,7 @@ Every file is written next to the old one and then swapped in, so a power cut le
 
 ## Trying things
 
-- `smooth --render <view> out.png [light] [pl] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
+- `smooth --render <view> out.png [light] [es] [scale=1.5] [wall=picture.jpg]` paints one view with made-up data and no window: `bar`, `home`,
   `month`, `notes`, `music`, `start`, `search`, `shot`, `quick`, `wifi`, `sound`, `weather`, `settings-look`, `widget-ai`, `pill-timer`…
 - `smooth --render all <folder>` paints every view, and `smooth --render changes <old> <new> <out>` names those that differ between two such folders and puts them side by side. GitHub does both after every push.
 - `smooth --render layers <folder> <view>…` takes views apart: the content without the glass, icons on their own, and `layers.json` with where it all goes.

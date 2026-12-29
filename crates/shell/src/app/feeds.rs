@@ -1,10 +1,10 @@
 //! What comes from outside and is only shown: the weather, the limits of AI plans, the load of the computer.
 use super::*;
 impl App {
-    /// When to read the limits the next time. Claude Code comes by itself, the others have to be looked up.
+    /// When to read the limits the next time. Claude Code comes by itself, those of T3 Code have to be looked up.
     pub(super) fn limits_again(&mut self) {
         let (ai, shown) = (&self.st.cfg.ai, self.st.cfg.bar.order.contains(&Island::Ai));
-        let others = ai.codex || !ai.sources.is_empty() || ai.t3 && self.st.found.t3.is_some();
+        let others = ai.t3 && self.st.found.t3.is_some();
         let warn = ai.warn;
         if shown {
             self.after(Tick::Limits, 60_000);

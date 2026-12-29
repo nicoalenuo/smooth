@@ -926,7 +926,6 @@ impl App {
                 st.names.insert(exe, name);
                 self.dirty |= topic::APPS | topic::STATS;
             }
-            Msg::Recent(v) => (st.recent, self.dirty) = (v, self.dirty | topic::SEARCH),
             Msg::Files(q, v) => self.files_found(&q, &v),
             Msg::Settings(v) => {
                 st.settings = v;
@@ -1005,7 +1004,6 @@ impl App {
         i18n::set(match cfg.general.language {
             Lang::Auto => sys.lang,
             Lang::En => i18n::Lang::En,
-            Lang::Pl => i18n::Lang::Pl,
             Lang::Es => i18n::Lang::Es,
         });
         let dark = match cfg.look.theme {
@@ -1349,17 +1347,12 @@ impl App {
         let island = owner.unwrap_or(if matches!(what, What::Windows(_)) { Island::Apps } else { Island::Pill });
         let from = from.or_else(|| {
             let s = self.screen(monitor)?;
-            if owner.is_some() && !self.st.cfg.bar.floating_panels {
+            if owner.is_some() {
                 return s.island(island).or_else(|| s.island(Island::Pill)).or_else(|| s.island(Island::Status));
             }
-            // Keyboard shortcuts and deeper Quick settings pages use the same button as a click.
-            let target = match what {
-                What::Quick(_) => &What::Quick(Quick::Main),
-                _ => &what,
-            };
             // The pill may have nothing to say, and then it is not there.
             let bar = [island, Island::Pill, Island::Status].into_iter().find_map(|i| s.surface(Slot::Bar(i)))?;
-            let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if w == target));
+            let button = bar.page.out.spots.iter().find(|b| matches!(&b.act, Act::Toggle(w) if *w == what));
             Some(button.map_or(bar.rect, |b| b.r.offset(bar.rect.x, bar.rect.y)))
         });
         let fresh = self.panel() != Some(&what);
@@ -1418,9 +1411,6 @@ impl App {
                 self.refresh_apps();
                 jobs::start_pins(&self.link);
                 jobs::settings(&self.link);
-                if self.st.cfg.search.recent {
-                    jobs::recent(&self.link);
-                }
             }
             What::Home => {
                 let _ = self.to.notes.send(notify::Cmd::Look);

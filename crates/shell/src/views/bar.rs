@@ -635,7 +635,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let name = st.app_name(&t.id);
             let on = t.windows.contains(&st.active);
             let alert = st.alert(t);
-            let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows", ["okno", "okna", "okien"], ["ventana", "ventanas"])) };
+            let open = if t.windows.is_empty() { String::new() } else { format!(", {}", plural(t.windows.len() as u64, "window", "windows", ["ventana", "ventanas"])) };
             let s = ui.spot(r.center(38.0, 34.0), &format!("{name}{open}"), 11.0, Act::App(t.id.clone()));
             s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
             s.tip = Some(name.clone());
@@ -870,7 +870,7 @@ fn notes(f: &mut Flow, st: &State) {
     f.gap(space::GAP);
     f.add(26.0, |ui, r| ui.sender(n, r.center(26.0, 26.0)));
     f.gap(space::GAP);
-    let count = plural(st.unread() as u64, "notification", "notifications", ["powiadomienie", "powiadomienia", "powiadomień"], ["notificación", "notificaciones"]);
+    let count = plural(st.unread() as u64, "notification", "notifications", ["notificación", "notificaciones"]);
     let alone = st.unread() == 1 && !n.title.is_empty();
     let title = if alone { &n.title } else { &count };
     let w = f.sh.measure(title, font::BODY, 600, None).0.min(140.0).ceil() + 1.0;

@@ -12,7 +12,7 @@ fn base(path: &str) -> &str {
 }
 /// How many things there are.
 pub fn several(n: usize) -> String {
-    plural(n as u64, "item", "items", ["element", "elementy", "elementów"], ["elemento", "elementos"])
+    plural(n as u64, "item", "items", ["elemento", "elementos"])
 }
 /// The names of files that came together.
 pub fn names(i: &StashItem) -> String {

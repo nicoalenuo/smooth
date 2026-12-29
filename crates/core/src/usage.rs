@@ -158,22 +158,6 @@ pub fn claude(json: &str, seen: i64) -> Option<Plan> {
     (!windows.is_empty()).then(|| Plan { id: "claude".into(), name: "Claude".into(), maker: "Claude".into(), windows, seen, spare: 0 })
 }
 
-/// The last limits recorded in a Codex session file (one JSON object per line).
-pub fn codex(jsonl: &str, seen: i64) -> Option<Plan> {
-    jsonl.lines().rev().filter(|l| l.contains("rate_limits")).find_map(|l| {
-        let v: Value = serde_json::from_str(l).ok()?;
-        let limits = v.pointer("/payload/rate_limits").or_else(|| v.get("rate_limits"))?;
-        let mut windows = vec![];
-        for k in ["primary", "secondary"] {
-            let Some(w) = limits.get(k).filter(|w| w.is_object()) else { continue };
-            let long = num(w, &["window_minutes"]).map(|m| length(Some(m))).unwrap_or(if k == "primary" { 5 * 3600 } else { 7 * DAY });
-            let resets_at = num(w, &["resets_at", "resetsAt", "reset_at"]).map(secs).or_else(|| num(w, &["resets_in_seconds"]).map(|t| seen + secs(t)))?;
-            windows.push(Window { label: String::new(), used: num(w, &["used_percent", "usedPercent"])? as f32, resets_at, length: long });
-        }
-        (!windows.is_empty()).then(|| Plan { id: "codex".into(), name: "Codex".into(), maker: "Codex".into(), windows, seen, spare: 0 })
-    })
-}
-
 /// One of the files in which T3 Code keeps what it knows about a provider.
 pub fn t3(json: &str) -> Option<Plan> {
     let v: Value = serde_json::from_str(json).ok()?;
@@ -220,35 +204,6 @@ pub fn t3(json: &str) -> Option<Plan> {
     })
 }
 
-/// Numbers somebody writes down for us: one account, a list of them, or `{"accounts": […]}`.
-/// `{"name": "…", "windows": [{"label": "…", "used": 42, "of": 100, "resets_at": …, "minutes": 10080}]}`
-pub fn own(json: &str, from: &str, seen: i64) -> Vec<Plan> {
-    if let Some(p) = t3(json) {
-        return vec![p];
-    }
-    let Ok(v) = serde_json::from_str::<Value>(json) else { return vec![] };
-    let list = match v.get("accounts").unwrap_or(&v) {
-        Value::Array(a) => a.clone(),
-        one => vec![one.clone()],
-    };
-    let plan = |v: &Value| {
-        let name = v.get("name")?.as_str()?.to_string();
-        let one = |w: &Value| {
-            let of = num(w, &["of"]).filter(|o| *o > 0.0).unwrap_or(100.0);
-            Some(Window {
-                label: w.get("label").and_then(Value::as_str).unwrap_or_default().into(),
-                used: (num(w, &["used"])? / of * 100.0).clamp(0.0, 100.0) as f32,
-                resets_at: w.get("resets_at").and_then(moment).unwrap_or(0),
-                length: length(num(w, &["minutes"])),
-            })
-        };
-        let windows: Vec<_> = v.get("windows")?.as_array()?.iter().filter_map(one).collect();
-        let seen = v.get("seen").and_then(moment).unwrap_or(seen);
-        (!windows.is_empty()).then(|| Plan { id: format!("{from}#{name}"), maker: name.clone(), name, windows, seen, spare: 0 })
-    };
-    list.iter().filter_map(plan).collect()
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -261,11 +216,6 @@ mod tests {
         assert_eq!(p.windows, [win(34.0, 1000, 18000), win(58.5, 2000, 7 * DAY)]);
         assert_eq!(claude(r#"{"rate_limits":{}}"#, 0), None);
         assert_eq!(claude("nope", 0), None);
-    }
-    #[test]
-    fn reads_the_last_codex_line() {
-        let f = "{\"payload\":{\"type\":\"token_count\",\"rate_limits\":{\"primary\":{\"used_percent\":10.0,\"window_minutes\":300,\"resets_at\":50}}}}\n{\"x\":1}\n{\"payload\":{\"rate_limits\":{\"primary\":{\"used_percent\":46.0,\"window_minutes\":300,\"resets_at\":99},\"secondary\":{\"used_percent\":61.0,\"window_minutes\":10080,\"resets_in_seconds\":10}}}}\nbroken rate_limits";
-        assert_eq!(codex(f, 100).unwrap().windows, [win(46.0, 99, 18000), win(61.0, 110, 7 * DAY)]);
     }
     const T3: &str = r#"{"displayName":"Work","driver":"cursor","instanceId":"cursor_work","enabled":true,"auth":{"x":1},"usageLimits":{"checkedAt":"1970-01-02T00:00:10.500Z","windows":[
         {"id":"a","kind":"monthly","label":"Other Models","usedPercent":100,"resetsAt":"1970-01-03T01:00:00.000Z","windowDurationMins":44640},
@@ -280,14 +230,6 @@ mod tests {
         for bad in ["", "[]", "{}", r#"{"driver":"x","usageLimits":{"windows":[],"unavailable":{}}}"#, &T3.replace("true", "false")] {
             assert_eq!(t3(bad), None, "{bad}");
         }
-    }
-    #[test]
-    fn reads_what_people_write() {
-        let p = own(r#"[{"name":"Budget","windows":[{"label":"Tokens","used":5,"of":20,"resets_at":"1970-01-02","minutes":60}]},{"name":"empty","windows":[]},7]"#, "f", 9);
-        assert_eq!((p.len(), p[0].id.as_str(), p[0].windows[0].used, p[0].windows[0].resets_at, p[0].seen), (1, "f#Budget", 25.0, DAY, 9));
-        assert_eq!(own(r#"{"accounts":[{"name":"A","windows":[{"used":300}]}]}"#, "f", 0)[0].windows[0].used, 100.0);
-        assert_eq!(own(T3, "f", 0)[0].id, "cursor_work");
-        assert!(own("{", "f", 0).is_empty() && own("{}", "f", 0).is_empty());
     }
     #[test]
     fn knows_moments() {
