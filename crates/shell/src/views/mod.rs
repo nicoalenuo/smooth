@@ -27,6 +27,7 @@ pub mod topic {
     pub const NOTES: u32 = 1 << 8;
     pub const TRAY: u32 = 1 << 9;
     pub const WEATHER: u32 = 1 << 10;
+    pub const DRIVES: u32 = 1 << 11;
     pub const LISTS: u32 = 1 << 12;
     pub const TIMER: u32 = 1 << 13;
     pub const SEARCH: u32 = 1 << 14;
@@ -69,6 +70,8 @@ pub fn topics(w: &What) -> u32 {
         What::Note(_) => NOTES | EDIT | ICONS,
         What::Island(I::Music) => MEDIA | PLAYERS | ICONS,
         What::Island(I::InUse) => PRIVACY | SOUND | APPS,
+        What::Island(I::Drives) => DRIVES,
+        What::Widget(I::Drives) => DRIVES | VIEW,
         What::Island(I::Timer) => TIMER,
         What::Widget(I::Timer) => TIMER | EDIT | VIEW,
         What::Island(I::Work) | What::Widget(I::Work) => APPS | ICONS,

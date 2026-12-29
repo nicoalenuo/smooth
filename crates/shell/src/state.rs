@@ -199,6 +199,8 @@ pub enum Act {
     TimerStop(u64),
     /// Show no more of what a program has told, by its id.
     ActivityEnd(String),
+    /// Let go of the drive with this letter.
+    Eject(char),
     AlarmStop,
     Tab(Tab),
     StashCopy(u64),
@@ -432,6 +434,15 @@ pub struct Work {
     /// What it is called among those that programs have told, if the user may take it away.
     pub id: Option<String>,
 }
+/// `Backup (E:)`, or only the letter.
+pub fn drive_name(letter: char, label: &str) -> String {
+    if label.is_empty() {
+        format!("{letter}:")
+    } else {
+        format!("{label} ({letter}:)")
+    }
+}
+
 /// Where a click leads on what a program has told.
 pub fn leads(window: isize, opens: &str) -> Act {
     match window {
@@ -504,6 +515,8 @@ pub struct State {
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    /// Those that can be unplugged.
+    pub drives: Vec<os::stats::Disk>,
     /// What the user has turned to among what goes on.
     pub front: Option<Island>,
 
@@ -617,6 +630,7 @@ impl State {
             mode: None,
             plans: vec![],
             in_use: Default::default(),
+            drives: vec![],
             front: None,
             stats: Default::default(),
             cpu: Default::default(),
@@ -893,6 +907,7 @@ impl State {
             Island::InUse => !self.in_use.microphone.is_empty() || !self.in_use.camera.is_empty(),
             Island::Timer => !self.timers.is_empty(),
             Island::Work => !self.activities.is_empty() || self.working().next().is_some(),
+            Island::Drives => !self.drives.is_empty(),
             Island::Notes => self.cfg.home.notifications && self.unread() > 0,
             Island::Batteries => self.cfg.bar.batteries && self.charged().next().is_some(),
             _ => false,

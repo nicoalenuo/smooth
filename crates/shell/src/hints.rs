@@ -1,6 +1,7 @@
 //! What has just changed on this computer, told in the pill for a moment like the volume: no sound, no list, nothing to
 //! close. Windows reports all of it, so nothing here asks again and again.
 use crate::app::{App, Tick};
+use crate::jobs::Msg;
 use crate::overlay::{in_the_middle, Slot};
 use crate::state::*;
 use crate::ui::g;
@@ -12,7 +13,8 @@ use smooth_core::i18n::tr;
 use smooth_platform::audio::{Device, Sound};
 use smooth_platform::media::Track;
 use smooth_platform::net::{Bluetooth, Net};
-use smooth_platform::util;
+use smooth_platform::stats::Disk;
+use smooth_platform::{drives, util};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -101,6 +103,8 @@ pub struct Told {
     /// Those that have joined and wait for the pill.
     next: VecDeque<Joined>,
     ended: VecDeque<Ended>,
+    /// The drive that is being let go of.
+    ejecting: Option<Disk>,
     /// When the last file was downloaded.
     arrived: Option<Instant>,
 }
@@ -357,12 +361,44 @@ impl App {
     }
     /// A drive is there that was not. Its name comes from the drive itself, which may have to spin up first.
     pub fn drive_came(&mut self, letter: char) {
-        let post = self.link.post(|(letter, label)| crate::jobs::Msg::Drive(letter, label));
+        let post = self.link.post(|(letter, label)| Msg::Drive(letter, label));
         util::thread("drive", move || post((letter, util::volume_label(letter))));
+        self.drives_look();
     }
     pub fn drive_named(&mut self, letter: char, label: &str) {
-        let name = if label.is_empty() { format!("{letter}:") } else { format!("{label} ({letter}:)") };
-        self.hint(g::USB, &name, tr("Connected"), Act::Url(format!("{letter}:\\")));
+        self.hint(g::USB, &drive_name(letter, label), tr("Connected"), Act::Url(format!("{letter}:\\")));
+    }
+    /// See which drives there are that can be unplugged, and how full they are.
+    pub fn drives_look(&mut self) {
+        let post = self.link.post(Msg::Drives);
+        util::thread("drives", move || post(drives::list()));
+    }
+    /// One that has gone without being let go of is told. Those that come have been told already.
+    pub fn drives_heard(&mut self, new: Vec<Disk>) {
+        let old = std::mem::replace(&mut self.st.drives, new);
+        for d in old.iter().filter(|d| !self.st.drives.iter().any(|n| n.letter == d.letter)).cloned().collect::<Vec<_>>() {
+            if self.told.ejecting.as_ref().is_none_or(|e| e.letter != d.letter) {
+                self.hint(g::USB, &drive_name(d.letter, &d.label), tr("Disconnected"), Act::None);
+            }
+        }
+        if old != self.st.drives {
+            self.dirty |= topic::DRIVES;
+        }
+    }
+    pub fn eject(&mut self, letter: char) {
+        let Some(d) = self.st.drives.iter().find(|d| d.letter == letter).cloned() else { return };
+        self.told.ejecting = Some(d);
+        let post = self.link.post(|(letter, yes)| Msg::Ejected(letter, yes));
+        util::thread("eject", move || post((letter, drives::eject(letter))));
+    }
+    pub fn ejected(&mut self, letter: char, yes: bool) {
+        let Some(d) = self.told.ejecting.take_if(|d| d.letter == letter) else { return };
+        if yes {
+            // Windows may take a moment to say that it is gone.
+            self.st.drives.retain(|n| n.letter != letter);
+            self.dirty |= topic::DRIVES;
+        }
+        self.hint_for(TOLD, g::USB, &drive_name(letter, &d.label), tr(if yes { "You can unplug it now" } else { "Something still uses it" }), Act::None);
     }
     /// How Caps Lock is when the program starts.
     pub fn caps_now(&mut self) {

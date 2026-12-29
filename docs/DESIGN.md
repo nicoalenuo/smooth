@@ -235,6 +235,9 @@ something is being downloaded, twice a minute while Steam is open, and not at al
 The end of a copy or the like is told as well. Neither Explorer nor other programs say whether it was called off, but then they stop somewhere on the way, while what is
 done gets to the end first (`Progress::done`). A browser gives a file its real name when it has all of it, so the *Downloads* folder tells of downloads, with the name.
 
+A drive counts as one that can be unplugged by the way it is connected (`smooth_platform::drives`), as large ones say of themselves that they are built in. Ejecting it is
+asked of the device on the port, which needs no rights.
+
 Whatever joins the pill is told there once (`smooth_core::arrivals`): one after the other, never over something else that is being told, and not what was there at the
 start. Windows that show progress, the microphone, the camera and players come and go by themselves, so they have to stay for a second, and be gone for ten before they are told again.
 

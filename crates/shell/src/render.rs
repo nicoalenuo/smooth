@@ -149,6 +149,8 @@ const VIEWS: &[&str] = &[
     "pill-mic",
     "pill-alarm",
     "pill-drive",
+    "pill-drives",
+    "widget-drives",
     "pill-song",
     "pill-kept",
     "catch",
@@ -426,6 +428,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                         .map(|(id, total, left, focus)| Timer { id, total, ends: Instant::now() + Duration::from_secs(left), paused: None, focus })
                         .into();
                 }
+                if i == Island::Drives {
+                    drives(st);
+                }
                 if i == Island::Work {
                     works(st);
                     activities(st, &["Claude", "asks", "smooth"]);
@@ -472,6 +477,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     }
                     "alarm" => st.alarm = Some(Hint { shows: g::TIMER.into(), text: tr("Time is up").into(), more: "10 min".into(), act: Act::AlarmStop, until: soon }),
                     "work" => works(st),
+                    "drives" => drives(st),
                     "activity" => activities(st, &["Claude"]),
                     "asks" => activities(st, &["Claude", "asks"]),
                     "done" => st.hint = Some(Hint { shows: Shows::App("Notes".into()), text: tr("{} is done").replace("{}", "Claude"), more: "smooth".into(), act: Act::None, until: soon }),
@@ -499,6 +505,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "timer" | "timers" => Island::Timer,
                     "work" | "activity" | "asks" => Island::Work,
                     "use" | "used" => Island::InUse,
+                    "drives" => Island::Drives,
                     "music" | "players" => Island::Music,
                     "note" | "notes" => Island::Notes,
                     _ => Island::Pill,
@@ -509,6 +516,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     }])
 }
 
+/// Two drives on a USB port.
+fn drives(st: &mut State) {
+    let disk = |letter, label: &str, free: u64, total: u64| os::stats::Disk { letter, label: label.into(), free: free << 30, total: total << 30, busy: 0.0 };
+    st.drives = vec![disk('F', "Backup", 412, 931), disk('G', "", 9, 29)];
+}
 /// Three devices that say how full they are.
 fn batteries(st: &mut State) {
     use os::net::{Bluetooth, Kind};

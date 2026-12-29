@@ -45,6 +45,10 @@ pub enum Msg {
     Unheld(u32),
     /// A drive that was connected, and its name.
     Drive(char, String),
+    /// The drives there are that can be unplugged.
+    Drives(Vec<os::stats::Disk>),
+    /// Whether this one can be unplugged now.
+    Ejected(char, bool),
     Tray(os::tray::Event),
     Windows(os::wins::Change),
     Stats(os::stats::Stats, Option<Vec<os::stats::Process>>),

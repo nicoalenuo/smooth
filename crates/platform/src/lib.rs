@@ -9,6 +9,7 @@ pub mod banner;
 pub mod clipboard;
 mod copies;
 pub mod downloads;
+pub mod drives;
 pub mod files;
 pub mod image;
 pub mod keys;

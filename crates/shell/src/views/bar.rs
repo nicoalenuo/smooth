@@ -117,6 +117,7 @@ pub(super) fn waiting(st: &State, ctx: Ctx, i: Island) -> Option<(char, String, 
         Island::Music => g::MUSIC,
         Island::InUse => super::home::uses(st).first()?.0,
         Island::Timer => g::TIMER,
+        Island::Drives => g::USB,
         Island::Notes => g::BELL,
         _ => g::SPEED,
     };
@@ -178,7 +179,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         };
         // Without words on it, or without all of them, it says them when pointed at.
         s.tip = match i {
-            Island::Work => Some(s.detail.clone()),
+            Island::Work | Island::Drives => Some(s.detail.clone()),
             _ if circle(ctx, i) || i == Island::InUse => Some(s.label.clone()),
             Island::System | Island::Batteries => Some(s.detail.clone()),
             Island::Ai if st.cfg.ai.detail != Detail::Names => Some(s.detail.clone()),
@@ -264,6 +265,7 @@ fn detail(st: &State, i: Island) -> String {
         }
         Island::InUse if silenced(st) => tr("Microphone muted").to_string(),
         Island::Work => st.works().iter().map(|w| format!("{} {}", w.name, w.at.map_or(w.more.clone(), percent)).trim_end().to_string()).collect::<Vec<_>>().join(", "),
+        Island::Drives => st.drives.iter().map(|d| drive_name(d.letter, &d.label)).collect::<Vec<_>>().join(", "),
         Island::Batteries => st.charged().map(|(d, b)| format!("{} {b}%", d.name)).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
@@ -297,6 +299,7 @@ fn whole(st: &State, ctx: Ctx, i: Island) -> Option<(String, Act)> {
             Some((says, act))
         }
         Island::Work => w("In progress"),
+        Island::Drives => w("USB drives"),
         Island::Notes => w("Notifications"),
         Island::System => w("System"),
         Island::Network => w("Network"),
@@ -459,6 +462,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::InUse => return in_use(f, st),
         Island::Timer => return timer(f, st),
         Island::Work => return work(f, st),
+        Island::Drives => return drives(f, st),
         Island::Notes => return notes(f, st),
         Island::Batteries => return batteries(f, st, ctx.main == Some(i)),
         Island::Status => {
@@ -749,6 +753,7 @@ fn round(ui: &mut Ui, r: Rect, i: Island) {
                 gauge(ui, r, w);
             }
         }
+        Island::Drives => ui.glyph(g::USB, r, space::GLYPH, c.text),
         Island::Notes => newest(ui, r),
         _ => ui.glyph(volume_glyph(st), r, SIGN, c.text),
     }
@@ -875,6 +880,21 @@ fn work(f: &mut Flow, st: &State) {
     if all.len() > 1 {
         f.gap(6.0);
         f.text(&format!("+{}", all.len() - 1), font::SMALL, 600, c.dim);
+    }
+    f.gap(EDGE);
+}
+/// The drives that can be unplugged: the name of the first, and how many more there are.
+fn drives(f: &mut Flow, st: &State) {
+    let (c, Some(d)) = (f.c, st.drives.first()) else { return };
+    f.gap(EDGE);
+    f.add(BESIDE, |ui, r| ui.glyph(g::USB, r, space::GLYPH, c.text));
+    f.gap(space::GAP);
+    let name = drive_name(d.letter, &d.label);
+    let w = f.sh.measure(&name, font::BODY, 600, None).0.min(170.0).ceil() + 1.0;
+    f.add(w, |ui, r| ui.text(&name, r, font::BODY, 600, c.text));
+    if st.drives.len() > 1 {
+        f.gap(6.0);
+        f.text(&format!("+{}", st.drives.len() - 1), font::SMALL, 600, c.dim);
     }
     f.gap(EDGE);
 }

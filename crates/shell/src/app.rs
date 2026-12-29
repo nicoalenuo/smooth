@@ -361,6 +361,7 @@ impl App {
         os::downloads::files(a.link.post(Msg::Arrived));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
         a.refresh_apps();
+        a.drives_look();
         a.wallpaper();
         a.power();
         // The search can set the brightness once it is known which screens let it.
@@ -820,7 +821,8 @@ impl App {
             }
             Ev::Power => self.power(),
             Ev::Drive(h, letter) if h == self.host => self.drive_came(letter),
-            Ev::Drive(..) => {}
+            Ev::Undrive(h) if h == self.host => self.drives_look(),
+            Ev::Drive(..) | Ev::Undrive(..) => {}
             Ev::Explorer => {
                 // A new taskbar knows nothing about the old one, nor about our strips.
                 taskbar::cover_again();
@@ -916,6 +918,8 @@ impl App {
             Msg::Unheld(key) => self.unheld(key),
             Msg::Unpressed(n) => self.unpressed(&n),
             Msg::Drive(letter, label) => self.drive_named(letter, &label),
+            Msg::Drives(v) => self.drives_heard(v),
+            Msg::Ejected(letter, yes) => self.ejected(letter, yes),
             Msg::Tray(e) => self.tray(e),
             Msg::Windows(c) => self.desktop_changes(c),
             Msg::Stats(s, top) => self.stats_heard(s, top),
@@ -1425,6 +1429,7 @@ impl App {
                 jobs::start_pins(&self.link);
                 jobs::settings(&self.link);
             }
+            What::Widget(Island::Drives) => self.drives_look(),
             What::Home => {
                 let _ = self.to.notes.send(notify::Cmd::Look);
                 self.st.day = self.st.today();

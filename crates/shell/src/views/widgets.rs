@@ -31,6 +31,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Widget(i) => match i {
             Island::Timer => (space::WIDE, (PAD * 2.0 + NAME + super::home::timers_height(st)).min(max)),
             Island::Work => (space::WIDE, (PAD * 2.0 + NAME + works_height(st) - works_slack(st)).min(max)),
+            Island::Drives => (space::WIDE, (PAD * 2.0 + NAME + drives_height(st) - drives_slack(st)).min(max)),
             Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st) - space::UNDER).min(max)),
             Island::Network => (space::WIDE, PAD * 2.0 + NAME + TRAFFIC + GAP + 39.0),
             Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) } - limits_slack(st)).min(max).min(620.0)),
@@ -68,6 +69,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Widget(Island::Ai) => limits_slack(st),
         What::Widget(Island::System) => space::UNDER,
         What::Widget(Island::Work) => works_slack(st),
+        What::Widget(Island::Drives) => drives_slack(st),
         _ => 0.0,
     };
     let mut a = ui.panel_in((space::HEAD_SLACK, below));
@@ -94,6 +96,20 @@ pub fn draw(ui: &mut Ui, w: &What) {
                 return ui.empty(a, g::COPY, tr("Nothing in progress"), "");
             }
             ui.out.body = Some((a, works_height(st)));
+        }
+        Island::Drives => {
+            ui.head(&mut a, tr("USB drives"), None);
+            if st.drives.is_empty() {
+                return ui.empty(a, g::USB, tr("Nothing to unplug"), "");
+            }
+            for d in &st.drives {
+                let (r, name) = (Ui::next_row(&mut a), drive_name(d.letter, &d.label));
+                ui.spot(r, &name, ROUND, Act::Url(format!("{}:\\", d.letter))).alt = Act::Open(What::Menu(Menu::Disk(d.letter)));
+                let mut end = ui.row(r, Sign::Glyph(g::USB, c.text), &name, ("", c.dim), 140.0).1;
+                end.w += space::OUT;
+                ui.icon_button(end.cut_right(space::KEY).center(space::KEY, space::KEY), g::UNPLUG, tr("Eject"), Act::Eject(d.letter));
+                ui.right(&format!("{} {}", bytes(d.free), tr("free")), end, font::SMALL, 400, c.dim);
+            }
         }
         Island::System => {
             let mut h = ui.head(&mut a, tr("System"), None);
@@ -150,6 +166,20 @@ fn works_height(st: &State) -> f32 {
 }
 fn works_slack(st: &State) -> f32 {
     if st.works().is_empty() {
+        0.0
+    } else {
+        space::UNDER
+    }
+}
+/// The drives that can be unplugged, one row for each.
+fn drives_height(st: &State) -> f32 {
+    match st.drives.len() {
+        0 => super::home::EMPTY,
+        n => n as f32 * space::LINE,
+    }
+}
+fn drives_slack(st: &State) -> f32 {
+    if st.drives.is_empty() {
         0.0
     } else {
         space::UNDER

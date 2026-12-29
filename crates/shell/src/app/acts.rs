@@ -86,6 +86,7 @@ impl App {
                 self.st.activities.retain(|a| a.id != id);
                 self.dirty |= topic::APPS;
             }
+            Act::Eject(letter) => self.eject(letter),
             Act::AlarmStop => {
                 self.st.alarm = None;
                 self.dirty |= topic::PILL;

@@ -87,7 +87,7 @@ impl Sampler {
     fn activity(&mut self, disks: &mut [Disk]) {
         let mut seen = std::collections::HashMap::new();
         for d in disks {
-            let Some(n) = drive(d.letter) else { continue };
+            let Some(n) = drive_number(&format!(r"\\.\{}:", d.letter)) else { continue };
             let Some(now) = seen.get(&n).copied().or_else(|| drive_times(n)) else { continue };
             seen.insert(n, now);
             d.busy = self.drives.get(&n).map_or(0.0, |was| busy(*was, now));
@@ -167,22 +167,22 @@ fn busy(was: (i64, i64), now: (i64, i64)) -> f32 {
     }
     (1.0 - idle as f64 / time as f64).clamp(0.0, 1.0) as f32
 }
-/// Ask a drive something that needs no rights and does not wake it up.
-fn ask<T: Default>(path: &str, code: u32) -> Option<T> {
+/// Ask a drive something that needs no rights and does not wake it up. `about`: what the question is, if it needs more than its code.
+pub(crate) fn ask<Q, T: Default>(path: &str, code: u32, about: Option<&Q>) -> Option<T> {
     unsafe {
         let h = CreateFileW(&HSTRING::from(path), 0, FILE_SHARE_READ | FILE_SHARE_WRITE, None, OPEN_EXISTING, Default::default(), None).ok()?;
         let (mut out, mut n) = (T::default(), 0u32);
-        let done = DeviceIoControl(h, code, None, 0, Some(&mut out as *mut T as _), size_of::<T>() as u32, Some(&mut n), None);
+        let done = DeviceIoControl(h, code, about.map(|q| q as *const Q as _), about.map_or(0, |_| size_of::<Q>() as u32), Some(&mut out as *mut T as _), size_of::<T>() as u32, Some(&mut n), None);
         let _ = CloseHandle(h);
         done.ok().map(|_| out)
     }
 }
-/// The number of the drive a letter is on. A volume over several drives has none.
-fn drive(letter: char) -> Option<u32> {
-    ask::<STORAGE_DEVICE_NUMBER>(&format!(r"\\.\{letter}:"), IOCTL_STORAGE_GET_DEVICE_NUMBER).map(|d| d.DeviceNumber)
+/// The number of the drive at this path. A volume over several drives has none.
+pub(crate) fn drive_number(path: &str) -> Option<u32> {
+    ask::<(), STORAGE_DEVICE_NUMBER>(path, IOCTL_STORAGE_GET_DEVICE_NUMBER, None).map(|d| d.DeviceNumber)
 }
 fn drive_times(n: u32) -> Option<(i64, i64)> {
-    ask::<DISK_PERFORMANCE>(&format!(r"\\.\PhysicalDrive{n}"), IOCTL_DISK_PERFORMANCE).map(|p| (p.IdleTime, p.QueryTime))
+    ask::<(), DISK_PERFORMANCE>(&format!(r"\\.\PhysicalDrive{n}"), IOCTL_DISK_PERFORMANCE, None).map(|p| (p.IdleTime, p.QueryTime))
 }
 
 /// The letters of the disks that are built in, or behave like it.
@@ -193,17 +193,18 @@ pub(crate) fn fixed() -> Vec<char> {
     letters.filter(|l| unsafe { GetDriveTypeW(&HSTRING::from(format!("{l}:\\"))) == FIXED }).collect()
 }
 pub fn disks() -> Vec<Disk> {
-    fixed()
-        .into_iter()
-        .filter_map(|letter| unsafe {
-            let root = HSTRING::from(format!("{letter}:\\"));
-            let (mut free, mut total) = (0u64, 0u64);
-            GetDiskFreeSpaceExW(&root, Some(&mut free), Some(&mut total), None).ok()?;
-            let mut b = [0u16; 64];
-            let _ = GetVolumeInformationW(&root, Some(&mut b), None, None, None, None);
-            (total > 0).then(|| Disk { letter, label: crate::util::text(&b), free, total, busy: 0.0 })
-        })
-        .collect()
+    fixed().into_iter().filter_map(volume).collect()
+}
+/// What is known of the disk with this letter, if it can be read.
+pub(crate) fn volume(letter: char) -> Option<Disk> {
+    unsafe {
+        let root = HSTRING::from(format!("{letter}:\\"));
+        let (mut free, mut total) = (0u64, 0u64);
+        GetDiskFreeSpaceExW(&root, Some(&mut free), Some(&mut total), None).ok()?;
+        let mut b = [0u16; 64];
+        let _ = GetVolumeInformationW(&root, Some(&mut b), None, None, None, None);
+        (total > 0).then(|| Disk { letter, label: crate::util::text(&b), free, total, busy: 0.0 })
+    }
 }
 
 #[cfg(test)]
