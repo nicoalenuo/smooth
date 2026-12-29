@@ -277,11 +277,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "catch" | "above" => {
             let c = match name {
-                "catch" => Catch::Near(0.25),
-                _ => Catch::Above(1.0),
+                "catch" => Catch { open: 0.25, takes: false, count: 1 },
+                _ => Catch { open: 1.0, takes: true, count: 3 },
             };
-            st.catching = Some((1, c));
-            What::Island(Island::Status)
+            st.catching = Some(c);
+            What::Island(Island::Pill)
         }
         "long-song" => {
             players(st)?;

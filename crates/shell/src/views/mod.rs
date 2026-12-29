@@ -133,12 +133,12 @@ pub fn key(st: &State, ctx: Ctx, w: &What) -> Key {
                 Pill::Shot => format!("s{}", st.shot.map_or(0, |s| s.id)),
                 Pill::Alarm => st.alarm.as_ref().map_or(String::new(), |h| format!("a{}", h.more)),
                 Pill::Hint => st.hint.as_ref().map_or(String::new(), |h| format!("h{:?}{}{}", h.shows, h.text, h.more)),
+                Pill::Catch => format!("c{}", st.catching.is_some_and(|c| c.takes)),
                 p => format!("{p:?}"),
             },
             String::new(),
         ),
         What::Island(I::Music) => (format!("music{}", st.track.as_ref().map_or("", |t| t.title.as_str())), String::new()),
-        What::Island(i @ I::Status) => (format!("{i:?}{:?}", st.catching.as_ref().map(|c| std::mem::discriminant(&c.1))), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         // The results are chrome, not a list: a page change.

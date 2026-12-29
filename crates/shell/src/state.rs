@@ -361,26 +361,22 @@ pub struct Shot {
     pub away: bool,
 }
 
-/// What the island of the clock turns into for something that is dragged there and can be kept.
-#[derive(Clone, Debug, PartialEq)]
-pub enum Catch {
-    /// It is on its way: 0 for far away, 1 for right there.
-    Near(f32),
-    /// The same, but close enough that letting go keeps it.
-    Above(f32),
-}
-impl Catch {
-    /// How far the island opens up.
-    pub fn open(&self) -> f32 {
-        match self {
-            Catch::Near(k) | Catch::Above(k) => *k,
-        }
-    }
+/// What is dragged towards the pill and can be kept.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Catch {
+    /// How far the pill opens up for it: 0 for far away, 1 for right there.
+    pub open: f32,
+    /// It is close enough that letting go keeps it.
+    pub takes: bool,
+    /// How many things that are.
+    pub count: usize,
 }
 
 /// What the pill is showing while closed. Of what it says for a moment that is always the newest.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Pill {
+    /// The place for what is being dragged there.
+    Catch,
     Volume,
     Hint,
     Alarm,
@@ -493,9 +489,8 @@ pub struct State {
     pub tab: Tab,
     pub day: Date,
     pub month: bool,
-    /// On which screen something is caught, and how that goes.
-    pub catching: Option<(isize, Catch)>,
-    /// Something is being dragged somewhere, so the clock feels it from afar.
+    pub catching: Option<Catch>,
+    /// Something is being dragged somewhere, so the pill feels it from afar.
     pub carried: bool,
     /// What the row under the pointer is about. Only that one shows how to get rid of it.
     pub pointed: Option<Menu>,
@@ -780,7 +775,9 @@ impl State {
     }
     pub fn pill(&self) -> Pill {
         let now = Instant::now();
-        if self.volume_until.is_some_and(|t| t > now) {
+        if self.catching.is_some() {
+            Pill::Catch
+        } else if self.volume_until.is_some_and(|t| t > now) {
             Pill::Volume
         } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
             Pill::Hint
@@ -795,9 +792,6 @@ impl State {
     /// Has the pill something to say that is worth coming out for?
     pub fn news(&self) -> bool {
         self.pill() != Pill::Idle
-    }
-    pub fn catches(&self, monitor: isize) -> Option<&Catch> {
-        self.catching.as_ref().filter(|c| c.0 == monitor).map(|c| &c.1)
     }
     /// Are there notifications to show? Those of other programs are not shown over something full screen.
     pub fn notifies(&self, full: bool) -> bool {

@@ -41,6 +41,9 @@ const BUBBLE: f32 = 18.0;
 const START: &str = "start:";
 /// The picture of what has just happened, such as a screenshot.
 const SHOT_H: f32 = 44.0;
+/// How much the pill grows on either side, and in height, for what is right there to be kept.
+const WIDER: f32 = 32.0;
+const TALLER: f32 = 16.0;
 pub const SHOT_ROUND: f32 = SHOT_H * space::ICON;
 /// How far the cover of another player looks out from behind.
 const PEEK: f32 = 16.0;
@@ -91,12 +94,12 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
     let h = if i == Island::Pill && matches!(st.pill(), Pill::Hint | Pill::Alarm | Pill::Shot) { TALL } else { H };
     let mut f = Flow { ui: None, sh, c: st.pal, x: 0.0, h };
     island(&mut f, st, ctx, i);
-    let Some(c) = st.catches(ctx.monitor).filter(|_| i == Island::Status) else { return (f.x.ceil(), h) };
-    // It opens up the closer it gets, and the others make room. It is never smaller than it was.
-    let mut g = Flow { x: 0.0, ..f };
-    let usual = f.x;
-    catch(&mut g, c);
-    (usual.max(g.x).ceil() + 64.0 * c.open(), H + 16.0 * c.open())
+    let open = opens(st, i);
+    (f.x.ceil() + 2.0 * WIDER * open, h + TALLER * open)
+}
+/// How far the pill opens up for what is dragged towards it.
+fn opens(st: &State, i: Island) -> f32 {
+    st.catching.filter(|_| i == Island::Pill).map_or(0.0, |c| c.open)
 }
 /// Something else has the middle, so this one is only a circle. The batteries never are, or one could not see all of them.
 pub fn circle(ctx: Ctx, i: Island) -> bool {
@@ -118,19 +121,6 @@ pub(super) fn waiting(st: &State, ctx: Ctx, i: Island) -> Option<(char, String, 
         _ => g::SPEED,
     };
     Some((glyph, says, act))
-}
-/// What the island of the clock says instead while something is dragged there.
-fn catch(f: &mut Flow, to: &Catch) {
-    let c = f.c;
-    let (glyph, ink, text) = match to {
-        Catch::Near(_) => (g::STASH, c.text, tr("Stash")),
-        Catch::Above(_) => (g::STASH, c.accent, tr("Let go to keep it")),
-    };
-    f.gap(EDGE);
-    f.icon(glyph, SIGN, ink);
-    f.gap(space::GAP);
-    f.text(text, font::BODY, 600, c.text);
-    f.gap(EDGE);
 }
 fn note_height(t: &Toast) -> f32 {
     TOAST + offer_height(&t.note.offer)
@@ -177,15 +167,6 @@ fn note_opens(t: &Toast) -> (String, Act) {
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);
     let sh = ui.p.shared();
-    if let Some(to) = st.catches(ctx.monitor).filter(|_| i == Island::Status) {
-        let a = ui.p.area();
-        ui.spot(a, tr("Stash"), super::radius(&What::Island(i), a.h), Act::Toggle(What::Home));
-        // In the middle of the place it has made.
-        let mut f = Flow { ui: None, sh, c, x: 0.0, h };
-        catch(&mut f, to);
-        let x = ((a.w - f.x) / 2.0).round();
-        return catch(&mut Flow { ui: Some(ui), sh, c, x, h }, to);
-    }
     if let Some(whole) = whole(st, ctx, i) {
         let a = ui.p.area();
         let s = ui.spot(a, &whole.0, super::radius(&What::Island(i), a.h), whole.1);
@@ -201,7 +182,9 @@ pub fn draw(ui: &mut Ui, i: Island) {
             _ => None,
         };
     }
-    island(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h }, st, ctx, i);
+    // In the middle of the place it has made.
+    let x = (WIDER * opens(st, i)).round();
+    island(&mut Flow { ui: Some(ui), sh, c, x, h }, st, ctx, i);
 }
 
 /// What the icons in the corner stand for.
@@ -292,6 +275,7 @@ fn whole(st: &State, ctx: Ctx, i: Island) -> Option<(String, Act)> {
         Island::Pill => Some(match st.pill() {
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Idle => (tr("Home").to_string(), Act::Toggle(What::Home)),
+            Pill::Catch => (tr("Stash").to_string(), Act::Toggle(What::Home)),
             Pill::Volume => (tr("Sound").to_string(), Act::Toggle(What::Quick(Quick::Sound))),
             Pill::Hint => st.hint.as_ref().map(|h| (format!("{} {}", h.text, h.more), h.act.clone()))?,
             Pill::Alarm => st.alarm.as_ref().map(|h| (format!("{} {}", h.text, h.more), h.act.clone()))?,
@@ -1103,6 +1087,19 @@ fn pill(f: &mut Flow, st: &State) {
             f.add(8.0, |ui, r| ui.p.circle(r.cx(), r.cy(), 3.5, c.accent));
             f.gap(space::GAP);
             f.text(&greeting(st), font::BODY, 600, c.text);
+            f.gap(EDGE);
+        }
+        Pill::Catch => {
+            let Some(to) = st.catching else { return };
+            let (ink, text) = if to.takes { (c.accent, tr("Let go to keep it")) } else { (c.text, tr("Stash")) };
+            f.gap(EDGE);
+            f.icon(g::STASH, SIGN, ink);
+            f.gap(space::GAP);
+            f.text(text, font::BODY, 600, c.text);
+            if to.count > 1 {
+                f.gap(space::GAP);
+                f.text(&super::clips::several(to.count), font::BODY, 400, c.dim);
+            }
             f.gap(EDGE);
         }
         Pill::Shot => {

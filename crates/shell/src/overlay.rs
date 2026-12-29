@@ -79,8 +79,12 @@ pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_))
 }
 
-/// From how far away the clock feels what is dragged towards it.
+/// From how far away the pill feels what is dragged towards it.
 pub const REACH: f32 = 110.0;
+/// How wide the place is that feels it. Always the same, or the pill would lose it by turning into something narrower.
+const FEELS: f32 = 240.0;
+// Whatever is in the middle is within it.
+const _: () = assert!(FEELS / 2.0 + REACH > views::bar::LONGEST / 2.0);
 
 /// How far the pieces in the middle feel each other while they move, and the most of it in pixels: from about 7.5 on Windows
 /// blurs a smaller picture, and the edge of the glass would jump by two pixels on the way there and back.
@@ -810,8 +814,8 @@ impl Overlay {
             let r = px(s, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        if let Some(r) = self.catcher().filter(|_| st.carried || st.catches(self.m.id).is_some()) {
-            // What is dragged is felt from further away than a click, or the clock could not see it come.
+        if let Some(r) = self.catcher(st).filter(|_| st.carried || st.catching.is_some()) {
+            // What is dragged is felt from further away than a click, or the pill could not see it come.
             let r = px(r.inset(-REACH, -REACH), k);
             v.push((r.x.max(0.0) as i32, r.y.max(0.0) as i32, r.right() as i32, r.bottom() as i32, 0));
         }
@@ -1039,9 +1043,13 @@ impl Overlay {
         let dy = if st.cfg.bar.edge == Edge::Bottom { -3.0 } else { 3.0 } * self.scale;
         let _ = s.glass.lift(if up && !motion.reduced { dy.round() } else { 0.0 }, motion.follow());
     }
-    /// Where the clock is, if it can be seen and nothing has grown out of it.
-    pub fn catcher(&self) -> Option<Rect> {
-        self.bar.iter().find(|b| b.0 == Island::Status && self.side.shows(b.0) && matches!(b.1.what, What::Island(_))).map(|b| b.1.rect)
+    /// Where the pill is or would be, if the middle can be seen and nothing has grown out of it.
+    pub fn catcher(&self, st: &State) -> Option<Rect> {
+        let main = self.bar.iter().find(|b| Some(b.0) == self.body).map(|b| &b.1);
+        let free = self.side.shows(Island::Pill) && main.is_none_or(|s| matches!(s.what, What::Island(_)));
+        let mid = main.map_or(self.ctx.w / 2.0, |s| s.rect.cx());
+        let y = if st.cfg.bar.edge == Edge::Bottom { self.ctx.h - layout::MARGIN - views::bar::H } else { layout::MARGIN };
+        free.then(|| rect(mid - FEELS / 2.0, y, FEELS, views::bar::H))
     }
     /// Would something of this size show here, with the pointer there on the desktop?
     pub fn touches(&self, (w, h): (f32, f32), at: (i32, i32)) -> bool {

@@ -53,8 +53,8 @@ pub enum Ev {
     Call(Call),
     /// What Claude Code told its status line about the limits.
     Limits(String),
-    /// Something dragged over a window; `None` when it leaves. The flag: it is something we can keep.
-    Drag(isize, Option<(i32, i32)>, bool),
+    /// Something dragged over a window; `None` when it leaves. The number: how many things we can keep.
+    Drag(isize, Option<(i32, i32)>, usize),
     Drop(isize, Vec<String>, Option<String>),
     /// A screen reader or another tool wants something from the place with this number.
     Ask(isize, usize, crate::uia::Ask),

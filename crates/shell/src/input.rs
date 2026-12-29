@@ -1405,7 +1405,7 @@ impl App {
 
     // Dragging from other programs.
 
-    pub fn dragged(&mut self, h: isize, at: Option<(i32, i32)>, good: bool) {
+    pub fn dragged(&mut self, h: isize, at: Option<(i32, i32)>, count: usize) {
         let Some(n) = self.index(h) else { return };
         // What comes from the stash is not wanted back, and the panel it was in looks after itself.
         let ours = crate::take::OURS.load(Relaxed);
@@ -1426,18 +1426,19 @@ impl App {
         let (x, y) = self.screens[n].point(x, y);
         let hit = self.screens[n].hit(&self.st, x, y);
         self.cancel(Tick::Astray);
-        let stash = good && self.st.cfg.home.stash;
-        // The clock turns into the stash, and opens up the closer it gets.
-        let close = self.screens[n].catcher().filter(|_| stash && self.shown.panel.is_none()).map(|r| closeness(r, x, y));
+        let stash = count > 0 && self.st.cfg.home.stash;
+        // The pill turns into the stash, and opens up the closer it gets.
+        let close = self.screens[n].catcher(&self.st).filter(|_| stash && self.shown.panel.is_none()).map(|r| closeness(r, x, y)).filter(|k| *k > 0.0);
         let spot = hit.and_then(|(slot, p)| self.screens[n].spot(slot, p?)).map(|(s, r)| (s.act.clone(), r));
         // An app only opens the way to its windows.
         let passes = matches!(spot, Some((Act::App(_) | Act::Window(_), _)));
+        // Over one it does not begin, but goes on: the apps move with the size of the pill.
+        let close = close.filter(|_| !passes || self.st.catching.is_some());
         // In steps, as it is painted anew with each.
-        let catch = close.map(|k| (k, (k * 8.0).floor() / 8.0)).map(|(k, step)| if k >= CATCHES && !passes { Catch::Above(step) } else { Catch::Near(step) });
-        self.catching(catch.map(|c| (self.screens[n].m.id, c)));
+        self.catching(close.map(|k| Catch { open: (k * 8.0).floor() / 8.0, takes: k >= CATCHES && !passes, count }));
         // The list itself takes it as well.
         let listed = hit.and_then(|(s, _)| self.screens[n].surface(s)).is_some_and(|s| s.what == What::Home);
-        crate::drop::TAKES.store(stash && (listed || matches!(self.st.catching, Some((_, Catch::Above(_))))), Relaxed);
+        crate::drop::TAKES.store(stash && (listed || self.st.catching.is_some_and(|c| c.takes)), Relaxed);
         self.cancel(Tick::Unhover);
         self.over(spot.and_then(|(act, r)| match act {
             Act::App(id) => Some(Over::App(id, self.screens[n].m.id, r)),
@@ -1445,9 +1446,9 @@ impl App {
             _ => None,
         }));
     }
-    fn catching(&mut self, c: Option<(isize, Catch)>) {
+    fn catching(&mut self, c: Option<Catch>) {
         if self.st.catching != c {
-            (self.st.catching, self.dirty) = (c, self.dirty | topic::CLOCK);
+            (self.st.catching, self.dirty) = (c, self.dirty | topic::PILL);
         }
     }
     /// Something is dragged anywhere on the desktop, or no longer. Nobody tells when it ends, so look at the button.
@@ -1458,10 +1459,10 @@ impl App {
             self.reveal(|a, s| a.depth(s).is_some_and(|d| (d as f32) < MEETS * s.scale));
         }
         if std::mem::replace(&mut self.st.carried, on) != on {
-            self.dirty |= topic::CLOCK;
+            self.dirty |= topic::PILL;
         }
     }
-    /// The clock is itself again.
+    /// The pill is itself again.
     pub fn astray(&mut self) {
         self.catching(None);
     }
@@ -1533,7 +1534,7 @@ impl App {
 const MEETS: f32 = 60.0;
 /// From how close on letting go keeps what is dragged; see `closeness`.
 const CATCHES: f32 = 0.35;
-/// How close a point is to the clock: 1 above it or as good as that, 0 from where it feels nothing.
+/// How close a point is to the pill: 1 above it or as good as that, 0 from where it feels nothing.
 fn closeness(r: Rect, x: f32, y: f32) -> f32 {
     let away = (r.x - x).max(x - r.right()).max(0.0).hypot((r.y - y).max(y - r.bottom()).max(0.0));
     (1.0 - (away - 6.0) / (REACH - 6.0)).clamp(0.0, 1.0)
@@ -1548,7 +1549,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn the_clock_feels_what_comes_close() {
+    fn the_pill_feels_what_comes_close() {
         let r = Rect { x: 100.0, y: 8.0, w: 90.0, h: 40.0 };
         assert_eq!((closeness(r, 140.0, 20.0), closeness(r, 195.0, 20.0)), (1.0, 1.0));
         assert_eq!((closeness(r, 140.0, 48.0 + REACH), closeness(r, 900.0, 20.0)), (0.0, 0.0));

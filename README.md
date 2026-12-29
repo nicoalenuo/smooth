@@ -33,7 +33,7 @@ device that came or went or a file you put in the stash, takes the pill for a fe
 
 **The clock** opens the home panel:
 
-- stash: your last screenshots, and the files and texts you dropped on the clock, ready to be dragged out again into any program;
+- stash: your last screenshots, and the files and texts you dropped on the pill, ready to be dragged out again into any program;
 - notifications, one row for each chat with its last three messages until you unfold it; and a calendar.
 
 Drag the cards and the tabs to arrange them. The tiles of the quick settings move the same way.

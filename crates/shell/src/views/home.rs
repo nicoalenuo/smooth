@@ -353,7 +353,7 @@ pub fn body(ui: &mut Ui) {
                 let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), space::ROUND, Act::StashCopy(i.id));
                 s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
                 s.take = Some(i.id);
-                let (sign, mut end) = ui.row(hit, Sign::Room(FACE), &title, ("", c.dim), 100.0);
+                let (sign, mut end) = ui.row(hit, Sign::Room(FACE), &title, (&super::clips::names(i), c.dim), 100.0);
                 super::clips::tile(ui, i, sign.center(FACE, FACE));
                 let menu = Menu::Stash(i.id);
                 let from = ui.out.spots.len();

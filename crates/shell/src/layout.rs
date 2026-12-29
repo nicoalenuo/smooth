@@ -263,24 +263,24 @@ mod tests {
     }
 
     #[test]
-    fn the_clock_opens_up_for_what_is_dragged_there() {
+    fn the_pill_opens_up_for_what_is_dragged_there() {
         use crate::state::Catch;
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
         let mut row = |st: &State| islands(st, &sh, &mut ctx, None);
         let of = |v: &[(Island, Rect)], i: Island| v.iter().find(|x| x.0 == i).unwrap().1;
-        let (usual, mut last) = (row(&st), 0.0);
-        for c in [Catch::Near(0.0), Catch::Near(0.5), Catch::Above(1.0)] {
-            st.catching = Some((0, c));
-            let now = of(&row(&st), Island::Status);
-            assert!(now.w > last && now.w >= of(&usual, Island::Status).w);
+        assert!(!row(&st).iter().any(|i| i.0 == Island::Pill), "nothing to say");
+        // Whatever else goes on makes room for it.
+        st.track = Some(song("Title", "Artist"));
+        let mut last = 0.0;
+        for (open, takes) in [(0.0, false), (0.5, false), (1.0, true)] {
+            st.catching = Some(Catch { open, takes, count: 3 });
+            let all = row(&st);
+            let now = of(&all, Island::Pill);
+            assert!(now.w > last && (now.cx() - 960.0).abs() <= 1.0 && !all.iter().any(|i| i.0 == Island::Music));
             last = now.w;
         }
-        let open = row(&st);
-        assert!(of(&open, Island::Status).h > bar::H);
-        assert_eq!(of(&open, Island::Apps), of(&usual, Island::Apps), "nobody has to make room");
-        st.catching = Some((7, Catch::Above(1.0)));
-        assert_eq!(row(&st), usual, "on another screen");
+        assert!(of(&row(&st), Island::Pill).h > bar::H);
     }
 
     fn song(title: &str, artist: &str) -> smooth_platform::media::Track {

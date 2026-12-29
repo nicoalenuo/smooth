@@ -3,12 +3,24 @@
 use crate::icons::BIG;
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::i18n::tr;
+use smooth_core::i18n::{plural, tr};
 use smooth_core::stash::{StashItem, StashKind};
 use smooth_core::Rect;
 
 fn base(path: &str) -> &str {
     path.trim_end_matches(['\\', '/']).rsplit(['\\', '/']).next().unwrap_or(path)
+}
+/// How many things there are.
+pub fn several(n: usize) -> String {
+    plural(n as u64, "item", "items", ["element", "elementy", "elementów"], ["elemento", "elementos"])
+}
+/// The names of files that came together.
+pub fn names(i: &StashItem) -> String {
+    match &i.kind {
+        // More than that is never seen.
+        StashKind::Files(f) if f.len() > 1 => f.iter().take(20).map(|f| base(f)).collect::<Vec<_>>().join(", "),
+        _ => String::new(),
+    }
 }
 /// What a thing is called.
 pub fn title(i: &StashItem) -> String {
@@ -17,14 +29,8 @@ pub fn title(i: &StashItem) -> String {
             Some(l) => l.split_once("://").map_or(l, |x| x.1).trim_start_matches("www.").trim_end_matches('/').to_string(),
             None => i.line(),
         },
-        StashKind::Files(f) => {
-            let first = f.first().map(|f| base(f)).unwrap_or_default();
-            if f.len() > 1 {
-                format!("{first} +{}", f.len() - 1)
-            } else {
-                first.to_string()
-            }
-        }
+        StashKind::Files(f) if f.len() > 1 => several(f.len()),
+        StashKind::Files(f) => f.first().map(|f| base(f)).unwrap_or_default().to_string(),
         StashKind::Image(_) if i.shot() => tr("Screenshot").into(),
         StashKind::Image(_) => tr("Picture").into(),
     }

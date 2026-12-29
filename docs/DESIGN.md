@@ -179,7 +179,8 @@ reaches it), whether the pointer called it back, whether something of it is open
   that runs low is a notification instead.
 - Over something full screen, a game or a video, the pill says all of that too. Only notifications of programs wait in the list, as
   Windows has it.
-- A pill that has nothing to say is not in the row at all, unless the stash is on, which takes what is dropped on it.
+- A pill that has nothing to say is not in the row at all. It turns into the stash for what is dragged close to the middle. The place that
+  feels it (`Overlay::catcher`) always has the same size, whatever is there: the pill must not lose it by getting narrower.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
 - The input window keeps a thread of two pixels along the edge. 30 ms after it is touched the bar comes out
   from there. It leaves once the pointer is 80 units away.

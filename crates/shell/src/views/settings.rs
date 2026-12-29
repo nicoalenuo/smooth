@@ -331,7 +331,7 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Menus => {
             l.section(tr("Clock menu"));
-            l.toggle(tr("Stash"), tr("Keeps screenshots and what you drop on the clock"), cfg.home.stash, |c| c.home.stash ^= true);
+            l.toggle(tr("Stash"), tr("Keeps screenshots and what you drop on the pill"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
             l.section(tr("Start and search"));

@@ -229,8 +229,10 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             let mut v = vec![i(g::COPY, tr("Copy"), Act::StashCopy(*id)), i(glyph, label, Act::StashPin(*id)), None];
             match &x.kind {
                 StashKind::Files(f) => {
-                    if let Some(f) = f.first() {
+                    if let [f] = &f[..] {
                         v.push(i(g::WINDOW, tr("Open"), Act::Url(f.clone())));
+                    }
+                    if let Some(f) = f.first() {
                         v.push(i(g::FOLDER, tr("Show in folder"), Act::Reveal(f.clone())));
                     }
                 }

@@ -18,8 +18,8 @@ pub static TAKES: AtomicBool = AtomicBool::new(false);
 #[implement(IDropTarget)]
 struct Target {
     win: isize,
-    /// Whether there is anything we can keep in what is being dragged.
-    good: Cell<bool>,
+    /// How many things we can keep are being dragged.
+    good: Cell<usize>,
     /// Draws the dragged picture under the pointer, as Explorer does.
     helper: Option<IDropTargetHelper>,
 }
@@ -33,6 +33,16 @@ fn files(d: &IDataObject) -> Vec<String> {
         let v = if m.tymed == TYMED_HGLOBAL.0 as u32 { clipboard::dropped(HDROP(m.u.hGlobal.0)) } else { vec![] };
         ReleaseStgMedium(&mut m);
         v
+    }
+}
+/// How many things there are to keep.
+fn count(d: &IDataObject) -> usize {
+    let has = |cf| unsafe { d.QueryGetData(&format(cf)) }.is_ok();
+    // Some programs name the files only once they are let go of.
+    if has(CF_HDROP) {
+        files(d).len().max(1)
+    } else {
+        has(CF_UNICODETEXT) as usize
     }
 }
 fn text(d: &IDataObject) -> Option<String> {
@@ -53,7 +63,7 @@ impl Target {
         (p.x, p.y)
     }
     fn effect(&self) -> DROPEFFECT {
-        if self.good.get() && TAKES.load(Relaxed) {
+        if self.good.get() > 0 && TAKES.load(Relaxed) {
             DROPEFFECT_COPY
         } else {
             DROPEFFECT_NONE
@@ -63,8 +73,7 @@ impl Target {
 impl IDropTarget_Impl for Target_Impl {
     fn DragEnter(&self, d: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, pt: &POINTL, out: *mut DROPEFFECT) -> Result<()> {
         unsafe {
-            let ok = !crate::take::OURS.load(Relaxed) && d.as_ref().is_some_and(|d| [CF_HDROP, CF_UNICODETEXT].iter().any(|f| d.QueryGetData(&format(*f)).is_ok()));
-            self.good.set(ok);
+            self.good.set(d.as_ref().filter(|_| !crate::take::OURS.load(Relaxed)).map_or(0, count));
             *out = self.effect();
             if let (Some(h), Some(d)) = (&self.helper, d.as_ref()) {
                 let _ = h.DragEnter(hwnd(self.win), d, &POINT { x: pt.x, y: pt.y }, self.effect());
@@ -94,7 +103,7 @@ impl IDropTarget_Impl for Target_Impl {
     }
     fn Drop(&self, d: Ref<IDataObject>, _: MODIFIERKEYS_FLAGS, pt: &POINTL, out: *mut DROPEFFECT) -> Result<()> {
         unsafe { *out = self.effect() };
-        if let Some(d) = d.as_ref().filter(|_| self.good.get()) {
+        if let Some(d) = d.as_ref().filter(|_| self.good.get() > 0) {
             if let Some(h) = &self.helper {
                 unsafe {
                     let _ = h.Drop(d, &POINT { x: pt.x, y: pt.y }, self.effect());
@@ -112,7 +121,7 @@ impl IDropTarget_Impl for Target_Impl {
 pub fn accept(win: isize) {
     unsafe {
         let helper = CoCreateInstance(&CLSID_DragDropHelper, None, CLSCTX_INPROC_SERVER).ok();
-        let t: IDropTarget = Target { win, good: Cell::new(false), helper }.into();
+        let t: IDropTarget = Target { win, good: Cell::new(0), helper }.into();
         let _ = RegisterDragDrop(hwnd(win), &t);
     }
 }
@@ -120,4 +129,12 @@ pub fn refuse(win: isize) {
     unsafe {
         let _ = RevokeDragDrop(hwnd(win));
     }
+}
+
+#[test]
+fn several_files_come_together() {
+    let _ = unsafe { OleInitialize(None) };
+    let all: Vec<String> = ["notepad.exe", "regedit.exe", r"System32\calc.exe"].iter().map(|f| format!(r"C:\Windows\{f}")).collect();
+    let d = unsafe { crate::take::files(&all) }.unwrap();
+    assert_eq!((count(&d), files(&d)), (3, all));
 }
