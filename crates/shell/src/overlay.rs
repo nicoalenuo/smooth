@@ -672,10 +672,6 @@ impl Overlay {
                         _ => (p.from.cx(), if bottom { r.bottom() } else { r.y }),
                     };
                     s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), motion.popover())?;
-                    // The live pictures of windows are not on the page, so they would not come along.
-                    if !matches!(p.what, What::Tip(_) | What::Windows(_)) {
-                        s.trail(&cx)?;
-                    }
                     *slot = Some(s);
                 }
                 (Some(_), None) => {

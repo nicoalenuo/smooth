@@ -958,16 +958,10 @@ impl Surface {
             let (out, into) = (cx.motion.content_out().mul_f32(1.0 + change), cx.motion.content_in().mul_f32(1.0 + change));
             let was = std::mem::replace(&mut self.page, next);
             if !into.is_zero() {
-                // It swings like the glass that grows, only later. What gets smaller has nothing to wait for.
-                let after = if larger > 0.0 { cx.motion.trailing().mul_f32(change) } else { Duration::ZERO };
                 for v in [&self.page.root, &self.page.above] {
-                    fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5) + after)?;
+                    fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
                     self.page.around(v, &self.glass)?;
-                    if larger > 0.0 {
-                        scale(v, Some(1.0 - larger), 1.0, cx.motion.panel().map(|s| s.down(true)), after)?;
-                    } else {
-                        zoom(v, Some(1.0 - larger), 1.0, into * 3)?;
-                    }
+                    zoom(v, Some(1.0 - larger), 1.0, into * 3)?;
                 }
             }
             was.leave(&self.glass, 1.0 + larger, out)?;
@@ -977,16 +971,6 @@ impl Surface {
         }
         self.rect = r;
         self.glass.move_to(self.shape(cx, r), spring)
-    }
-    /// Have what is on the glass come a little after it, for one that has just popped up.
-    pub fn trail(&self, cx: &Cx) -> Result<()> {
-        let after = cx.motion.trailing();
-        for v in [&self.page.root, &self.page.above] {
-            fade(v, Some(0.0), 1.0, cx.motion.content_in(), after.mul_f32(0.5))?;
-            self.page.around(v, &self.glass)?;
-            scale(v, Some(0.96), 1.0, cx.motion.panel(), after)?;
-        }
-        Ok(())
     }
     /// Colours or sizes changed: start over, without a transition.
     pub fn redo(&mut self, cx: &Cx, style: &GlassStyle) -> Result<()> {
@@ -1056,7 +1040,6 @@ fn a_list_goes_along_with_the_end_of_its_glass() {
     let mut s = Surface::new(&cx, &style, (2880.0, 1620.0), &what, rect(100.0, 100.0, 880.0, 300.0), (0.5, 0.0)).unwrap();
     let b = s.page.body.as_ref().unwrap();
     assert!(b.limit() > 0.0 && b.whole - b.area.bottom() <= PAD, "{:?} of {}", b.area, b.whole);
-    s.trail(&cx).unwrap();
     s.update(&cx, &what, rect(100.0, 100.0, 880.0, 420.0), 0, cx.motion.panel()).unwrap();
     assert_eq!(s.page.body.as_ref().unwrap().whole, 420.0);
 }

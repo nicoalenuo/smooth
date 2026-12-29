@@ -182,10 +182,6 @@ impl Motion {
     pub fn content_out(&self) -> Duration {
         self.time(80.0)
     }
-    /// How far behind the glass that is on it which opens: it is carried along, not part of it.
-    pub fn trailing(&self) -> Duration {
-        self.time(70.0)
-    }
     pub fn popover(&self) -> Duration {
         self.time(140.0)
     }
@@ -300,7 +296,7 @@ mod tests {
     #[test]
     fn reduced_motion_is_instant() {
         let m = Motion { reduced: true, ..Default::default() };
-        assert!(m.panel().is_none() && m.content_in().is_zero() && m.trailing().is_zero());
+        assert!(m.panel().is_none() && m.content_in().is_zero());
         let mut a = Animated::new(0.0);
         a.go(Instant::now(), 5.0, m.panel());
         assert_eq!(a.value(Instant::now()), 5.0);
