@@ -63,6 +63,8 @@ pub enum Tick {
     Activities,
     /// A device has stayed away.
     Gone,
+    /// Something has joined the pill, and is told now.
+    Joined,
     /// The pointer left a preview.
     Unhover,
     /// Nothing has come of what was started.
@@ -451,6 +453,9 @@ impl App {
         if self.screens.iter().any(|s| s.behind.is_some_and(|t| now >= t)) {
             self.dirty |= topic::CLOCK;
         }
+        if self.dirty & (topic::APPS | topic::PRIVACY | topic::TIMER | topic::MEDIA) != 0 {
+            self.joined();
+        }
         if self.dirty != 0 {
             self.aside();
             self.make_up();
@@ -669,6 +674,7 @@ impl App {
             Tick::Raise => self.raise(),
             Tick::Cover => taskbar::cover_again(),
             Tick::Activities => self.activities_look(),
+            Tick::Joined => self.joined(),
             Tick::Gone => self.devices_gone(),
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {

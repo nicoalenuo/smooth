@@ -117,12 +117,15 @@ pub fn draw(ui: &mut Ui) {
     }
 }
 
+/// The name of a program that uses the microphone or the camera. Desktop programs are known by their path, the others by the
+/// first part of their id.
+pub fn user_name(st: &State, w: &str) -> String {
+    st.apps.iter().find(|a| a.id.split('!').next() == Some(w) || a.target.eq_ignore_ascii_case(w)).map_or_else(|| st.app_name(w), |a| a.name.clone())
+}
 /// Who is listening or watching right now: what for, and their names.
 pub(super) fn uses(st: &State) -> Vec<(char, Color, &'static str, String, Menu)> {
-    // Desktop programs are known by their path, the others by the first part of their id.
-    let name = |w: &String| st.apps.iter().find(|a| a.id.split('!').next() == Some(w.as_str()) || a.target.eq_ignore_ascii_case(w)).map_or_else(|| st.app_name(w), |a| a.name.clone());
     let row = |(glyph, color, what, list, menu): (char, Color, &'static str, &Vec<String>, Menu)| {
-        let mut names: Vec<String> = list.iter().map(name).collect();
+        let mut names: Vec<String> = list.iter().map(|w| user_name(st, w)).collect();
         names.sort();
         names.dedup();
         (!names.is_empty()).then(|| (glyph, color, what, names.join(", "), menu))

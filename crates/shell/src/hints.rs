@@ -4,19 +4,68 @@ use crate::app::{App, Tick};
 use crate::overlay::{in_the_middle, Slot};
 use crate::state::*;
 use crate::ui::g;
-use crate::views::{bar, topic};
+use crate::views::{bar, home, topic};
+use smooth_core::arrivals::Arrivals;
 use smooth_core::config::Island;
 use smooth_core::i18n::tr;
 use smooth_platform::audio::{Device, Sound};
 use smooth_platform::media::Track;
 use smooth_platform::net::{Bluetooth, Net};
 use smooth_platform::util;
-use std::collections::{HashMap, HashSet};
+use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
 /// A device that is this empty is worth a notification, one that is this full may be told again.
 const EMPTY: u8 = 15;
 const FILLED: u8 = 25;
+
+/// Something the pill shows as long as it lasts.
+#[derive(Clone, Debug, PartialEq)]
+enum Joined {
+    /// A window that says how far it is.
+    Window(isize),
+    Activity(String),
+    Microphone(String),
+    Camera(String),
+    Timer(u64),
+    Player,
+}
+impl Joined {
+    /// All there is now. Windows and programs often say something for a blink, and a player closes between two videos.
+    fn all(st: &State) -> Vec<(Joined, bool)> {
+        let windows = st.working().map(|(h, _)| (Joined::Window(h), true));
+        let told = st.activities.iter().map(|a| (Joined::Activity(a.id.clone()), false));
+        let microphone = st.in_use.microphone.iter().map(|w| (Joined::Microphone(w.clone()), true));
+        let camera = st.in_use.camera.iter().map(|w| (Joined::Camera(w.clone()), true));
+        let timers = st.timers.iter().map(|t| (Joined::Timer(t.id), false));
+        let player = st.track.iter().map(|_| (Joined::Player, true));
+        windows.chain(told).chain(microphone).chain(camera).chain(timers).chain(player).collect()
+    }
+    /// What the pill says about it, and what a click on that does. `None`: it is gone.
+    fn says(&self, st: &State) -> Option<(Shows, String, String, Act)> {
+        Some(match self {
+            Joined::Window(h) => {
+                let w = st.works().into_iter().find(|w| w.window == *h && w.id.is_none())?;
+                (Shows::of(&w.app), w.name, w.more, w.act)
+            }
+            Joined::Activity(id) => {
+                let a = st.activities.iter().find(|a| a.id == *id)?;
+                (Shows::of(&a.app), a.name.clone(), a.more.clone(), leads(a.window, &a.opens))
+            }
+            Joined::Microphone(w) => (g::MIC.into(), home::user_name(st, w), tr("Using the microphone").into(), Act::None),
+            Joined::Camera(w) => (g::CAMERA.into(), home::user_name(st, w), tr("Using the camera").into(), Act::None),
+            Joined::Timer(id) => {
+                let t = st.timers.iter().find(|t| t.id == *id)?;
+                let (glyph, text) = if t.focus { (g::MOON, tr("Do not disturb")) } else { (g::TIMER, tr("Timer")) };
+                (glyph.into(), text.into(), smooth_core::date::exact(t.total), Act::Toggle(What::Widget(Island::Timer)))
+            }
+            Joined::Player => {
+                let t = st.track.as_ref()?;
+                (Shows::Cover, t.title.clone(), t.artist.clone(), Act::Toggle(What::Music))
+            }
+        })
+    }
+}
 
 /// What must be known to tell something once and not again.
 #[derive(Default)]
@@ -27,6 +76,9 @@ pub struct Told {
     caps: bool,
     songs: Songs,
     links: Links,
+    joined: Arrivals<Joined>,
+    /// Those that have joined and wait for the pill.
+    next: VecDeque<Joined>,
 }
 
 /// The output in use, if it is another one than before.
@@ -222,6 +274,31 @@ impl App {
             self.hint(Shows::Cover, &t.title, &t.artist, Act::Toggle(What::Music));
         }
     }
+    /// Tell what has joined the pill, one after the other, and not over something else that is being told.
+    pub fn joined(&mut self) {
+        let (now, all) = (Instant::now(), Joined::all(&self.st));
+        let (came, wait) = self.told.joined.look(&all, now);
+        self.told.next.extend(came);
+        if let Some(t) = wait {
+            self.after(Tick::Joined, t.as_millis() as u64 + 1);
+        }
+        let told = self.st.hint.as_ref().filter(|h| h.until > now);
+        if told.is_some_and(|h| h.shows == Shows::Cover) {
+            // The song was told already.
+            self.told.next.retain(|j| *j != Joined::Player);
+        }
+        self.told.next.retain(|j| all.iter().any(|a| a.0 == *j));
+        if self.told.next.is_empty() {
+            return;
+        }
+        if let Some(until) = told.map(|h| h.until) {
+            return self.at(Tick::Joined, until);
+        }
+        if let Some((shows, text, more, act)) = self.told.next.pop_front().and_then(|j| j.says(&self.st)) {
+            self.hint(shows, &text, &more, act);
+        }
+        self.after(Tick::Joined, GLANCE.as_millis() as u64);
+    }
     /// A drive is there that was not. Its name comes from the drive itself, which may have to spin up first.
     pub fn drive_came(&mut self, letter: char) {
         let post = self.link.post(|(letter, label)| crate::jobs::Msg::Drive(letter, label));
@@ -309,6 +386,22 @@ mod tests {
         let mut told = HashSet::new();
         let mut at = |b| emptied(&net(&[("H", Kind::Headphones, true, Some(b))]), &mut told).len();
         assert_eq!([at(40), at(15), at(14), at(16), at(15), at(90), at(10)], [0, 1, 0, 0, 0, 0, 1]);
+    }
+    #[test]
+    fn what_joins_the_pill_says_what_it_is() {
+        let mut st = State::new(Default::default(), util::SystemLook::default());
+        assert!(Joined::all(&st).is_empty());
+        st.in_use.microphone = vec![r"C:\Chat\Chat.exe".into()];
+        st.timers.push(Timer { id: 1, total: 600, ends: Instant::now(), paused: None, focus: false });
+        (st.progress, st.owner) = ([(7, smooth_core::tasks::Progress::Going(0.2))].into(), [(7, "Files".to_string())].into());
+        let news =
+            smooth_core::activity::News { id: "Steam".into(), name: "Steam".into(), more: "Game".into(), step: smooth_core::activity::Step::Going(0.1), by: 0, tied: true, opens: "steam:".into() };
+        smooth_core::activity::hear(&mut st.activities, &news, 0);
+        let says: Vec<_> = Joined::all(&st).iter().map(|j| j.0.says(&st).unwrap()).collect();
+        let words: Vec<_> = says.iter().map(|s| (s.1.as_str(), s.2.as_str())).collect();
+        assert_eq!(words, [("Files", ""), ("Steam", "Game"), ("Chat", "Using the microphone"), ("Timer", &smooth_core::date::exact(600))]);
+        assert!(matches!((&says[0].3, &says[1].3), (Act::Window(7), Act::Url(u)) if u == "steam:"));
+        assert!(Joined::Timer(2).says(&st).is_none());
     }
     #[test]
     fn a_song_is_told_when_it_begins() {

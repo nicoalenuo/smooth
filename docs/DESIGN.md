@@ -233,6 +233,9 @@ Steam has no interface for its downloads. `smooth_platform::downloads` reads its
 was; the rest is worked out. qBittorrent is asked through its web interface, on this computer only. Both are looked at every few seconds while something is being
 downloaded, twice a minute while they are open, and not at all while they are closed: then the folders they write to wake us up.
 
+Whatever joins the pill is told there once (`smooth_core::arrivals`): one after the other, never over something else that is being told, and not what was there at the
+start. Windows that show progress, the microphone, the camera and players come and go by themselves, so they have to stay for a second, and be gone for ten before they are told again.
+
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
 `wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. If that ever stops working, the icon of the app
 is shown instead.
