@@ -3,6 +3,7 @@ use crate::image::{self, Pixels};
 use crate::util::{file_stem, hwnd, id, process_path, text};
 use crate::Post;
 use smooth_core::layout::land;
+use smooth_core::tasks::Progress;
 use smooth_core::{rect, Rect};
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -477,6 +478,8 @@ pub enum Change {
     Volume,
     /// Something is being dragged from one program to another.
     Drag,
+    /// How far Explorer is with what this window of it shows, or that it is done.
+    Copies(isize, Option<Progress>),
 }
 
 /// Is the button still down with which something is dragged?
@@ -498,7 +501,25 @@ thread_local! {
 /// Watch for what the shell hook does not report. Runs on its own thread; costs nothing while nothing happens.
 pub fn watch(post: Post<Change>) {
     unsafe extern "system" fn hook(_: HWINEVENTHOOK, ev: u32, h: HWND, obj: i32, child: i32, _: u32, _: u32) {
-        if obj != OBJID_WINDOW.0 || child != 0 || h.is_invalid() {
+        if h.is_invalid() {
+            return;
+        }
+        if (EVENT_OBJECT_HIDE..=EVENT_OBJECT_VALUECHANGE).contains(&ev) && ev != EVENT_OBJECT_LOCATIONCHANGE {
+            // Its bars move, or its title says that it was paused.
+            let w = unsafe { GetAncestor(h, GA_ROOT) };
+            if crate::copies::is(w) {
+                match ev {
+                    EVENT_OBJECT_HIDE if h == w && obj == OBJID_WINDOW.0 => {
+                        crate::copies::leave(w);
+                        say(Change::Copies(id(w), None));
+                    }
+                    EVENT_OBJECT_VALUECHANGE | EVENT_OBJECT_NAMECHANGE if ev == EVENT_OBJECT_VALUECHANGE || h == w => say(Change::Copies(id(w), crate::copies::far(w))),
+                    _ => {}
+                }
+            }
+            return;
+        }
+        if obj != OBJID_WINDOW.0 || child != 0 {
             return;
         }
         let what = match ev {
@@ -523,6 +544,10 @@ pub fn watch(post: Post<Change>) {
             }
             // The picture under the pointer, which the shell draws for all programs.
             EVENT_OBJECT_SHOW if class(h) == "SysDragImage" => Change::Drag,
+            EVENT_OBJECT_SHOW if crate::copies::is(h) => {
+                crate::copies::follow(h, Some(hook));
+                Change::Copies(id(h), crate::copies::far(h))
+            }
             EVENT_OBJECT_SHOW => {
                 if !matches!(class(h).as_str(), "Shell_TrayWnd" | "Shell_SecondaryTrayWnd") {
                     return;
@@ -537,6 +562,9 @@ pub fn watch(post: Post<Change>) {
             }
             _ => Change::List,
         };
+        say(what);
+    }
+    fn say(what: Change) {
         POST.with_borrow(|p| {
             if let Some(p) = p {
                 p(what)
@@ -570,6 +598,10 @@ pub fn watch(post: Post<Change>) {
             SetWinEventHook(a, b, None, Some(hook), 0, 0, WINEVENT_OUTOFCONTEXT | WINEVENT_SKIPOWNPROCESS);
         }
         follow(GetForegroundWindow());
+        if let Some(h) = crate::copies::open() {
+            crate::copies::follow(h, Some(hook));
+            say(Change::Copies(id(h), crate::copies::far(h)));
+        }
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             DispatchMessageW(&m);

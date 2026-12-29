@@ -971,6 +971,13 @@ impl App {
                 }
             }
             wins::Change::Moved => self.after(Tick::Look, 60),
+            wins::Change::Copies(h, far) => {
+                let was = self.st.progress.remove(&h);
+                self.st.progress.extend(far.map(|p| (h, p)));
+                if was != far {
+                    self.dirty |= topic::APPS;
+                }
+            }
             wins::Change::Taskbar => {
                 taskbar::cover();
                 self.after(Tick::Cover, 300);

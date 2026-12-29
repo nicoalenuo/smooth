@@ -7,6 +7,7 @@ pub mod audio;
 pub mod band;
 pub mod banner;
 pub mod clipboard;
+mod copies;
 pub mod files;
 pub mod image;
 pub mod keys;
