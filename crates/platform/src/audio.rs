@@ -38,6 +38,7 @@ pub struct Sound {
     pub devices: Vec<Device>,
     /// The input in use.
     pub input: String,
+    pub input_name: String,
     pub input_muted: bool,
     /// Only while someone is looking at them.
     pub inputs: Vec<Device>,
@@ -123,15 +124,17 @@ impl IAudioEndpointVolumeCallback_Impl for Ear_Impl {
 fn enumerator() -> Result<IMMDeviceEnumerator> {
     unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
 }
+fn name(d: &IMMDevice) -> Result<String> {
+    let key = PROPERTYKEY { fmtid: DEVPKEY_Device_FriendlyName.fmtid, pid: DEVPKEY_Device_FriendlyName.pid };
+    unsafe { Ok(d.OpenPropertyStore(STGM_READ)?.GetValue(&key)?.to_string()) }
+}
 fn devices(e: &IMMDeviceEnumerator, flow: EDataFlow) -> Result<Vec<Device>> {
     unsafe {
         let c = e.EnumAudioEndpoints(flow, DEVICE_STATE_ACTIVE)?;
         let mut out = vec![];
         for i in 0..c.GetCount()? {
             let d = c.Item(i)?;
-            let p = d.OpenPropertyStore(STGM_READ)?;
-            let key = PROPERTYKEY { fmtid: DEVPKEY_Device_FriendlyName.fmtid, pid: DEVPKEY_Device_FriendlyName.pid };
-            out.push(Device { id: take(d.GetId()?), name: p.GetValue(&key)?.to_string() });
+            out.push(Device { id: take(d.GetId()?), name: name(&d)? });
         }
         Ok(out)
     }
@@ -263,6 +266,7 @@ pub fn start(post: Post<Sound>, post_app: Post<(String, f32)>) -> Sender<Cmd> {
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
         let on_mute: IAudioEndpointVolumeCallback = Ear(own.clone(), Mutex::new(None)).into();
         let mut mic: Option<(IAudioEndpointVolume, String)> = None;
+        let mut input_name = String::new();
         let mut silenced = vec![];
         let mut last = Sound::default();
         let mut watch = false;
@@ -289,6 +293,7 @@ pub fn start(post: Post<Sound>, post_app: Post<(String, f32)>) -> Sender<Cmd> {
                 if let Some(m) = mic.take() {
                     let _ = m.0.UnregisterControlChangeNotify(&on_mute);
                 }
+                input_name = current.as_ref().and_then(|d| name(d).ok()).unwrap_or_default();
                 if let Some(v) = current.and_then(|d| d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None).ok()) {
                     let _ = v.RegisterControlChangeNotify(&on_mute);
                     mic = Some((v, input.clone()));
@@ -352,7 +357,7 @@ pub fn start(post: Post<Sound>, post_app: Post<(String, f32)>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now = Sound { device: id, devices: devices(&e, eRender).unwrap_or_default(), input, ..Default::default() };
+            let mut now = Sound { device: id, devices: devices(&e, eRender).unwrap_or_default(), input, input_name: input_name.clone(), ..Default::default() };
             now.input_muted = mic.as_ref().is_some_and(|m| m.0.GetMute().is_ok_and(|m| m.as_bool()));
             if watch {
                 now.inputs = devices(&e, eCapture).unwrap_or_default();

@@ -10,9 +10,11 @@ use smooth_core::activity::Step;
 use smooth_core::arrivals::Arrivals;
 use smooth_core::config::Island;
 use smooth_core::i18n::tr;
+use smooth_platform::apps::App as Installed;
 use smooth_platform::audio::{Device, Sound};
 use smooth_platform::media::Track;
 use smooth_platform::net::{Bluetooth, Net};
+use smooth_platform::privacy::InUse;
 use smooth_platform::stats::Disk;
 use smooth_platform::{drives, util};
 use std::collections::{HashMap, HashSet, VecDeque};
@@ -70,12 +72,12 @@ impl Joined {
     }
 }
 
-/// A window has said how far something is, and that is over.
+/// Something is over: what a window was busy with, or the use of the microphone or the camera.
 struct Ended {
-    window: isize,
+    was: Joined,
     failed: bool,
     shows: Shows,
-    name: String,
+    text: String,
     more: String,
     /// Not before that.
     at: Instant,
@@ -103,6 +105,10 @@ pub struct Told {
     /// Those that have joined and wait for the pill.
     next: VecDeque<Joined>,
     ended: VecDeque<Ended>,
+    /// Windows has said whether do not disturb is on.
+    pub quiet: bool,
+    /// The ids and names of all apps there have been. `None` until the first look.
+    apps: Option<HashSet<String>>,
     /// The drive that is being let go of.
     ejecting: Option<Disk>,
     /// When the last file was downloaded.
@@ -112,6 +118,19 @@ pub struct Told {
 /// The output in use, if it is another one than before.
 fn output<'a>(old: &Sound, new: &'a Sound) -> Option<&'a Device> {
     new.devices.iter().find(|d| d.id == new.device).filter(|_| !old.device.is_empty() && old.device != new.device)
+}
+/// The app that has just been installed, of all in `new`. `known`: the ids and names of those there have been.
+fn installed<'a>(known: &mut Option<HashSet<String>>, new: &'a [Installed]) -> Option<&'a Installed> {
+    let first = known.is_none();
+    let known = known.get_or_insert_default();
+    // An update may give an app another id or another name, but not both.
+    let came: Vec<_> = new.iter().filter(|a| !known.contains(&a.id) && !known.contains(&a.name)).collect();
+    known.extend(new.iter().flat_map(|a| [a.id.clone(), a.name.clone()]));
+    came.into_iter().filter(|_| !first).min_by_key(|a| a.name.chars().count())
+}
+/// Is another microphone in use than before? With no output known yet this is the first look.
+fn input(old: &Sound, new: &Sound) -> bool {
+    !old.device.is_empty() && !new.input.is_empty() && !new.input_name.is_empty() && old.input != new.input
 }
 /// Whether the microphone is muted now, if that has changed.
 fn microphone(old: &Sound, new: &Sound) -> Option<bool> {
@@ -196,6 +215,8 @@ pub const TOLD: Duration = Duration::from_secs(6);
 /// A browser says that it is done with a download, and its folder says so better, with the name of the file. The one waits this
 /// long for the other.
 const BETTER: Duration = Duration::from_millis(800);
+/// A program that lets go of the microphone or the camera often takes it again at once.
+const BACK: Duration = Duration::from_millis(1500);
 /// How long the pill stays for a notification that goes into it.
 const SETTLES: Duration = Duration::from_millis(700);
 /// The pill waits for the next one if it follows this soon, and does not let the circles out in between.
@@ -267,6 +288,9 @@ impl App {
             let (glyph, text) = if muted { (g::MIC_OFF, tr("Microphone muted")) } else { (g::MIC, tr("Microphone on")) };
             self.hint(glyph, text, "", to.clone());
         }
+        if input(&self.st.sound, new) && !self.told.links.brought(&new.input_name, Instant::now()) {
+            self.hint(g::MIC, &new.input_name, tr("Microphone"), to.clone());
+        }
         if let Some(d) = output(&self.st.sound, new).filter(|d| !self.told.links.brought(&d.name, Instant::now())) {
             self.hint(g::SPEAKER, &d.name, tr("Output"), to);
         }
@@ -312,15 +336,49 @@ impl App {
         let now = Instant::now();
         let file = !failed && self.told.arrived.is_some_and(|t| now - t < BETTER);
         if let Some(w) = self.st.works().into_iter().find(|w| w.window == window && w.id.is_none()).filter(|_| !file) {
-            self.told.ended.push_back(Ended { window, failed, shows: Shows::of(&w.app), name: w.name, more: w.more, at: now + BETTER });
+            self.told.ended.push_back(Ended {
+                was: Joined::Window(window),
+                failed,
+                shows: Shows::of(&w.app),
+                text: what_became(if failed { Step::Failed } else { Step::Done }, &w.name),
+                more: w.more,
+                at: now + BETTER,
+            });
             self.after(Tick::Joined, BETTER.as_millis() as u64);
         }
+    }
+    /// Called with who is about to use the microphone and the camera. One that no longer does, and was told, is told again.
+    pub fn uses_change(&mut self, new: &InUse) {
+        let now = Instant::now();
+        let old = &self.st.in_use;
+        let microphone = old.microphone.iter().filter(|w| !new.microphone.contains(w)).map(|w| (Joined::Microphone(w.clone()), g::MIC, w, tr("No longer uses the microphone")));
+        let camera = old.camera.iter().filter(|w| !new.camera.contains(w)).map(|w| (Joined::Camera(w.clone()), g::CAMERA, w, tr("No longer uses the camera")));
+        let gone = microphone.chain(camera).filter(|u| self.told.joined.knows(&u.0));
+        let gone: Vec<_> = gone.map(|(was, glyph, w, more)| Ended { was, failed: false, shows: glyph.into(), text: home::user_name(&self.st, w), more: more.into(), at: now + BACK }).collect();
+        if !gone.is_empty() {
+            self.told.ended.extend(gone);
+            self.after(Tick::Joined, BACK.as_millis() as u64);
+        }
+    }
+    /// Do not disturb was turned on or off, and not by a timer, which says so itself.
+    pub fn quiet_hint(&mut self, on: bool) {
+        self.hint(if on { g::MOON } else { g::BELL }, tr("Do not disturb"), tr(if on { "On" } else { "Off" }), Act::Toggle(What::Quick(Quick::Main)));
+    }
+    /// Called with all apps there are. An installer often brings several, and the one with the shortest name is what it is about.
+    pub fn apps_change(&mut self, new: &[Installed]) {
+        if let Some(a) = installed(&mut self.told.apps, new).cloned() {
+            self.hint_for(TOLD, Shows::App(a.id.clone()), &a.name, tr("Installed"), Act::Launch(a.id));
+        }
+    }
+    /// One that was uninstalled is new when it comes back.
+    pub fn app_gone(&mut self, id: &str, name: &str) {
+        self.told.apps.iter_mut().for_each(|k| k.retain(|x| x != id && x != name));
     }
     /// A browser has finished downloading a file. The newest one counts: it can be opened from the pill, or dragged from there.
     pub fn file_arrived(&mut self, path: String) {
         let Some(name) = std::path::Path::new(&path).file_name().map(|n| n.to_string_lossy().into_owned()) else { return };
         self.told.arrived = Some(Instant::now());
-        self.told.ended.retain(|e| e.failed);
+        self.told.ended.retain(|e| e.failed || !matches!(e.was, Joined::Window(_)));
         self.hint_for(TOLD, Shows::File(path.clone()), &name, tr("Downloaded"), Act::Url(path));
     }
     /// Tell what has joined the pill or is over, one after the other, and not over something else that is being told.
@@ -337,6 +395,8 @@ impl App {
             self.told.next.retain(|j| *j != Joined::Player);
         }
         self.told.next.retain(|j| all.iter().any(|a| a.0 == *j));
+        // It was only gone for a moment.
+        self.told.ended.retain(|e| matches!(e.was, Joined::Window(_)) || !all.iter().any(|a| a.0 == e.was));
         let first = self.told.ended.front().map(|e| e.at);
         let due = match (self.told.next.is_empty(), first) {
             (true, None) => return,
@@ -348,11 +408,13 @@ impl App {
         }
         if first.is_some_and(|at| at <= now) {
             let Some(e) = self.told.ended.pop_front() else { return };
-            let step = if e.failed { Step::Failed } else { Step::Done };
-            // That of Explorer is gone by now.
-            let act = if self.st.wins.iter().any(|w| w.hwnd == e.window) { Act::Window(e.window) } else { Act::None };
-            self.hint_for(TOLD, e.shows, &what_became(step, &e.name), &e.more, act);
-            return self.after(Tick::Joined, TOLD.as_millis() as u64);
+            let (act, time) = match e.was {
+                // That of Explorer is gone by now.
+                Joined::Window(h) => (if self.st.wins.iter().any(|w| w.hwnd == h) { Act::Window(h) } else { Act::None }, TOLD),
+                _ => (Act::None, GLANCE),
+            };
+            self.hint_for(time, e.shows, &e.text, &e.more, act);
+            return self.after(Tick::Joined, time.as_millis() as u64);
         }
         if let Some((shows, text, more, act)) = self.told.next.pop_front().and_then(|j| j.says(&self.st)) {
             self.hint(shows, &text, &more, act);
@@ -436,8 +498,22 @@ mod tests {
         assert!(output(&on("a", "", false), &on("a", "", false)).is_none());
         assert_eq!(output(&on("a", "", false), &on("b", "", false)).unwrap().name, "B");
         assert_eq!(microphone(&on("a", "m", false), &on("a", "m", true)), Some(true));
+        let named = |device: &str, id: &str| Sound { input_name: id.into(), ..on(device, id, false) };
+        assert!(input(&named("a", "m"), &named("a", "n")) && input(&named("a", ""), &named("a", "n")));
+        assert!(!input(&Sound::default(), &named("a", "n")) && !input(&named("a", "n"), &named("a", "")) && !input(&named("a", "n"), &named("b", "n")));
         assert_eq!(microphone(&on("a", "m", true), &on("a", "m", false)), Some(false));
         assert_eq!(microphone(&on("a", "m", false), &on("a", "n", true)), None, "another microphone");
+    }
+    #[test]
+    fn only_a_new_app_was_installed() {
+        let app = |id: &str, name: &str| Installed { id: id.into(), name: name.into(), ..Default::default() };
+        let mut known = None;
+        let mut look = |v: &[Installed]| installed(&mut known, v).map(|a| a.name.clone());
+        let old = app("a-1", "Paint");
+        assert_eq!(look(&[old.clone()]), None, "the first look");
+        assert_eq!(look(&[old.clone(), app("b", "Editor Help"), app("c", "Editor")]).as_deref(), Some("Editor"));
+        assert_eq!(look(&[app("a-2", "Paint"), app("c", "Editor 2")]), None, "updates");
+        assert_eq!(look(&[old, app("b", "Editor Help")]), None, "back after a moment");
     }
     #[test]
     fn devices_that_come_and_go_are_told() {

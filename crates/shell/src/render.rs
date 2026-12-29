@@ -842,6 +842,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         device: "a".into(),
         devices: vec![dev("a", "Headphones"), dev("b", "Desk speakers")],
         input: "c".into(),
+        input_name: String::new(),
         input_muted: false,
         inputs: vec![dev("c", "Headset microphone"), dev("d", "Webcam")],
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],

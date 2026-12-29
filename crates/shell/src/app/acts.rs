@@ -91,7 +91,10 @@ impl App {
                 self.st.alarm = None;
                 self.dirty |= topic::PILL;
             }
-            Act::Quiet(on) => self.set_quiet(on),
+            Act::Quiet(on) => {
+                self.set_quiet(on);
+                self.quiet_hint(on);
+            }
 
             Act::Tab(t) => {
                 self.set_field(None);

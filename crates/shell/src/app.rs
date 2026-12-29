@@ -909,7 +909,10 @@ impl App {
             // While its slider is being dragged that knows better.
             Msg::Screens(_) if matches!(&self.grab, crate::input::Grab::Slide(Slide::Brightness(_), ..)) => {}
             Msg::Screens(v) => (st.screens, self.dirty) = (v, self.dirty | topic::SOUND),
-            Msg::InUse(v) => (st.in_use, self.dirty) = (v, self.dirty | topic::PRIVACY),
+            Msg::InUse(v) => {
+                self.uses_change(&v);
+                (self.st.in_use, self.dirty) = (v, self.dirty | topic::PRIVACY);
+            }
             Msg::Activity(n) => self.activity(&n),
             Msg::Arrived(path) => self.file_arrived(path),
             Msg::Quiet(on) => self.quiet_heard(on),

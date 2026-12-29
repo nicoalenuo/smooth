@@ -87,7 +87,10 @@ impl App {
         self.dirty |= topic::TIMER;
     }
     pub(super) fn quiet_heard(&mut self, on: bool) {
-        self.st.quiet = on;
+        let first = !std::mem::replace(&mut self.told.quiet, true);
+        if std::mem::replace(&mut self.st.quiet, on) != on && !first {
+            self.quiet_hint(on);
+        }
         if !on {
             // Turned off by hand while the timer runs: then that is how it stays.
             self.hush = self.hush.map(|_| false);

@@ -25,6 +25,10 @@ impl<K> Default for Arrivals<K> {
     }
 }
 impl<K: Clone + PartialEq> Arrivals<K> {
+    /// Was it told, or there from the start?
+    pub fn knows(&self, key: &K) -> bool {
+        self.known.iter().any(|k| k.key == *key && k.told)
+    }
     /// All that is there now, and whether it is of a kind that comes and goes by itself. Returns what is to be told, and in
     /// how long to look again if something has yet to prove that it stays.
     pub fn look(&mut self, there: &[(K, bool)], now: Instant) -> (Vec<K>, Option<Duration>) {
@@ -90,7 +94,9 @@ mod tests {
         let mut a = Arrivals::default();
         a.look(&[], start);
         assert_eq!(a.look(&[('a', true)], at(20_000)), (vec![], Some(STAYS)));
+        assert!(!a.knows(&'a'));
         assert_eq!(a.look(&[('a', true)], at(20_400)), (vec![], Some(Duration::from_millis(600))));
         assert_eq!(a.look(&[('a', true)], at(21_000)), (vec!['a'], None));
+        assert!(a.knows(&'a'));
     }
 }

@@ -286,6 +286,7 @@ impl App {
     }
 
     pub(super) fn installed(&mut self, v: Vec<apps::App>) {
+        self.apps_change(&v);
         let st = &mut self.st;
         if st.apps == v {
             return;
@@ -307,6 +308,7 @@ impl App {
         self.dirty |= topic::APPS | topic::SEARCH;
     }
     pub(super) fn uninstalled(&mut self, id: &str, name: &str) {
+        self.app_gone(id, name);
         let st = &mut self.st;
         st.apps.retain(|a| a.id != id);
         st.owner.clear();
