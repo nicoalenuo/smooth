@@ -398,7 +398,7 @@ fn plan(ui: &mut Ui, r: Rect, p: &Plan) {
 
 /// A preview represents the whole app. Never guess between two sessions or use the current player as a fallback.
 fn preview_player<'a>(st: &'a State, id: &str) -> Option<&'a Player> {
-    let mut matches = st.players_shown().into_iter().filter(|p| st.player_owner(p) == Some(id));
+    let mut matches = st.players_shown().filter(|p| st.player_owner(p) == Some(id));
     let p = matches.next()?;
     (matches.next().is_none() && (p.can_prev || p.can_play_pause || p.can_next)).then_some(p)
 }
@@ -516,8 +516,6 @@ mod tests {
     fn preview_has_no_controls_for_ambiguous_or_read_only_sessions() {
         let mut st = example();
         st.players[0].app = "Player.exe".into();
-        assert_eq!(preview_player(&st, "Player").unwrap().key, 1, "the one that plays");
-        st.players[1].playing = true;
         assert!(preview_player(&st, "Player").is_none());
         st.players.pop();
         st.players[0].can_play_pause = false;

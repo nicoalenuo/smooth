@@ -658,21 +658,9 @@ impl State {
     pub fn app(&self, id: &str) -> Option<&os::apps::App> {
         self.apps.iter().find(|a| a.id == id)
     }
-    /// The players there are to show. Not those that only help another one, nor what an app leaves behind: one without a
-    /// name next to one that has it, or one that is paused while another plays.
-    pub fn players_shown(&self) -> Vec<&os::media::Player> {
-        let title = |p: &os::media::Player| p.track.as_ref().map_or("", |t| t.title.as_str()).to_string();
-        let own: Vec<_> = self.players.iter().filter(|p| !self.joined.contains_key(&p.key)).collect();
-        let on_bar = |p: &os::media::Player| self.track.as_ref().is_some_and(|t| t.app == p.app && t.title == title(p));
-        let rank = |p: &os::media::Player| (!title(p).is_empty(), p.playing);
-        let shown = |p: &&os::media::Player| {
-            let same = || own.iter().filter(|q| q.app.eq_ignore_ascii_case(&p.app));
-            let best = same().map(|q| rank(q)).max();
-            // Of several that are paused, the one on the bar or else the first.
-            let one = || same().filter(|q| Some(rank(q)) == best).min_by_key(|q| !on_bar(q)).map(|q| q.key);
-            Some(rank(p)) == best && (p.playing || one() == Some(p.key))
-        };
-        own.iter().copied().filter(shown).collect()
+    /// The players there are to show. Not those that only help another one.
+    pub fn players_shown(&self) -> impl Iterator<Item = &os::media::Player> {
+        self.players.iter().filter(|p| !self.joined.contains_key(&p.key))
     }
     /// The window a player plays in, as far as one can tell: of several the one named after the song, as browsers
     /// do for the page in front, or else the one used last.

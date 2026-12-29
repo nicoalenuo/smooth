@@ -15,14 +15,12 @@ const PLAYER: f32 = COVER + 2.0 * ROW;
 
 /// The players with something to show. Some offer controls without ever having played.
 fn players(st: &State) -> impl Iterator<Item = (&Player, &Track)> {
-    st.players_shown().into_iter().filter_map(|p| Some((p, p.track.as_ref()?))).filter(|(p, t)| p.playing || !t.title.is_empty())
+    st.players_shown().filter_map(|p| Some((p, p.track.as_ref()?))).filter(|(p, t)| p.playing || !t.title.is_empty())
 }
 /// The player on the bar.
 pub(super) fn on_bar(st: &State) -> Option<&Player> {
     let main = st.track.as_ref()?;
-    // Another tab of the same browser is another player. Titles tell them apart, but may be a moment apart too.
-    let mine = || players(st).filter(|(_, t)| t.app == main.app);
-    mine().find(|(_, t)| t.title == main.title).or_else(|| mine().next()).map(|p| p.0)
+    players(st).find(|(_, t)| t.app == main.app).map(|p| p.0)
 }
 /// The players besides that one, those that are playing first.
 pub(super) fn others(st: &State) -> Vec<(&Player, &Track)> {
@@ -131,9 +129,7 @@ mod tests {
         let mut st = State::new(Default::default(), look);
         let ctx = Ctx { apps: 0, main: None, monitor: 0, w: 1920.0, h: 1080.0 };
         let empty = size(&st, ctx).1;
-        for (key, app, title, playing) in
-            [(1, "x", "Song", true), (2, "y", "Video", false), (3, "z", "", true), (4, "w", "", false), (5, "x", "", true), (6, "x", "Before", false), (7, "y", "Before", false)]
-        {
+        for (key, app, title, playing) in [(1, "x", "Song", true), (2, "y", "Video", false), (3, "z", "", true), (4, "w", "", false)] {
             let at = std::time::Instant::now();
             let track = Track { app: app.into(), title: title.into(), artist: String::new(), album: String::new(), cover: None, playing, position: 0.0, duration: 0.0, at, can_seek: false };
             st.players.push(Player { key, app: app.into(), of: None, playing, can_play_pause: true, can_prev: false, can_next: false, track: Some(track) });
@@ -144,9 +140,6 @@ mod tests {
         assert_eq!(others(&st).iter().map(|p| p.0.key).collect::<Vec<_>>(), [1, 3, 2]);
         st.track = st.players[0].track.clone();
         assert_eq!(others(&st).iter().map(|p| p.0.key).collect::<Vec<_>>(), [3, 2]);
-        // Of those an app has paused, the one on the bar.
-        st.track = st.players[6].track.clone();
-        assert_eq!(players(&st).map(|p| p.0.key).collect::<Vec<_>>(), [1, 3, 7]);
     }
     #[test]
     fn a_helper_is_no_player_of_its_own() {
