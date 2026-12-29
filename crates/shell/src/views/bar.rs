@@ -760,10 +760,25 @@ fn round(ui: &mut Ui, r: Rect, i: Island) {
                 gauge(ui, r, *h, *p);
             }
         }
-        Island::Notes => count(ui, &st.unread().min(99).to_string()),
+        Island::Notes => newest(ui, r),
         _ => ui.glyph(volume_glyph(st), r, SIGN, c.text),
     }
 }
+/// Who the newest notification is from, and how many there are. The number is above, as the app may be in the corner below.
+fn newest(ui: &mut Ui, r: Rect) {
+    let (c, Some(n)) = (ui.c, ui.st.notes.first()) else { return };
+    ui.sender(n, r.center(22.0, 22.0).offset(-3.0, 2.0));
+    let count = ui.st.unread().min(99).to_string();
+    let w = (ui.p.measure(&count, font::TINY, 600).ceil() + 7.0).max(COUNT);
+    // Its round end follows that of the circle, and it grows to the other side.
+    let at = rect(r.cx() + 16.0 - w, r.cy() - 16.0, w, COUNT);
+    let edge = at.inset(-1.0, -1.0);
+    ui.p.fill(edge, edge.h / 2.0, c.solid);
+    ui.p.fill(at, COUNT / 2.0, c.accent);
+    ui.p.middle(&count, at, Ui::style(font::TINY, 600, c.on_accent, Align::Center));
+}
+/// How tall that number is.
+const COUNT: f32 = 14.0;
 /// The cover of the song on the bar, or the app that plays it.
 fn cover(ui: &mut Ui, r: Rect) {
     match (&ui.st.cover, &ui.st.track) {
