@@ -33,8 +33,7 @@ impl App {
         if !self.st.activities.is_empty() {
             self.after(Tick::Activities, LOOKS);
         }
-        // Who is looking at it knows.
-        if tells && (window == 0 || wins::foreground() != window) {
+        if tells {
             let text = match n.step {
                 Step::Asks => tr("{} needs you"),
                 Step::Failed => tr("{} has failed"),
