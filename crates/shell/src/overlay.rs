@@ -733,12 +733,9 @@ impl Overlay {
 
     /// The part between the middle of an island and the edge of the screen. It belongs to the island
     /// too: the edge is easy to hit, and the pointer is there when it has called the bar. What is further away has others
-    /// in between. The button for the desktop has all of its corner.
+    /// in between.
     fn to_the_edge(&self, st: &State, s: &Surface) -> Rect {
-        let mut r = s.rect;
-        if s.what == What::Island(Island::ShowDesktop) && r.right() > self.ctx.w - layout::MARGIN - 1.0 {
-            r.w = self.ctx.w - r.x;
-        }
+        let r = s.rect;
         match st.cfg.bar.edge {
             _ if r.y > layout::MARGIN && r.bottom() < self.ctx.h - layout::MARGIN => r,
             Edge::Bottom => rect(r.x, r.cy(), r.w, self.ctx.h - r.cy()),

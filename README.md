@@ -82,8 +82,8 @@ If the bar is at the top, panels open below it. Turn the switch off to let the i
 To show the bar on the main monitor alone, turn off *Settings → Bar → On every screen*. With a bar on every screen, *Open apps* below it chooses
 whether each shows all open apps or only those with a window on that screen.
 
-A button that shows the desktop can be turned on in the list under *Settings → Bar*. It sits in the corner of the screen; another click brings
-the windows back.
+A button that shows the desktop can be turned on in the list under *Settings → Bar*. It is a slim handle that can be dragged like
+the other islands; another click brings the windows back.
 
 To keep a notification-area icon on the bar, use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
 Drag the group to move it. When space runs out, select the count to see the rest in the panel of the clock.

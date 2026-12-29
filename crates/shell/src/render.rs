@@ -97,6 +97,7 @@ const VIEWS: &[&str] = &[
     "stack",
     "stack-volume",
     "home",
+    "home-empty",
     "month",
     "in-use",
     "bluetooth-off",
@@ -250,6 +251,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.tab = Tab::Stash;
             What::Home
         }
+        "home-empty" => {
+            (st.notes, st.stash.items) = (vec![], vec![]);
+            What::Home
+        }
         "catch" | "above" | "kept" => {
             let c = match name {
                 "catch" => Catch::Near(0.25),
@@ -296,12 +301,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "notes" | "notes-open" => {
             st.tab = Tab::Notes;
-            let more = os::notify::Note { id: 3, body: "See you there".into(), at: st.notes[0].at - 7200, ..st.notes[0].clone() };
+            for (n, body) in ["Is anyone at the harbour already?", "I am, by the big crane. There is a place left next to me and the view is great", "Good", "See you there"].into_iter().enumerate() {
+                st.notes.push(os::notify::Note { id: 3 + n as u32, body: body.into(), at: st.notes[0].at - 60, ..st.notes[0].clone() });
+            }
             if name == "notes-open" {
-                st.unfolded.insert(sent_by(&more).to_string());
+                st.unfolded.insert(chat(&st.notes[0]));
                 st.pointed = Some(Menu::Told(st.notes[0].id));
             }
-            st.notes.push(more);
             What::Home
         }
         "start" => What::Start,

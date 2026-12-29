@@ -14,9 +14,11 @@ const W: f32 = space::WIDE;
 /// Where the rows are, from side to side.
 const INNER: f32 = W - 2.0 * space::SIDE;
 /// The most room for the list, which scrolls from there on: three notifications.
-const LIST: f32 = 3.0 * 66.0;
+const LIST: f32 = 3.0 * (NOTE + TEXT);
 /// Its names, and what is between them and the first row.
 const NAMES: f32 = space::BUTTON + 6.0;
+/// The line with the name of the month.
+const MONTH: f32 = 34.0;
 /// Someone who uses the microphone or the camera.
 const USE: f32 = space::LINE;
 /// An event of the day.
@@ -58,7 +60,7 @@ fn whole_list(st: &State, sh: &Shared, t: Tab) -> f32 {
         Tab::Notes if st.notes_denied => 108.0,
         _ if rows(st, t) == 0 => 72.0,
         Tab::Stash => rows(st, t) as f32 * space::LINE,
-        Tab::Notes => st.note_rows().iter().map(|(n, more)| message(sh, n, *more).1 + doing(n)).sum(),
+        Tab::Notes => st.note_rows().iter().map(|r| message(st, sh, r).tall + doing(r[0])).sum(),
     }
 }
 
@@ -72,7 +74,7 @@ fn cards(st: &State, sh: &Shared) -> Vec<(Card, f32)> {
             let used = uses(st).len() as f32 * USE;
             tab(st).map(|t| NAMES + whole_list(st, sh, t).min(LIST) + used).or((used > 0.0).then_some(used))
         }
-        Card::Calendar => h.calendar.then(|| 34.0 + 22.0 + weeks(st) as f32 * DAY + agenda_height(st)),
+        Card::Calendar => h.calendar.then(|| MONTH + 22.0 + weeks(st) as f32 * DAY + agenda_height(st)),
     };
     h.cards.iter().filter_map(|c| Some((*c, tall(*c)?))).collect()
 }
@@ -86,7 +88,8 @@ fn slack(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
             Some(Card::Calendar) if agenda_height(st) > 0.0 => space::slack(EVENT, 10.0),
             Some(Card::Calendar) => space::slack(DAY, DAY_LIT),
             Some(Card::Lists) if tab(st).is_none() => space::slack(USE, space::SIGN),
-            Some(Card::Lists) if tab(st).is_some_and(|t| rows(st, t) > 0) => space::slack(space::LINE, 36.0),
+            // What goes on below its end is cut off there.
+            Some(Card::Lists) if tab(st).is_some_and(|t| rows(st, t) > 0 && whole_list(st, sh, t) <= LIST) => space::slack(space::LINE, 36.0),
             Some(Card::Timer) if !st.timing => space::slack(space::LINE, 28.0),
             _ => 0.0,
         }
@@ -106,9 +109,6 @@ pub fn draw(ui: &mut Ui) {
     let mut a = ui.panel_in(slack(st, sh, ui.ctx));
     let mut now = ui.head(&mut a, &st.clock(minutes(st.now)), None);
     if st.cfg.home.timer {
-        if !st.timers.iter().any(|t| t.focus) {
-            ui.head_key(&mut now, g::FOCUS, &format!("{} {FOCUS} min", tr("Do not disturb")), Act::Focus);
-        }
         ui.head_key(&mut now, g::TIMER, tr("Set a timer"), Act::Timing).role = Role::Toggle(st.timing);
     }
     ui.text(&capital(&long_date(st.today())), now, font::BODY, 400, ui.c.dim);
@@ -119,7 +119,7 @@ pub fn draw(ui: &mut Ui) {
         // The ground of the part, to take it by.
         ui.spot(r, "", 0.0, Act::None).glow = None;
         match card {
-            Card::Timer => timers(ui, r, st.timing, false),
+            Card::Timer => timers(ui, r, st.timing),
             Card::Lists => lists(ui, r),
             Card::Calendar => calendar(ui, r),
         }
@@ -158,10 +158,16 @@ fn in_use(ui: &mut Ui, a: &mut Rect) {
 fn lists(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(on) = tab(st) else { return in_use(ui, &mut a) };
-    let name = |t: Tab| match t {
-        Tab::Stash => tr("Stash").to_string(),
-        Tab::Notes if st.unread() > 0 => format!("{}  {}", tr("Notifications"), st.unread()),
-        Tab::Notes => tr("Notifications").to_string(),
+    let name = |t: Tab| {
+        let (name, n) = match t {
+            Tab::Stash => (tr("Stash"), st.stash.items.len()),
+            Tab::Notes => (tr("Notifications"), st.unread()),
+        };
+        if n > 0 {
+            format!("{name}  {n}")
+        } else {
+            name.to_string()
+        }
     };
     let mut head = a.cut_top(NAMES).inset(ROW, 0.0);
     head.h = space::BUTTON;
@@ -191,6 +197,10 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     in_use(ui, &mut a);
     let list = a;
     if rows == 0 {
+        // As far from what comes next as from the names, whatever is empty there.
+        let last = cards(st, ui.p.shared()).last().is_some_and(|c| c.0 == Card::Lists) && super::quick::tray_height(st, ui.ctx).is_none();
+        let below = if last { PAD } else { PART + space::slack(MONTH, 12.0) };
+        let list = list.offset(0.0, (below - (NAMES - space::BUTTON) - space::slack(space::BUTTON, 12.0)) / 2.0);
         match on {
             Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), ""),
             Tab::Notes if st.notes_denied => {
@@ -226,8 +236,7 @@ fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     ui.icon_button(a.cut_right(KEY).center(KEY, KEY), gl, l, Act::TimerPause(t.id));
     ui.text(&name, a, font::SMALL, 400, c.dim);
 }
-/// `focus`: with a button for do not disturb.
-pub(super) fn timers(ui: &mut Ui, mut r: Rect, asked: bool, focus: bool) {
+pub(super) fn timers(ui: &mut Ui, mut r: Rect, asked: bool) {
     let st = ui.st;
     for t in &st.timers {
         timer(ui, r.cut_top(space::LINE), t);
@@ -239,7 +248,7 @@ pub(super) fn timers(ui: &mut Ui, mut r: Rect, asked: bool, focus: bool) {
         r.cut_top(space::SIDE);
     }
     let mut a = r.cut_top(space::BUTTON).inset(ROW, 0.0);
-    if focus && !st.timers.iter().any(|t| t.focus) {
+    if !st.timers.iter().any(|t| t.focus) {
         let name = format!("{} {}", tr("Do not disturb"), FOCUS);
         let w = ui.p.measure(&name, font::BODY, 400).ceil() + 46.0;
         ui.button(a.cut_right(w), Some(g::FOCUS), &name, Kind::Normal, Act::Focus);
@@ -263,14 +272,28 @@ fn rows(st: &State, t: Tab) -> usize {
 }
 /// Who sent a notification, and how many more there are.
 const FACE: f32 = 32.0;
-/// A line of text below its title.
-const TEXT: f32 = 18.0;
-/// What a notification says, and how tall that is: a title, one line or two, and how many more there are. What can be done
-/// with it comes below.
-fn message(sh: &Shared, n: &smooth_platform::notify::Note, more: usize) -> (String, f32) {
-    let body = if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-    let two = sh.measure(&body, font::BODY, 400, Some(INNER - 2.0 * ROW - FACE - space::AFTER)).1 > 22.0;
-    (body, space::LINE + (two as u8 + (more > 0) as u8) as f32 * TEXT)
+/// How tall a notification is that has one line of text below its title, and one more of those lines.
+const NOTE: f32 = 60.0;
+const TEXT: f32 = 19.0;
+/// How many messages of a chat are in the list at once.
+const LAST: usize = 3;
+/// What a row of the list says below its title: a single message in one line or two, those of a chat in one each, the
+/// newest at the end as in the chat itself. What can be done with it comes below.
+struct Message {
+    lines: Vec<String>,
+    /// A single one takes two.
+    two: bool,
+    /// Whether there are more than fit.
+    folds: bool,
+    tall: f32,
+}
+fn message(st: &State, sh: &Shared, row: &[&smooth_platform::notify::Note]) -> Message {
+    let says = |n: &smooth_platform::notify::Note| if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
+    let shown = if st.unfolded.contains(&chat(row[0])) { row.len() } else { LAST };
+    let lines: Vec<_> = row.iter().take(shown).rev().map(|n| says(n)).collect();
+    let two = lines.len() == 1 && sh.measure(&lines[0], font::BODY, 400, Some(INNER - 2.0 * ROW - FACE - space::AFTER)).1 > 22.0;
+    let folds = row.len() > LAST;
+    Message { tall: NOTE + (lines.len() - 1 + two as usize + folds as usize) as f32 * TEXT, lines, two, folds }
 }
 /// When something came, or how to get rid of it while the pointer is on its row. That is always there for whoever cannot
 /// point. Cuts its place off the end of `r`.
@@ -328,34 +351,40 @@ pub fn body(ui: &mut Ui) {
             }
         }
         Tab::Notes => {
-            for (n, more) in st.note_rows() {
-                let (body, tall) = message(ui.p.shared(), n, more);
-                let mut q = a.cut_top(tall + doing(n)).inset(0.0, space::APART);
+            for row in st.note_rows() {
+                let (n, m) = (row[0], message(st, ui.p.shared(), &row));
+                let mut q = a.cut_top(m.tall + doing(n)).inset(0.0, space::APART);
                 let first = ui.out.spots.len();
-                ui.spot(q, &format!("{}: {}. {}", n.app, n.title, n.body), space::ROUND, Act::NoteOpen(n.id));
-                let mut r = q.cut_top(tall - 2.0 * space::APART).inset(ROW, 0.0);
+                ui.spot(q, &format!("{}: {}. {}", n.app, n.title, m.lines.join(". ")), space::ROUND, Act::NoteOpen(n.id));
+                let mut r = q.cut_top(m.tall - 2.0 * space::APART).inset(ROW, 0.0);
                 q.cut_top(space::SIDE);
                 super::bar::offer(ui, q.inset(ROW, 0.0), &n.later, Field::Answer(n.id), |b| Act::NoteAnswer(n.id, b));
                 let face = r.cut_left(FACE);
-                ui.sender(n, rect(face.x, face.y + space::slack(space::LINE, FACE) - space::APART, FACE, FACE));
+                ui.sender(n, rect(face.x, face.y + space::slack(NOTE, FACE) - space::APART, FACE, FACE));
                 r.cut_left(space::AFTER);
-                let mut r = r.center(r.w, tall - space::LINE + 20.0 + TEXT);
-                let (mut top, from) = (r.cut_top(20.0), sent_by(n).to_string());
-                let (open, menu) = (st.unfolded.contains(&from), Menu::Told(n.id));
-                let (label, act) = if more > 0 && !open { (tr("Dismiss all"), Act::NotesDismiss(from.clone())) } else { (tr("Dismiss"), Act::NoteDismiss(n.id)) };
+                let mut r = r.center(r.w, m.tall - NOTE + 20.0 + TEXT);
+                let (mut top, from, menu) = (r.cut_top(20.0), chat(n), Menu::Told(n.id));
+                // Its cross is for all of the chat.
+                let (label, act) = if row.len() > 1 { (tr("Dismiss all"), Act::NotesDismiss(from.clone())) } else { (tr("Dismiss"), Act::NoteDismiss(n.id)) };
                 since(ui, &mut top, n.at, st.pointed.as_ref() == Some(&menu), label, act);
                 ui.text(&n.title, top, font::BODY, 600, c.text);
-                if more > 0 {
-                    // The others of this program wait behind it.
-                    let says = if open { tr("Show less").to_string() } else { format!("{more} {}", tr("more")) };
+                if m.folds {
+                    let open = st.unfolded.contains(&from);
+                    let says = if open { tr("Show less").to_string() } else { format!("{} {}", row.len() - LAST, tr("more")) };
                     let q = r.cut_bottom(TEXT);
                     let q = rect(q.x, q.y, ui.p.measure(&says, font::SMALL, 400).ceil() + 1.0, q.h);
                     ui.text(&says, q, font::SMALL, 400, c.dim);
-                    let b = ui.spot(q.inset(-6.0, -1.0), &format!("{}: {says}", n.app), space::ROUND, Act::NotesFold(from));
+                    let b = ui.spot(q.inset(-6.0, -1.0), &format!("{}: {says}", n.title), space::ROUND, Act::NotesFold(from));
                     b.role = Role::Toggle(open);
                 }
                 ui.about(first, menu);
-                ui.p.text(&body, r, smooth_compose::TextStyle { size: font::BODY, weight: 400, align: Align::Left, color: c.dim, wrap: true });
+                for line in &m.lines {
+                    if m.two {
+                        ui.para(line, r, font::BODY, c.dim);
+                    } else {
+                        ui.text(line, r.cut_top(TEXT), font::BODY, 400, c.dim);
+                    }
+                }
             }
         }
     }
@@ -365,12 +394,15 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let monday = st.look.monday;
     let today = st.today();
-    let mut head = a.cut_top(34.0);
-    // The arrows end where the days do; the buttons around them cannot be seen.
+    let mut head = a.cut_top(MONTH);
     head.cut_left(ROW);
-    let step = |n: i64| Act::Day(if st.month { st.day.add_months(n as i32) } else { st.day.add(n * 7) });
-    ui.icon_button(head.cut_right(KEY).center(KEY, KEY), g::RIGHT, tr("Later"), step(1));
-    ui.icon_button(head.cut_right(KEY).center(KEY, KEY), g::LEFT, tr("Earlier"), step(-1));
+    // The way to other months, for whoever has opened this one. The arrows end where the days do; the buttons around them
+    // cannot be seen.
+    if st.month {
+        for (glyph, label, n) in [(g::RIGHT, tr("Later"), 1), (g::LEFT, tr("Earlier"), -1)] {
+            ui.icon_button(head.cut_right(KEY).center(KEY, KEY), glyph, label, Act::Day(st.day.add_months(n)));
+        }
+    }
     if st.day != today {
         ui.button(head.cut_right(68.0).center(64.0, SMALL), None, tr("Today"), Kind::Normal, Act::Day(today));
     }

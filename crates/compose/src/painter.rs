@@ -45,6 +45,8 @@ pub struct Shared {
     /// Figures of equal width, so clocks and percentages do not wobble.
     tabular: IDWriteTypography,
     widths: RefCell<Widths>,
+    /// How much of the room of a sign is drawn on, by the sign and its size.
+    inks: RefCell<HashMap<(char, u32), (f32, f32)>>,
 }
 
 /// The size of a line of text, by its text, size and weight.
@@ -61,6 +63,7 @@ impl Shared {
                 dwrite,
                 tabular,
                 widths: Default::default(),
+                inks: Default::default(),
                 formats: Default::default(),
                 family: RefCell::new(("Segoe UI Variable Text".into(), "Segoe UI Variable Display".into())),
                 round: factory.cast::<ID2D1Factory>()?.CreateStrokeStyle(&cap, None)?,
@@ -135,6 +138,18 @@ impl Shared {
             }
             w.insert(key, out);
         }
+        out
+    }
+    /// How wide what is seen of a sign is, and how far its middle is to the right of where it is drawn.
+    pub fn ink(&self, glyph: char, size: f32) -> (f32, f32) {
+        let key = (glyph, (size * 100.0) as u32);
+        if let Some(i) = self.inks.borrow().get(&key) {
+            return *i;
+        }
+        let mut buf = [0u16; 2];
+        let layout = self.format(size, 400, Align::Center, false, true).and_then(|f| unsafe { self.dwrite.CreateTextLayout(glyph.encode_utf16(&mut buf), &f, size, size) });
+        let out = layout.and_then(|l| unsafe { l.GetOverhangMetrics() }).map_or((size, 0.0), |o| (size + o.left + o.right, (o.right - o.left) / 2.0));
+        self.inks.borrow_mut().insert(key, out);
         out
     }
     /// Which character is at `x`.

@@ -50,22 +50,11 @@ pub fn around(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f3
     for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
         i.w = bar::size(st, sh, *ctx, Island::Apps).0;
     }
-    let line = |items: &[Item<Island>]| in_line(items, ctx.w, still, grown.is_none());
-    // At the end of the row, the button for the desktop goes to the corner, where Windows has its own. The others stay as
-    // they are without it. Where there is no room for that, it is one of them.
-    let corner = items.last().filter(|i| i.kind == Island::ShowDesktop).map(|i| Placed { kind: i.kind, x: (ctx.w - MARGIN - i.w).floor(), w: i.w });
-    let fits = |row: &[Placed<Island>], c: &Placed<Island>| row.last().is_none_or(|p| p.x + p.w + GAP <= c.x);
-    let (mut placed, corner) = match corner.map(|c| (line(&items[..items.len() - 1]), c)) {
-        Some((rest, c)) if fits(&rest, &c) => (rest, Some(c)),
-        _ => (line(&items), None),
-    };
+    let mut placed = in_line(&items, ctx.w, still, grown.is_none());
     if let Some((i, s)) = grown {
         // It opens to both sides of where it was, and the others make room.
         placed = grow(&placed, i, s.0, 0.5, ctx.w, GAP, MARGIN);
     }
-    // Like everything next to a panel, it leaves when there is no room for both.
-    let corner = corner.filter(|c| fits(&placed, c));
-    placed.extend(corner);
     let bottom = st.cfg.bar.edge == Edge::Bottom;
     let place = |p: Placed<Island>| {
         let h = match grown {
@@ -185,30 +174,6 @@ mod tests {
     fn the_corners_do_not_call_the_bar() {
         assert_eq!(calling(2560), (640, 1920));
         assert_eq!(calling(1366), (341, 1025));
-    }
-    #[test]
-    fn the_button_for_the_desktop_goes_to_the_corner() {
-        let sh = shared();
-        let (mut ctx, mut st) = screen(1536.4, 864.0);
-        let before = islands(&st, &sh, &mut ctx, None);
-        st.cfg.bar.order.push(Island::ShowDesktop);
-        let mut after = islands(&st, &sh, &mut ctx, None);
-        let (i, r) = after.pop().unwrap();
-        assert_eq!((i, r.w, r.h), (Island::ShowDesktop, bar::H, bar::H));
-        assert!((ctx.w - MARGIN - 1.0..=ctx.w - MARGIN).contains(&r.right()));
-        assert_eq!(after, before, "the others do not make room for it");
-        // It gives way to a panel that needs its place.
-        for (w, stays) in [(300.0, true), (1500.0, false)] {
-            let v = islands(&st, &sh, &mut ctx, Some((Island::Status, (w, 500.0))));
-            assert_eq!(v.iter().any(|(i, _)| *i == Island::ShowDesktop), stays);
-        }
-        // Without room to stand apart, and anywhere else in the order, it is one of the row.
-        let w = before.last().unwrap().1.right() - before[0].1.x + 2.0 * MARGIN + GAP + bar::H;
-        let v = islands(&st, &sh, &mut screen(w, 864.0).0, None);
-        assert_eq!(v[v.len() - 2].1.right() + GAP, v[v.len() - 1].1.x);
-        st.cfg.bar.order.rotate_right(1);
-        let v = islands(&st, &sh, &mut ctx, None);
-        assert_eq!((v[0].0, v[0].1.right() + GAP), (Island::ShowDesktop, v[1].1.x));
     }
     #[test]
     fn notifications_go_one_below_the_other() {
@@ -392,7 +357,7 @@ mod tests {
         }
         let t = st.track.as_mut().unwrap();
         (t.title, t.artist) = ("A very long name ".repeat(9), "Someone and all of their friends ".repeat(4));
-        assert_eq!(place(&st, Island::Music).unwrap().w, crate::ui::space::WIDE, "as wide as what it opens, and no wider");
+        assert_eq!(place(&st, Island::Music).unwrap().w, bar::LONGEST, "and no wider");
     }
 
     #[test]
@@ -508,8 +473,7 @@ mod tests {
     fn a_full_bar_gives_up_widgets_before_apps() {
         let sh = shared();
         let mut st = screen(0.0, 0.0).1;
-        // The one that may stand apart from the row has a test of its own.
-        st.cfg.bar.order = Island::ALL.iter().copied().filter(|i| *i != Island::ShowDesktop).collect();
+        st.cfg.bar.order = Island::ALL.to_vec();
         for w in [1920.0, 1366.0, 1080.0, 800.0] {
             let mut ctx = screen(w, 900.0).0;
             let v = islands(&st, &sh, &mut ctx, None);

@@ -211,10 +211,10 @@ pub enum Act {
     /// The same with one that is only in the list any more.
     NoteAnswer(u32, String),
     NoteDismiss(u32),
-    /// Everything one program has sent, by `sent_by`.
-    NotesDismiss(String),
+    /// Everything of one chat.
+    NotesDismiss(Chat),
     /// Show all of that, or only the newest again.
-    NotesFold(String),
+    NotesFold(Chat),
     NotesClear,
     Day(Date),
     Month,
@@ -446,8 +446,8 @@ pub struct State {
 
     pub notes: Vec<os::notify::Note>,
     pub notes_denied: bool,
-    /// Programs whose notifications are all in the list, not only the newest.
-    pub unfolded: HashSet<String>,
+    /// Chats of which everything is in the list, not only the newest.
+    pub unfolded: HashSet<Chat>,
     /// The notifications on show, the oldest first. Those after the first few wait for a place.
     pub toasts: Vec<Toast>,
     toasted: u32,
@@ -499,13 +499,10 @@ pub struct State {
     pub autostart: bool,
 }
 
-/// What tells the notifications of one program from those of another.
-pub fn sent_by(n: &os::notify::Note) -> &str {
-    if n.aumid.is_empty() {
-        &n.app
-    } else {
-        &n.aumid
-    }
+/// What belongs together: a program, and the title it gives. Those that people write in name the chat there.
+pub type Chat = (String, String);
+pub fn chat(n: &os::notify::Note) -> Chat {
+    (if n.aumid.is_empty() { &n.app } else { &n.aumid }.clone(), n.title.clone())
 }
 
 impl State {
@@ -818,23 +815,17 @@ impl State {
     pub fn pill_rests(&self) -> bool {
         self.pill() == Pill::Idle
     }
-    /// The list of notifications, those of one program together. With the newest of each comes how many more there are;
-    /// they are in the list only while the program is unfolded.
-    pub fn note_rows(&self) -> Vec<(&os::notify::Note, usize)> {
-        let (mut seen, mut out) = (vec![], vec![]);
+    /// The list of notifications: what is in each row, the newest first.
+    pub fn note_rows(&self) -> Vec<Vec<&os::notify::Note>> {
+        let mut out: Vec<(Chat, Vec<_>)> = vec![];
         for n in &self.notes {
-            let from = sent_by(n);
-            if seen.contains(&from) {
-                continue;
-            }
-            seen.push(from);
-            let rest: Vec<_> = self.notes.iter().filter(|o| sent_by(o) == from).skip(1).collect();
-            out.push((n, rest.len()));
-            if self.unfolded.contains(from) {
-                out.extend(rest.into_iter().map(|o| (o, 0)));
+            let from = chat(n);
+            match out.iter_mut().find(|r| r.0 == from) {
+                Some(r) => r.1.push(n),
+                None => out.push((from, vec![n])),
             }
         }
-        out
+        out.into_iter().map(|r| r.1).collect()
     }
 }
 
@@ -955,13 +946,13 @@ mod tests {
         assert_eq!(shown(&st, 1), "pin0 a2 b1");
     }
     #[test]
-    fn a_program_with_much_to_say_takes_one_row() {
+    fn a_chat_with_much_to_say_takes_one_row() {
         let mut st = State::new(Config::default(), os::util::SystemLook::default());
-        let note = |id, app: &str, aumid: &str| os::notify::Note {
+        let note = |id, app: &str, aumid: &str, title: &str| os::notify::Note {
             id,
             app: app.into(),
             aumid: aumid.into(),
-            title: "x".into(),
+            title: title.into(),
             body: String::new(),
             at: 0,
             face: None,
@@ -969,11 +960,9 @@ mod tests {
             offer: Default::default(),
             later: Default::default(),
         };
-        st.notes = vec![note(5, "Chat", "chat"), note(4, "Mail", ""), note(3, "Chat", "chat"), note(2, "Chat", "chat"), note(1, "Other", "")];
-        let rows = |st: &State| st.note_rows().iter().map(|r| (r.0.id, r.1)).collect::<Vec<_>>();
-        assert_eq!(rows(&st), [(5, 2), (4, 0), (1, 0)]);
-        st.unfolded.insert("chat".into());
-        assert_eq!(rows(&st), [(5, 2), (3, 0), (2, 0), (4, 0), (1, 0)]);
+        st.notes = vec![note(5, "Chat", "chat", "Ann"), note(4, "Mail", "", "Ann"), note(3, "Chat", "chat", "Bob"), note(2, "Chat", "chat", "Ann"), note(1, "Other", "", "")];
+        let rows: Vec<Vec<u32>> = st.note_rows().iter().map(|r| r.iter().map(|n| n.id).collect()).collect();
+        assert_eq!(rows, [vec![5, 2], vec![4], vec![3], vec![1]]);
     }
     #[test]
     fn a_holiday_lasts_all_day() {

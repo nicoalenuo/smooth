@@ -84,7 +84,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     match i {
         Island::Timer => {
             title(ui, &mut a, tr("Timer"), "");
-            super::home::timers(ui, a, true, true);
+            super::home::timers(ui, a, true);
         }
         Island::System => {
             let mut h = ui.head(&mut a, tr("System"), None);

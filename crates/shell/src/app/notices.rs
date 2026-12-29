@@ -207,10 +207,10 @@ impl App {
             }
         }
     }
-    pub(super) fn dismiss_from(&mut self, from: &str) {
-        self.dismiss(self.st.notes.iter().filter(|n| sent_by(n) == from).map(|n| n.id).collect());
+    pub(super) fn dismiss_from(&mut self, from: &Chat) {
+        self.dismiss(self.st.notes.iter().filter(|n| chat(n) == *from).map(|n| n.id).collect());
     }
-    pub(super) fn fold_notes(&mut self, from: String) {
+    pub(super) fn fold_notes(&mut self, from: Chat) {
         if !self.st.unfolded.remove(&from) {
             self.st.unfolded.insert(from);
         }

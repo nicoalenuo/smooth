@@ -128,10 +128,6 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if !n.aumid.is_empty() {
                 v.push(i(g::WINDOW, tr("Open"), Act::NoteOpen(*id)));
             }
-            // While the others wait behind it, its cross is for all of them.
-            if st.unfolded.contains(sent_by(n)) && st.notes.iter().filter(|o| sent_by(o) == sent_by(n)).count() > 1 {
-                v.push(i(g::CLOSE, tr("Dismiss all"), Act::NotesDismiss(sent_by(n).into())));
-            }
             if !v.is_empty() {
                 v.push(None);
             }

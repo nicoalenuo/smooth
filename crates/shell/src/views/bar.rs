@@ -25,13 +25,15 @@ const END: f32 = 6.0;
 const EDGE: f32 = 15.0;
 /// How large the sign is with which the pill begins.
 const SIGN: f32 = space::GLYPH;
+/// How wide the button for the desktop is.
+const HANDLE: f32 = 16.0;
 /// How far the buttons of a notification are from its edge.
 const AROUND: f32 = 14.0;
 /// How wide it is at least when it can be answered.
 const REPLY: f32 = 360.0;
 /// How tall a notification is, without its buttons.
 const TOAST: f32 = 62.0;
-/// How tall the number of notifications is.
+/// How tall a number is that says how much is waiting.
 const BUBBLE: f32 = 18.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
@@ -75,8 +77,11 @@ impl<'a, 'p> Flow<'_, 'a, 'p> {
         let w = self.sh.measure(s, size, weight, None).0.max(self.sh.measure(like, size, weight, None).0).ceil() + 1.0;
         self.add(w, |ui, r| ui.text(s, r, size, weight, col));
     }
+    /// A sign in as much room as is seen of it: some are half as wide as others, and what is between them is to be the same.
     fn icon(&mut self, glyph: char, size: f32, col: Color) {
-        self.add(size + 2.0, |ui, r| ui.glyph(glyph, r, size, col));
+        let (more, whole) = Ui::drawn(glyph);
+        let (w, off) = self.sh.ink(whole, size * more);
+        self.add(w.ceil(), |ui, r| ui.glyph(glyph, r.offset(-off, 0.0), size, col));
     }
 }
 
@@ -436,7 +441,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Apps => return apps(f, st, ctx),
         Island::Timer => return timer(f, st),
-        Island::ShowDesktop => return f.add(H, |ui, r| ui.glyph(g::SCREEN, r, SIGN, c.text)),
+        // Hardly more than the edge of a button, like that of Windows.
+        Island::ShowDesktop => return f.add(HANDLE, |ui, r| ui.p.fill(r.center(space::BAR, SIGN), space::BAR / 2.0, c.dim)),
         Island::Batteries => {
             for (n, (d, b)) in charged(st).enumerate() {
                 if n == 0 {
@@ -501,44 +507,48 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 .collect();
             chunk(f, tr("Quick settings"), now, says, Act::Toggle(What::Quick(Quick::Main)), &mut |f, cuts| {
                 f.icon(net_glyph(st), SIGN, if st.net.online { c.text } else { c.dim });
-                between(f, cuts, space::GAP);
+                between(f, cuts, space::AFTER);
                 f.icon(volume_glyph(st), SIGN, if st.sound.muted { c.dim } else { c.text });
                 for (glyph, ..) in &on {
-                    between(f, cuts, space::GAP);
+                    between(f, cuts, space::AFTER);
                     f.icon(*glyph, SIGN, c.text);
                 }
                 if let Some(b) = &st.battery {
-                    between(f, cuts, space::GAP);
+                    between(f, cuts, space::AFTER);
                     f.icon(battery_glyph(b), SIGN, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
-                    f.gap(3.0);
+                    f.gap(5.0);
                     f.sized(&format!("{}%", b.percent), "88%", font::SMALL, 400, c.dim);
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             let uses = super::home::uses(st);
+            // Only for what the panel behind it shows.
+            let waiting = [
+                (tr("Notifications"), if st.cfg.home.notifications { st.unread() } else { 0 }, Menu::notifications(), c.accent, c.on_accent),
+                (tr("Stash"), if st.cfg.home.stash { st.stash.items.len() } else { 0 }, Menu::Clock, c.track, c.text),
+            ];
+            let waiting: Vec<_> = waiting.into_iter().filter(|w| w.1 > 0).collect();
             let date = smooth_core::i18n::capital(&smooth_core::i18n::long_date(day));
-            let says = uses.iter().map(|u| (format!("{}: {}", u.2, u.3), u.4.clone())).chain([(date, Menu::Clock)]).collect();
+            let says = uses.iter().map(|u| (format!("{}: {}", u.2, u.3), u.4.clone())).chain([(date, Menu::Clock)]).chain(waiting.iter().map(|w| (format!("{}: {}", w.0, w.1), w.2.clone()))).collect();
             chunk(f, tr("Home"), now, says, Act::Toggle(What::Home), &mut |f, cuts| {
                 for (glyph, color, ..) in &uses {
                     f.icon(*glyph, SIGN, *color);
-                    between(f, cuts, 7.0);
+                    between(f, cuts, space::NEXT);
                 }
                 // As wide as its digits can be, but no wider in the hours that have only one.
                 let time = st.clock(minutes(st.now));
                 f.sized(&time, &time.replace(|c: char| c.is_ascii_digit(), "0"), font::BODY, 600, c.text);
                 f.gap(7.0);
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), font::BODY, 400, c.dim);
-                // Only for what the panel behind it shows.
-                let n = st.unread();
-                if st.cfg.home.notifications && n > 0 {
-                    let n = if n > 99 { "99+".into() } else { n.to_string() };
-                    f.gap(7.0);
+                for (_, n, _, ground, ink) in &waiting {
+                    let n = if *n > 99 { "99+".into() } else { n.to_string() };
+                    between(f, cuts, 7.0);
                     // Round with one digit, longer with more.
                     let w = (f.sh.measure(&n, font::TINY, 600, None).0 + 10.0).max(BUBBLE).ceil();
                     f.add(w, |ui, r| {
                         let r = r.center(w, BUBBLE);
-                        ui.p.fill(r, BUBBLE / 2.0, c.accent);
-                        ui.p.middle(&n, r, Ui::style(font::TINY, 600, c.on_accent, Align::Center));
+                        ui.p.fill(r, BUBBLE / 2.0, *ground);
+                        ui.p.middle(&n, r, Ui::style(font::TINY, 600, *ink, Align::Center));
                     });
                 }
             });
@@ -755,23 +765,6 @@ fn timer(f: &mut Flow, st: &State) {
     f.lead(space::KEY);
 }
 
-/// Between a title and who it is by.
-const BY: f32 = 8.0;
-/// Shares `room` between a title and who it is by. Of two that are too long the title gets more, as it can pass by.
-fn share_out(room: f32, title: f32, artist: f32) -> (f32, f32) {
-    if title + artist <= room {
-        return (title, artist);
-    }
-    let artist = artist.min((room - title).max(room * 0.35));
-    (title.min(room - artist), artist)
-}
-#[test]
-fn a_title_and_an_artist_share_what_there_is() {
-    assert_eq!(share_out(200.0, 80.0, 60.0), (80.0, 60.0));
-    assert_eq!(share_out(200.0, 500.0, 60.0), (140.0, 60.0));
-    assert_eq!(share_out(200.0, 90.0, 500.0), (90.0, 110.0));
-    assert_eq!(share_out(200.0, 500.0, 500.0), (130.0, 70.0));
-}
 /// How large the covers of the other players are, the nearest first.
 const BEHIND: [f32; 2] = [26.0, 22.0];
 /// A cover hides the one `behind` it, if there is any, though it may be a see-through icon. A dark edge keeps them apart.
@@ -782,8 +775,10 @@ fn on_top(ui: &mut Ui, q: Rect, behind: Option<&f32>) {
     ui.p.fill(edge, edge.h * space::ICON, ui.c.solid);
     ui.p.unclip();
 }
-/// The music, which has an island of its own so that nothing else ever takes its place. It is never
-/// wider than what it opens. Says whether that has cut something off.
+/// How wide the music may become.
+pub const LONGEST: f32 = 300.0;
+/// The music, which has an island of its own so that nothing else ever takes its place: the title, and below it who it
+/// is by. Says whether something of that is cut off.
 fn music(f: &mut Flow, st: &State) -> bool {
     let c = f.c;
     let Some(t) = &st.track else { return false };
@@ -820,24 +815,23 @@ fn music(f: &mut Flow, st: &State) -> bool {
         f.text(&format!("+{}", others.len() - more), font::SMALL, 600, c.dim);
     }
     f.gap(10.0);
-    let whole = (f.sh.measure(&t.title, font::BODY, 600, None).0.ceil() + 2.0, f.sh.measure(&t.artist, font::BODY, 400, None).0.ceil() + 1.0);
-    let by = if t.artist.is_empty() { 0.0 } else { BY };
+    let whole = f.sh.measure(&t.title, font::BODY, 600, None).0.max(f.sh.measure(&t.artist, font::SMALL, 400, None).0).ceil() + 2.0;
     // The bars, the button and what is around them.
     let after = 12.0 + 26.0 + 6.0 + space::KEY + (f.h - space::KEY) / 2.0;
-    let fits = share_out(space::WIDE - f.x - by - after, whole.0, if by > 0.0 { whole.1 } else { 0.0 });
-    f.add(fits.0, |ui, r| {
+    let room = LONGEST - f.x - after;
+    f.add(whole.min(room), |ui, r| {
+        let (top, below) = if t.artist.is_empty() { (r, None) } else { (lines(r).0, Some(lines(r).1)) };
         let full = ui.p.measure(&t.title, font::BODY, 600);
         let style = Ui::style(font::BODY, 600, c.text, Align::Left);
         if full > r.w && st.cfg.look.marquee && st.look.animations {
-            ui.out.marquee = Some((r, t.title.clone(), style));
+            ui.out.marquee = Some((top, t.title.clone(), style));
         } else {
-            ui.p.text(&t.title, r, style);
+            ui.p.text(&t.title, top, style);
+        }
+        if let Some(below) = below {
+            ui.text(&t.artist, below, font::SMALL, 400, c.dim);
         }
     });
-    if !t.artist.is_empty() {
-        f.gap(BY);
-        f.add(fits.1, |ui, r| ui.text(&t.artist, r, font::BODY, 400, c.dim));
-    }
     f.gap(12.0);
     f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
     f.gap(6.0);
@@ -846,7 +840,7 @@ fn music(f: &mut Flow, st: &State) -> bool {
         ui.icon_button(r.center(space::KEY, space::KEY), gl, l, Act::Media(smooth_platform::media::Cmd::Toggle)).glow = Some(space::KEY / 2.0);
     });
     f.lead(space::KEY);
-    fits.0 < whole.0 || by > 0.0 && fits.1 < whole.1
+    whole > room
 }
 
 /// How loud it is, or one app.
@@ -898,17 +892,18 @@ fn note(f: &mut Flow, t: &Toast) {
     let count = buttons.len() as f32;
     let all = if count > 0.0 { count * widest + (count - 1.0) * space::SIDE + 2.0 * AROUND } else { 0.0 };
     let all = if offer.field.is_some() { all.max(REPLY) } else { all };
-    // The picture and the cross with what is around them are 107 wide.
-    let w = w.max(all - 107.0);
+    // The cross ends where the buttons do.
+    let (before, after) = (space::NEXT, AROUND - space::slack(space::SMALL, 12.0));
+    let w = w.max(all - f.x - before - space::SMALL - after);
     f.add(w, |ui, r| {
         ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), font::BODY, 600, c.text);
         ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), font::SMALL, 400, c.dim);
     });
-    f.gap(8.0);
-    f.add(30.0, |ui, r| {
+    f.gap(before);
+    f.add(space::SMALL, |ui, r| {
         ui.icon_button(r.center(space::SMALL, space::SMALL), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id)).glow = Some(space::SMALL / 2.0);
     });
-    f.gap(12.0);
+    f.gap(after);
     let w = f.x - 2.0 * AROUND;
     if let Some(ui) = &mut f.ui {
         self::offer(ui, rect(AROUND, TOAST, w, 2.0 * (space::BUTTON + space::SIDE)), &n.offer, Field::Reply(*key), |b| Act::NoteButton(*key, b));

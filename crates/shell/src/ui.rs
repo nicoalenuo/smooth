@@ -598,25 +598,30 @@ impl<'a, 'p> Ui<'a, 'p> {
             self.out.caret = Some(rect(a.x + caret - shift, a.cy() - size * 0.7, 1.6, size * 1.4));
         }
     }
-    /// A sign in the middle of `r`. Those that are drawn wide and low get a little more, so that all look equally large. How
-    /// strong or loud something is shows on a faint sign of the most there could be, or it would shrink with it.
+    /// A sign in the middle of `r`. How strong or loud something is shows on a faint sign of the most there could be, or it
+    /// would shrink with it.
     pub fn glyph(&self, glyph: char, r: Rect, size: f32, color: Color) {
-        let of = |all: &[char]| all.contains(&glyph);
-        let (more, whole) = if of(&g::WIFI[1..]) {
-            (1.12, Some(g::WIFI[4]))
-        } else if of(&g::VOLUME) {
-            (1.06, Some(g::VOLUME[3]))
-        } else if glyph == g::MUTE {
-            (1.06, None)
-        } else if of(&g::BATTERY) || of(&g::CHARGING) {
-            (1.12, None)
-        } else {
-            (1.0, None)
-        };
-        if let Some(w) = whole.filter(|w| *w != glyph) {
-            self.p.icon(w, r, size * more, color.alpha(color.a * 0.3));
+        let (more, whole) = Self::drawn(glyph);
+        if whole != glyph {
+            self.p.icon(whole, r, size * more, color.alpha(color.a * 0.3));
         }
         self.p.icon(glyph, r, size * more, color);
+    }
+    /// How a sign is drawn: those that are wide and low get a little more, so that all look equally large, and some are only
+    /// a part of another one.
+    pub fn drawn(glyph: char) -> (f32, char) {
+        let of = |all: &[char]| all.contains(&glyph);
+        if of(&g::WIFI[1..]) {
+            (1.12, g::WIFI[4])
+        } else if of(&g::VOLUME) {
+            (1.06, g::VOLUME[3])
+        } else if glyph == g::MUTE {
+            (1.06, glyph)
+        } else if of(&g::BATTERY) || of(&g::CHARGING) {
+            (1.12, glyph)
+        } else {
+            (1.0, glyph)
+        }
     }
     /// Draw an app or file picture, or its first letter until it arrives.
     pub fn picture(&self, i: &IconRef, r: Rect) {

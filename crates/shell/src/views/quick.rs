@@ -26,7 +26,9 @@ const LINE: f32 = 24.0;
 /// Where a page says why there is no list.
 const NOTHING: f32 = 72.0;
 /// How loud a program is: its name, and the number at the end.
-const NAME: f32 = 130.0;
+const NAME: f32 = 118.0;
+/// Its picture, in a row of one line.
+const SESSION: f32 = 20.0;
 const LOUD: f32 = 44.0;
 /// The sign of what is in use.
 const CHECK: f32 = space::GLYPH;
@@ -98,6 +100,10 @@ fn slack(st: &State, q: Quick) -> (f32, f32) {
     }
 }
 fn page_slack(st: &State, q: Quick) -> f32 {
+    // A list that goes on below its end is cut off there, and not in the middle of what a row leaves empty.
+    if list(st, q).is_some_and(|(tall, most)| 2.0 * PAD - space::HEAD_SLACK + HEAD + tall > most) {
+        return 0.0;
+    }
     let choice = space::slack(space::CHOICE, 10.0);
     match q {
         Quick::Wifi if networks_height(st) > 0.0 => match &st.wifi_ask {
@@ -111,6 +117,15 @@ fn page_slack(st: &State, q: Quick) -> f32 {
         Quick::Power => space::slack(BATTERY, 38.0),
         // Why there is nothing stands in the middle of its place.
         _ => 0.0,
+    }
+}
+/// How tall the list of a page is, and the page at the most. From there on it scrolls.
+fn list(st: &State, q: Quick) -> Option<(f32, f32)> {
+    match q {
+        Quick::Wifi => Some((networks_height(st), 480.0)),
+        Quick::Bluetooth => Some((devices_height(st), 480.0)),
+        Quick::Sound => Some((sound_height(st), 620.0)),
+        Quick::Main | Quick::Power => None,
     }
 }
 /// Windows does not tell which networks there are.
@@ -132,11 +147,10 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
             let tiles = st.cfg.quick.tiles.len().div_ceil(COLS) as f32 * (TILE + GAP);
             whole + HEAD + tiles + sliders * SLIDER + foot
         }
-        Quick::Wifi | Quick::Bluetooth => {
-            let list = if q == Quick::Wifi { networks_height(st) } else { devices_height(st) };
-            (whole + HEAD + if list > 0.0 { list } else { nothing(st, q) }).min(480.0)
+        Quick::Wifi | Quick::Bluetooth | Quick::Sound => {
+            let (list, most) = list(st, q).unwrap_or_default();
+            (whole + HEAD + if list > 0.0 { list } else { nothing(st, q) }).min(most)
         }
-        Quick::Sound => (whole + HEAD + sound_height(st)).min(620.0),
         Quick::Power => {
             let battery = st.battery.as_ref().map(|_| BATTERY);
             let mode = st.mode.map(|_| space::LABEL + space::BUTTON);
@@ -414,7 +428,7 @@ fn power(ui: &mut Ui, mut a: Rect) {
     if !plans(st).is_empty() {
         ui.label(&mut a, tr("Plan"));
         for p in plans(st) {
-            choice(ui, a.cut_top(space::CHOICE).inset(0.0, space::APART), &p.name, p.active, Act::Plan(p.id));
+            choice(ui, a.cut_top(space::CHOICE).inset(0.0, space::APART), None, &p.name, p.active, Act::Plan(p.id));
         }
     }
 }
@@ -431,8 +445,9 @@ fn item(ui: &Ui, r: Rect, sign: Sign, name: &str, sub: (&str, smooth_core::color
     last.cut_right(apart);
     last
 }
-fn choice(ui: &mut Ui, r: Rect, label: &str, on: bool, act: Act) {
-    item(ui, r, Sign::None, label, ("", ui.c.dim), on, 0.0);
+fn choice(ui: &mut Ui, r: Rect, glyph: Option<char>, label: &str, on: bool, act: Act) {
+    let sign = glyph.map_or(Sign::None, |g| Sign::Glyph(g, if on { ui.c.text } else { ui.c.dim }));
+    item(ui, r, sign, label, ("", ui.c.dim), on, 0.0);
     ui.spot(r, label, space::ROUND, act).role = Role::Radio(on);
 }
 /// What there is to say about a network, if anything.
@@ -520,22 +535,22 @@ pub fn body(ui: &mut Ui, q: Quick) {
     }
 }
 
-/// The name of a list, its devices, the one in use, and what chooses another.
-type End<'a> = (&'static str, &'a [Device], &'a str, fn(String) -> Act);
+/// The name of a list, the sign of what is in it, its devices, the one in use, and what chooses another.
+type End<'a> = (&'static str, char, &'a [Device], &'a str, fn(String) -> Act);
 /// What sound comes out of and goes into.
 fn ends(st: &State) -> impl Iterator<Item = End<'_>> {
     let s = &st.sound;
-    let all: [End; 2] = [(tr("Output"), &s.devices, &s.device, Act::Output), (tr("Input"), &s.inputs, &s.input, Act::Input)];
-    all.into_iter().filter(|e| !e.1.is_empty())
+    let all: [End; 2] = [(tr("Output"), g::SPEAKER, &s.devices, &s.device, Act::Output), (tr("Input"), g::MIC, &s.inputs, &s.input, Act::Input)];
+    all.into_iter().filter(|e| !e.2.is_empty())
 }
 fn sound_height(st: &State) -> f32 {
-    ends(st).map(|e| space::LABEL + e.1.len() as f32 * space::CHOICE + GAP).sum::<f32>() + space::LABEL + session_height(st)
+    ends(st).map(|e| space::LABEL + e.2.len() as f32 * space::CHOICE + GAP).sum::<f32>() + space::LABEL + session_height(st)
 }
 fn sound(ui: &mut Ui, mut a: Rect) {
-    for (name, devices, used, act) in ends(ui.st) {
+    for (name, glyph, devices, used, act) in ends(ui.st) {
         ui.label(&mut a, name);
         for d in devices {
-            choice(ui, a.cut_top(space::CHOICE).inset(0.0, space::APART), &d.name, d.id == used, act(d.id.clone()));
+            choice(ui, a.cut_top(space::CHOICE).inset(0.0, space::APART), Some(glyph), &d.name, d.id == used, act(d.id.clone()));
         }
         a.cut_top(GAP);
     }
@@ -563,6 +578,13 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
         let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
         let from = ui.out.spots.len();
         ui.ground(all, &name, page.clone());
+        let sign = r.cut_left(space::SIGN);
+        r.cut_left(space::AFTER);
+        if s.exe.is_empty() {
+            ui.glyph(g::VOLUME[3], sign, space::GLYPH, c.dim);
+        } else {
+            ui.picture(&IconRef::App(s.exe.clone()), sign.center(SESSION, SESSION));
+        }
         ui.text(&name, r.cut_left(NAME), font::BODY, 400, if s.muted { c.dim } else { c.text });
         // The number also mutes it, and then a sign stands there.
         let loud = r.cut_right(LOUD);

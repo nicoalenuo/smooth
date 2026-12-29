@@ -71,7 +71,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Music) => MEDIA | PLAYERS | ICONS,
         What::Island(I::Timer) => TIMER,
         What::Widget(I::Timer) => TIMER | EDIT | VIEW,
-        What::Island(I::Status) => CLOCK | NOTES | NET | SOUND | POWER | WEATHER | PRIVACY | TRAY | ICONS,
+        What::Island(I::Status) => CLOCK | NOTES | NET | SOUND | POWER | WEATHER | PRIVACY | TRAY | ICONS | LISTS,
         What::Island(I::Batteries) => NET,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::System | I::Network) => STATS,
