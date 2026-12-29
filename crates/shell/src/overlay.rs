@@ -570,9 +570,9 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         let mut old = std::mem::take(&mut self.notes);
-        // From a notification to the middle of an island, or of the first that is there.
-        let into = |s: Rect, all: &[Island]| {
-            let r = all.iter().find_map(|i| places.iter().find(|p| p.0 == *i))?.1;
+        // From a notification to the middle of an island.
+        let into = |s: Rect, i: Island| {
+            let r = places.iter().find(|p| p.0 == i)?.1;
             let up = if bottom { r.cy() - s.bottom() } else { r.cy() - s.y };
             Some(Away { x: (r.cx() - s.cx()) * self.scale, y: up * self.scale, scale: 0.12 })
         };
@@ -597,7 +597,7 @@ impl Overlay {
                         // The first one comes out of the pill, or over the edge if there is none.
                         c.stow()?;
                         s.glass.show()?;
-                        match pill.and_then(|i| into(*r, &[i])) {
+                        match pill.and_then(|i| into(*r, i)) {
                             Some(from) => c.drip(from, motion.panel(), motion.dripping())?,
                             None => c.enter(over, motion.emerge(1.0), Duration::ZERO, motion.content_out())?,
                         }
@@ -611,9 +611,9 @@ impl Overlay {
             self.notes.push((*k, s, c, id));
         }
         for (_, s, c, id) in old {
-            // One that stays in the list goes into the circle that leads there, or into the pill. What was dismissed just goes.
+            // One that stays in the list goes back into the pill, straight up. What was dismissed just goes.
             let stays = st.notes.iter().any(|n| n.id == id);
-            let time = match pill.and_then(|i| into(s.rect, &[Island::Notes, i])) {
+            let time = match pill.and_then(|i| into(s.rect, i)) {
                 Some(to) if stays => {
                     c.merge(to, motion.merge(), motion.merging())?;
                     motion.merging()

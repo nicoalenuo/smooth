@@ -113,6 +113,8 @@ impl Songs {
 pub const GLANCE: Duration = Duration::from_secs(2);
 /// How long the pill stays for a notification that goes into it.
 const SETTLES: Duration = Duration::from_millis(700);
+/// The pill waits for the next one if it follows this soon, and does not let the circles out in between.
+const FOLLOWS: Duration = Duration::from_millis(1500);
 /// How soon it goes once the pointer has left it, or the menu is closed.
 const HELD: Duration = Duration::from_millis(400);
 
@@ -147,7 +149,8 @@ impl App {
         st.alarm = st.alarm.take().filter(|h| h.until > now);
         st.keep_toasts(|t| extended(t.until, now, read || replying == Some(t.key)).map(|u| t.until = u).is_some());
         if st.toasts.len() < told {
-            st.sinking = Some(now + SETTLES);
+            let next = st.told().iter().map(|t| t.until).min().filter(|t| *t < now + FOLLOWS);
+            st.sinking = Some(next.unwrap_or(now) + SETTLES);
         }
         if st.toasts.len() < told || had != (st.volume_until.is_some(), st.hint.is_some(), st.alarm.is_some(), st.sinking.is_some()) {
             self.dirty |= topic::PILL | topic::NOTES;

@@ -888,9 +888,10 @@ impl State {
         let all = self.ongoing();
         self.front = self.front.filter(|i| all.contains(i));
     }
-    /// What waits next to the one that is there in full. What the pill says for a moment takes it in.
+    /// What waits next to the one that is there in full. What the pill says for a moment takes it in, and so does a notification
+    /// on its way there: all of it goes into one piece.
     fn waiting(&self, main: Option<Island>) -> Vec<Island> {
-        if main == Some(Island::Pill) && self.news() {
+        if main == Some(Island::Pill) && self.news() || self.sinking.is_some() {
             return vec![];
         }
         self.ongoing().into_iter().filter(|i| Some(*i) != main).collect()
@@ -1006,6 +1007,15 @@ mod tests {
         assert_eq!(st.pill(), Pill::Volume);
         st.volume_until = None;
         assert_eq!(st.pill(), Pill::Alarm, "it goes on until it is stopped");
+    }
+    #[test]
+    fn a_notification_on_its_way_takes_the_circles_in() {
+        let mut st = State::new(Config::default(), os::util::SystemLook::default());
+        st.in_use.camera = vec!["x".into()];
+        st.timers = vec![Timer { id: 1, total: 60, ends: Instant::now() + HOUR, paused: None, focus: false }];
+        assert_eq!(st.circles(Some(Island::InUse)), [Island::Timer]);
+        st.sinking = Some(Instant::now() + HOUR);
+        assert!(st.circles(Some(Island::InUse)).is_empty());
     }
     #[test]
     fn a_notification_without_a_place_waits_for_one() {

@@ -38,7 +38,7 @@ device that came or went or a file you put in the stash, takes the pill for a fe
 Drag the cards and the tabs to arrange them. The tiles of the quick settings move the same way.
 Start shows what is pinned in the Start menu of Windows; with *Same pins as Windows* switched off it has pins of its own, which can be moved too.
 
-**Notifications** appear one below the other under the bar, with their buttons and a field to answer. They come out of the pill and go back into it when their time is over: it keeps them, and they can still be answered there if their program allows it. While the bar is hidden the pill comes out with them.
+**Notifications** appear one below the other under the bar, with their buttons and a field to answer. They come out of the pill and go back into it when their time is over, for which it takes in the circles beside it: it keeps them, and they can still be answered there if their program allows it. While the bar is hidden the pill comes out with them.
 
 **A screenshot** flies into the pill and waits there for a few seconds. Drag it straight into a chat or a folder, or point at it for a
 closer look and draw on it. If you do nothing, it goes away by itself, and is in the stash if you need it later.
