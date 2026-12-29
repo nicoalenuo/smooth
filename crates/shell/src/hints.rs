@@ -171,7 +171,7 @@ impl App {
         self.shot_expires();
     }
     /// Say it, unless what it leads to is open already.
-    fn hint(&mut self, glyph: char, text: &str, more: &str, act: Act) {
+    pub fn hint(&mut self, shows: impl Into<Shows>, text: &str, more: &str, act: Act) {
         let open = match (&act, self.panel()) {
             (Act::Toggle(What::Quick(_)), Some(What::Quick(_))) => true,
             (Act::Toggle(w), Some(p)) => p == w,
@@ -181,7 +181,7 @@ impl App {
             return;
         }
         crate::uia::announce(self, &format!("{text} {more}"));
-        self.st.say(Hint { glyph, text: text.into(), more: more.into(), act, until: Instant::now() + self.glance() });
+        self.st.say(Hint { shows: shows.into(), text: text.into(), more: more.into(), act, until: Instant::now() + self.glance() });
         self.dirty |= topic::PILL;
     }
 
@@ -229,7 +229,7 @@ impl App {
     }
     pub fn song_changes(&mut self, new: Option<&Track>) {
         if let Some(t) = new.filter(|_| self.told.songs.begins(new)) {
-            self.hint(g::MUSIC, &t.title, &t.artist, Act::Toggle(What::Music));
+            self.hint(Shows::Cover, &t.title, &t.artist, Act::Toggle(What::Music));
         }
     }
     /// A drive is there that was not. Its name comes from the drive itself, which may have to spin up first.

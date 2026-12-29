@@ -318,6 +318,10 @@ mod tests {
             assert!((main.cx() - 960.0).abs() <= 1.0 && main.w <= bar::LONGEST, "{main:?}");
             assert!(m.iter().all(|p| p.1 == main || (p.1.w, p.1.h) == (bar::H, bar::H)));
         };
+        st.owner.insert(1, "A program with a very long name ".repeat(4));
+        st.progress.insert(1, smooth_core::tasks::Progress::Going(0.5));
+        check(&st, &[Island::Work]);
+        st.progress.clear();
         st.track = Some(song(&"A very long name ".repeat(9), &"Someone and all of their friends ".repeat(4)));
         check(&st, &[Island::Music]);
         st.timers.push(Timer { id: 1, total: 600, ends: soon, paused: None, focus: false });

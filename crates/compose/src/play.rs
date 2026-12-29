@@ -1,11 +1,12 @@
 //! What makes the bar feel alive: coming out from under the pointer, icons that give way and hop,
 //! light spreading from a click. All of it runs in the compositor. Sizes are physical pixels.
 use crate::glass::{fade, go, scale, single, span, ui_color, vanish, Glass};
+use crate::goo::Bead;
 use crate::{Bitmap, Gfx, Painter};
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
 use smooth_shapes::Rect;
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -26,6 +27,8 @@ pub struct Carrier {
     pub visual: ContainerVisual,
     /// From when on nothing of it can be seen.
     gone: Cell<Option<Instant>>,
+    /// Its part in what runs together with other pieces.
+    pub(crate) bead: RefCell<Option<Bead>>,
 }
 
 impl Carrier {
@@ -33,7 +36,7 @@ impl Carrier {
         let visual = gfx.compositor.CreateContainerVisual()?;
         visual.Children()?.InsertAtTop(&glass.root)?;
         glass.rest(&visual.cast()?)?;
-        Ok(Carrier { visual, gone: Cell::new(None) })
+        Ok(Carrier { visual, gone: Cell::new(None), bead: RefCell::new(None) })
     }
     /// Out of sight, at once.
     pub fn stow(&self) -> Result<()> {

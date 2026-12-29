@@ -146,6 +146,14 @@ pub struct Palette {
 }
 
 impl Palette {
+    /// How strong colours behind the glass become: a blur washes them out.
+    pub fn vivid(&self) -> f32 {
+        if self.dark {
+            1.55
+        } else {
+            1.35
+        }
+    }
     pub fn new(dark: bool, accent: Color, strength: f32) -> Self {
         let (h, _, _) = accent.hsl();
         let strength = strength.clamp(0.3, 0.95);

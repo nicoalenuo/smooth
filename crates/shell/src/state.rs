@@ -325,10 +325,25 @@ impl Toast {
     }
 }
 
+/// The picture of something that has just happened.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Shows {
+    Glyph(char),
+    /// The cover of the song on the bar.
+    Cover,
+    /// Something in the stash, by its number.
+    Kept(u64),
+}
+impl From<char> for Shows {
+    fn from(glyph: char) -> Shows {
+        Shows::Glyph(glyph)
+    }
+}
+
 /// Something that has just changed on this computer.
 #[derive(Clone)]
 pub struct Hint {
-    pub glyph: char,
+    pub shows: Shows,
     pub text: String,
     /// Said more quietly; often nothing.
     pub more: String,
@@ -352,15 +367,12 @@ pub enum Catch {
     Near(f32),
     /// The same, but close enough that letting go keeps it.
     Above(f32),
-    /// It is in the stash, by this name.
-    Kept(String),
 }
 impl Catch {
     /// How far the island opens up.
     pub fn open(&self) -> f32 {
         match self {
             Catch::Near(k) | Catch::Above(k) => *k,
-            Catch::Kept(_) => 0.0,
         }
     }
 }
@@ -629,6 +641,10 @@ impl State {
         }
         self.names.get(id).cloned().unwrap_or_else(|| os::util::file_stem(id))
     }
+    /// The name of the app a window belongs to.
+    pub fn window_app(&self, window: isize) -> String {
+        self.owner.get(&window).map_or(String::new(), |id| self.app_name(id))
+    }
     /// Where the sound of an app may come from: its files, and folders with a `\` at the end.
     pub fn programs_of(&self, id: &str) -> Vec<String> {
         let mut out: Vec<String> = self.wins.iter().filter(|w| self.owner.get(&w.hwnd).is_some_and(|o| o == id)).map(|w| w.exe.clone()).collect();
@@ -791,6 +807,13 @@ impl State {
     pub fn timer(&self) -> Option<&Timer> {
         self.timers.iter().min_by_key(|t| (t.paused.is_some(), t.left()))
     }
+    /// The windows that say how far something is, first what will be done first.
+    pub fn works(&self) -> Vec<(isize, Progress)> {
+        let mut all: Vec<_> = self.progress.iter().filter(|(h, p)| p.value().is_some() && self.owner.contains_key(h)).map(|(h, p)| (*h, *p)).collect();
+        let left = |p: &Progress| (!matches!(p, Progress::Going(_)), 1.0 - p.value().unwrap_or(0.0));
+        all.sort_by(|a, b| left(&a.1).partial_cmp(&left(&b.1)).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
+        all
+    }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
         t.windows.iter().any(|w| self.attention.contains(w))
@@ -820,6 +843,7 @@ impl State {
             Island::Pill => self.pill() != Pill::Idle,
             Island::Music => self.track.is_some(),
             Island::Timer => !self.timers.is_empty(),
+            Island::Work => !self.works().is_empty(),
             Island::Notes => self.cfg.home.notifications && self.unread() > 0,
             _ => false,
         };
@@ -860,6 +884,15 @@ mod tests {
         assert_eq!(st.timer().map(|t| t.id), Some(3));
     }
     #[test]
+    fn what_is_done_first_comes_first() {
+        let mut st = State::new(Config::default(), os::util::SystemLook::default());
+        st.progress = [(1, Progress::Going(0.2)), (2, Progress::Going(0.9)), (3, Progress::Paused(0.95)), (4, Progress::Busy), (5, Progress::Going(0.5))].into();
+        assert!(st.works().is_empty(), "nobody knows whose windows these are");
+        st.owner = (1..5).map(|h| (h, "x".to_string())).collect();
+        assert_eq!(st.works().iter().map(|w| w.0).collect::<Vec<_>>(), [2, 1, 3]);
+        assert_eq!(st.ongoing(), [Island::Work]);
+    }
+    #[test]
     fn only_notifications_wait_until_nothing_is_full_screen() {
         let mut st = State::new(Config::default(), os::util::SystemLook::default());
         let soon = Instant::now() + std::time::Duration::from_secs(60);
@@ -888,14 +921,14 @@ mod tests {
         st.volume_until = Some(soon);
         assert!(st.news());
         st.volume_until = None;
-        st.hint = Some(Hint { glyph: ' ', text: "x".into(), more: String::new(), act: Act::None, until: soon });
+        st.hint = Some(Hint { shows: ' '.into(), text: "x".into(), more: String::new(), act: Act::None, until: soon });
         assert!(st.news());
     }
     #[test]
     fn the_pill_says_the_newest() {
         let mut st = State::new(Config::default(), os::util::SystemLook::default());
         let soon = Instant::now() + HOUR;
-        let hint = || Hint { glyph: ' ', text: "x".into(), more: String::new(), act: Act::None, until: soon };
+        let hint = || Hint { shows: ' '.into(), text: "x".into(), more: String::new(), act: Act::None, until: soon };
         let shot = Shot { id: 1, until: soon, away: false };
         st.say_volume(None, soon);
         assert_eq!(st.pill(), Pill::Volume);

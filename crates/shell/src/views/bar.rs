@@ -113,17 +113,11 @@ fn catch(f: &mut Flow, to: &Catch) {
     let (glyph, ink, text) = match to {
         Catch::Near(_) => (g::STASH, c.text, tr("Stash")),
         Catch::Above(_) => (g::STASH, c.accent, tr("Let go to keep it")),
-        Catch::Kept(_) => (g::CHECK, c.text, tr("Kept")),
     };
     f.gap(EDGE);
     f.icon(glyph, SIGN, ink);
     f.gap(space::GAP);
     f.text(text, font::BODY, 600, c.text);
-    if let Catch::Kept(name) = to {
-        f.gap(8.0);
-        let w = f.sh.measure(name, font::SMALL, 400, None).0.min(140.0).ceil() + 1.0;
-        f.add(w, |ui, r| ui.text(name, r, font::SMALL, 400, c.dim));
-    }
     f.gap(EDGE);
 }
 fn note_height(t: &Toast) -> f32 {
@@ -187,6 +181,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         s.take = st.shot.map(|s| s.id).filter(|_| i == Island::Pill && st.pill() == Pill::Shot);
         // Without words on it, or without all of them, it says them when pointed at.
         s.tip = match i {
+            Island::Work => Some(s.detail.clone()),
             _ if circle(ctx, i) => Some(s.label.clone()),
             Island::System | Island::Batteries => Some(s.detail.clone()),
             Island::Ai if st.cfg.ai.detail != Detail::Names => Some(s.detail.clone()),
@@ -268,6 +263,7 @@ fn detail(st: &State, i: Island) -> String {
             let what = if st.cfg.ai.count == Count::Left && !all.is_empty() { format!("{} ", tr("Left:")) } else { String::new() };
             what + &all.join(", ")
         }
+        Island::Work => st.works().iter().map(|(h, p)| format!("{} {}", st.window_app(*h), percent(p.value().unwrap_or(0.0)))).collect::<Vec<_>>().join(", "),
         Island::Batteries => charged(st).map(|(d, b)| format!("{} {b}%", d.name)).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
@@ -289,6 +285,7 @@ fn whole(st: &State, ctx: Ctx, i: Island) -> Option<(String, Act)> {
         }),
         Island::Music => Some((st.track.as_ref().map(|t| if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) })?, Act::Toggle(What::Music))),
         Island::Timer => Some((if st.timer()?.focus { tr("Do not disturb") } else { tr("Timer") }.to_string(), Act::Toggle(What::Widget(i)))),
+        Island::Work => w("In progress"),
         Island::Notes => w("Notifications"),
         Island::System => w("System"),
         Island::Network => w("Network"),
@@ -453,6 +450,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         }
         Island::Apps => return apps(f, st, ctx),
         Island::Timer => return timer(f, st),
+        Island::Work => return work(f, st),
         Island::Notes => return notes(f, st),
         Island::Batteries => {
             for (n, (d, b)) in charged(st).enumerate() {
@@ -679,12 +677,7 @@ fn apps(f: &mut Flow, st: &State, ctx: Ctx) {
             let draw = sign.map_or(draw.clone(), |s| Drawn::Signed(Rc::new(draw), s.1.clone()));
             ui.out.sprites.push(Sprite { key: t.id.clone(), r: icon, draw, magnify: true });
             if let Some(p) = far {
-                let (v, col) = match p {
-                    Progress::Busy => (1.0, c.accent.alpha(0.5)),
-                    Progress::Going(v) => (v, c.accent),
-                    Progress::Paused(v) => (v, c.warn),
-                    Progress::Failed(v) => (v, c.bad),
-                };
+                let (v, col) = progress(&c, p);
                 let all = rect(r.cx() - FAR / 2.0, r.bottom() - 6.0, FAR, 3.4);
                 let done = (all.w * v).max(all.h);
                 ui.out.sprites.push(Sprite { key: format!("dot:{}", t.id), r: rect(all.x, all.y, done, all.h), draw: Drawn::Dot(col), magnify: false });
@@ -742,6 +735,15 @@ pub fn cover_color(st: &State, cover: Option<&Cover>) -> Color {
 pub fn music_color(st: &State) -> Color {
     cover_color(st, st.cover.as_ref())
 }
+/// How far something is, and the colour for that.
+pub fn progress(c: &Palette, p: Progress) -> (f32, Color) {
+    match p {
+        Progress::Busy => (1.0, c.accent.alpha(0.5)),
+        Progress::Going(v) => (v, c.accent),
+        Progress::Paused(v) => (v, c.warn),
+        Progress::Failed(v) => (v, c.bad),
+    }
+}
 /// Two lines of text in the pill.
 fn lines(r: Rect) -> (Rect, Rect) {
     (rect(r.x, r.cy() - 17.0, r.w, 18.0), rect(r.x, r.cy(), r.w, 16.0))
@@ -761,6 +763,11 @@ fn round(ui: &mut Ui, r: Rect, i: Island) {
                 dial(ui, r, t);
             }
         }
+        Island::Work => {
+            if let Some((h, p)) = st.works().first() {
+                gauge(ui, r, *h, *p);
+            }
+        }
         Island::Notes => count(ui, &st.unread().min(99).to_string()),
         _ => ui.glyph(if matches!(st.pill(), Pill::Next(_)) { g::CALENDAR } else { volume_glyph(st) }, r, SIGN, c.text),
     }
@@ -778,6 +785,31 @@ fn dial(ui: &mut Ui, r: Rect, t: &Timer) {
     let c = ui.c;
     ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, t.left().as_secs_f32() / t.total.max(1) as f32, timer_color(&c, t), c.track);
     ui.glyph(if t.focus { g::FOCUS } else { g::TIMER }, r, space::MINOR, c.dim);
+}
+/// How far a window is, around the picture of its app.
+fn gauge(ui: &mut Ui, r: Rect, window: isize, p: Progress) {
+    let (v, col) = progress(&ui.c, p);
+    ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, v, col, ui.c.track);
+    let id = ui.st.owner.get(&window).cloned().unwrap_or_default();
+    ui.picture(&IconRef::App(id), r.center(14.0, 14.0));
+}
+/// What is being copied, downloaded or the like: how far the first is, whose it is, and how many more there are.
+fn work(f: &mut Flow, st: &State) {
+    let (c, all) = (f.c, st.works());
+    let Some((h, p)) = all.first().copied() else { return };
+    f.lead(28.0);
+    f.add(28.0, |ui, r| gauge(ui, r, h, p));
+    f.gap(7.0);
+    f.sized(&percent(p.value().unwrap_or(0.0)), "88%", font::BODY, 600, c.text);
+    f.gap(8.0);
+    let name = st.window_app(h);
+    let w = f.sh.measure(&name, font::SMALL, 400, None).0.min(130.0).ceil() + 1.0;
+    f.add(w, |ui, r| ui.text(&name, r, font::SMALL, 400, c.dim));
+    if all.len() > 1 {
+        f.gap(6.0);
+        f.text(&format!("+{}", all.len() - 1), font::SMALL, 600, c.dim);
+    }
+    f.gap(EDGE);
 }
 /// What waits in the list: the newest if it is alone, or else how many there are.
 fn notes(f: &mut Flow, st: &State) {
@@ -1019,12 +1051,20 @@ fn pill(f: &mut Flow, st: &State) {
         Pill::Volume => volume(f, st),
         Pill::Hint => {
             let Some(h) = &st.hint else { return };
-            let picture = |ui: &mut Ui, r: Rect| match st.cover.as_ref().filter(|_| matches!(h.act, Act::Toggle(What::Music))) {
-                Some(cover) => ui.p.image(&cover.1, r, SHOT_ROUND, 1.0),
-                None => {
-                    ui.p.fill(r, SHOT_ROUND, c.track);
-                    ui.glyph(h.glyph, r, space::MAJOR, c.text);
-                }
+            let picture = |ui: &mut Ui, r: Rect| {
+                let glyph = match h.shows {
+                    Shows::Glyph(glyph) => glyph,
+                    Shows::Cover => match &st.cover {
+                        Some(cover) => return ui.p.image(&cover.1, r, SHOT_ROUND, 1.0),
+                        None => g::MUSIC,
+                    },
+                    Shows::Kept(id) => match st.stash.get(id) {
+                        Some(i) => return super::clips::tile(ui, i, r),
+                        None => g::STASH,
+                    },
+                };
+                ui.p.fill(r, SHOT_ROUND, c.track);
+                ui.glyph(glyph, r, space::MAJOR, c.text);
             };
             news(f, SHOT_H, picture, &h.text, &h.more);
         }

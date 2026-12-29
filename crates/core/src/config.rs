@@ -85,6 +85,8 @@ pub enum Island {
     Music,
     /// Only there while one runs.
     Timer,
+    /// Only there while a program copies, downloads or does something else of which it says how far it is.
+    Work,
     /// Only there while some are in the list.
     Notes,
     Apps,
@@ -98,9 +100,10 @@ pub enum Island {
 }
 
 impl Island {
-    pub const ALL: &'static [Island] = &[Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Notes, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries];
+    pub const ALL: &'static [Island] =
+        &[Island::Status, Island::Music, Island::Pill, Island::Timer, Island::Work, Island::Notes, Island::Apps, Island::System, Island::Network, Island::Ai, Island::Batteries];
     /// What shares the middle of the bar, the most urgent first. In the order of the bar the pill stands for all of them.
-    pub const MIDDLE: [Island; 4] = [Island::Pill, Island::Music, Island::Timer, Island::Notes];
+    pub const MIDDLE: [Island; 5] = [Island::Pill, Island::Music, Island::Timer, Island::Work, Island::Notes];
     pub fn central(self) -> bool {
         Island::MIDDLE.contains(&self)
     }

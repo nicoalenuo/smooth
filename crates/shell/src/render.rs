@@ -138,6 +138,7 @@ const VIEWS: &[&str] = &[
     "widget-system",
     "widget-network",
     "widget-timer",
+    "widget-work",
     "widget-notes",
     "widget-batteries",
     "widget-ai",
@@ -154,12 +155,13 @@ const VIEWS: &[&str] = &[
     "pill-mic",
     "pill-drive",
     "pill-song",
+    "pill-kept",
     "catch",
     "above",
-    "kept",
     "pill-network",
     "pill-timer",
     "pill-timers",
+    "pill-work",
     "pill-next",
     "pill-notes",
     "pill-note",
@@ -243,7 +245,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             return Some(vec![]);
         }
         "busy" => {
-            st.progress = [(1, Progress::Going(0.6)), (21, Progress::Paused(0.3)), (41, Progress::Failed(1.0)), (61, Progress::Busy)].into();
+            works(st);
             let dot = |x: i32, y: i32| if (x - 16).pow(2) + (y - 16).pow(2) < 240 { [70, 60, 235, 255] } else { [0; 4] };
             let red = (0..1024).flat_map(|i| dot(i % 32, i / 32)).collect();
             st.signs = vec![(41, Bitmap::new(32, 32, red))];
@@ -264,11 +266,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             (st.notes, st.stash.items) = (vec![], vec![]);
             What::Home
         }
-        "catch" | "above" | "kept" => {
+        "catch" | "above" => {
             let c = match name {
                 "catch" => Catch::Near(0.25),
-                "above" => Catch::Above(1.0),
-                _ => Catch::Kept("holiday.jpg".into()),
+                _ => Catch::Above(1.0),
             };
             st.catching = Some((1, c));
             What::Island(Island::Status)
@@ -415,6 +416,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                         .map(|(id, total, left, focus)| Timer { id, total, ends: Instant::now() + Duration::from_secs(left), paused: None, focus })
                         .into();
                 }
+                if i == Island::Work {
+                    works(st);
+                }
                 What::Widget(i)
             }
             Some(("pill", mode)) => {
@@ -441,16 +445,20 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     }
                     "volume" => st.volume_until = Some(soon),
                     "app" => (st.volume_until, st.volume_of) = (Some(soon), Some(("Microsoft.Windows.Explorer".into(), 0.4))),
-                    "device" | "mic" | "drive" | "song" | "network" => {
-                        let (glyph, text, more, act) = match mode {
-                            "device" => (g::HEADPHONES, "WH-1000XM5", "80%", Act::None),
-                            "mic" => (g::MIC_OFF, tr("Microphone muted"), "", Act::None),
-                            "network" => (g::WIFI[4], "Lighthouse", tr("Connected"), Act::None),
-                            "drive" => (g::USB, "Backup (E:)", tr("Connected"), Act::None),
-                            _ => (g::MUSIC, "Morning radio", "The Harbour Lights", Act::Toggle(What::Music)),
+                    "device" | "mic" | "drive" | "song" | "network" | "kept" => {
+                        let kept = st.stash.items.first()?;
+                        let (kept, name) = (kept.id, crate::views::clips::title(kept));
+                        let (shows, text, more, act) = match mode {
+                            "device" => (g::HEADPHONES.into(), "WH-1000XM5", "80%", Act::None),
+                            "mic" => (g::MIC_OFF.into(), tr("Microphone muted"), "", Act::None),
+                            "network" => (g::WIFI[4].into(), "Lighthouse", tr("Connected"), Act::None),
+                            "drive" => (g::USB.into(), "Backup (E:)", tr("Connected"), Act::None),
+                            "kept" => (Shows::Kept(kept), tr("Kept"), name.as_str(), Act::Toggle(What::Home)),
+                            _ => (Shows::Cover, "Morning radio", "The Harbour Lights", Act::Toggle(What::Music)),
                         };
-                        st.hint = Some(Hint { glyph, text: text.into(), more: more.into(), act, until: soon });
+                        st.hint = Some(Hint { shows, text: text.into(), more: more.into(), act, until: soon });
                     }
+                    "work" => works(st),
                     "timer" => st.timers = vec![Timer { id: 1, total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }],
                     "timers" => {
                         st.timers = [(1, 600, 95), (2, 5400, 4000)].map(|(id, total, left)| Timer { id, total, ends: Instant::now() + Duration::from_secs(left), paused: None, focus: false }).into()
@@ -465,6 +473,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 }
                 What::Island(match mode {
                     "timer" | "timers" => Island::Timer,
+                    "work" => Island::Work,
                     "music" | "players" => Island::Music,
                     "note" | "notes" => Island::Notes,
                     _ => Island::Pill,
@@ -475,6 +484,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
     }])
 }
 
+/// Four windows that are busy with something.
+fn works(st: &mut State) {
+    st.progress = [(1, Progress::Going(0.6)), (21, Progress::Paused(0.3)), (41, Progress::Failed(1.0)), (61, Progress::Busy)].into();
+}
 /// The song on the bar, and what waits in two other apps.
 fn players(st: &mut State) -> Option<()> {
     let song = st.track.clone()?;

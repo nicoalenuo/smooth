@@ -1481,18 +1481,14 @@ impl App {
     pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;
         crate::drop::TAKES.store(false, Relaxed);
-        let place = self.st.catching.as_ref().map(|c| c.0);
         let kind = if files.is_empty() { text.filter(|t| !t.trim().is_empty()).map(StashKind::Text) } else { Some(StashKind::Files(files)) };
         self.after(Tick::Astray, 0);
         if let Some(k) = kind {
             self.keep(k);
-            let name = self.st.stash.items.first().map(views::clips::title);
-            if let Some((m, name)) = place.zip(name) {
-                // It says so for a moment, and leads to it.
+            if let Some((id, name)) = self.st.stash.items.first().map(|i| (i.id, views::clips::title(i))) {
+                // The pill says so, and leads to it.
                 self.st.tab = Tab::Stash;
-                crate::uia::announce(self, &format!("{} {name}", tr("Kept")));
-                self.catching(Some((m, Catch::Kept(name))));
-                self.later(Tick::Astray, 1800);
+                self.hint(Shows::Kept(id), tr("Kept"), &name, Act::Toggle(What::Home));
             }
         }
         self.after(Tick::Unhover, 1200);

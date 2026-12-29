@@ -26,9 +26,9 @@ player offers to Windows when it can match the app to a single media session.
 light up from the point of the click, islands rise to meet the pointer. There is a calm style without the bounces, and
 three speeds.
 
-**The pill** has the middle of the screen and shows what matters now: the next event, or else the music, a timer, the notifications. The
+**The pill** has the middle of the screen and shows what matters now: the next event, or else the music, a timer, what is being copied or downloaded, the notifications. The
 next two wait in circles beside it, and with more than that the second one says how many. Each opens where it is. What has just happened, such as a
-device that came or went, takes the pill for a few seconds. Nothing else on the bar moves for any of that, and with nothing to tell the pill leaves.
+device that came or went or a file you put in the stash, takes the pill for a few seconds. What comes out of it or goes back in runs together with it like a drop. Nothing else on the bar moves for any of that, and with nothing to tell the pill leaves.
 
 **The music** has a live sound wave and a button to pause it. A click opens every app that has something to play, each with its own buttons.
 

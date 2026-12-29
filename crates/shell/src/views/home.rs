@@ -58,11 +58,14 @@ fn agenda_height(st: &State) -> f32 {
 fn whole_list(st: &State, sh: &Shared, t: Tab) -> f32 {
     match t {
         Tab::Notes if st.notes_denied => 108.0,
-        _ if rows(st, t) == 0 => 72.0,
+        _ if rows(st, t) == 0 => EMPTY,
         Tab::Stash => rows(st, t) as f32 * space::LINE,
         Tab::Notes => st.note_rows().iter().map(|r| message(st, sh, r).tall + doing(r[0])).sum(),
     }
 }
+
+/// How tall a list is that has nothing in it, with the words that say so.
+pub(super) const EMPTY: f32 = 72.0;
 
 /// The parts there is something to show on, and how tall they are.
 fn cards(st: &State, sh: &Shared) -> Vec<(Card, f32)> {

@@ -219,6 +219,11 @@ impl Motion {
     pub fn wave(&self, far: f32) -> Duration {
         self.time((far / 8.0).clamp(0.0, 120.0))
     }
+    /// How long pieces may move that part or run together, whichever way.
+    pub fn flowing(&self) -> Duration {
+        let all = [self.panel().map(|s| s.down(true)), self.retreat(), self.emerge(1.0), self.sink()];
+        Duration::from_secs_f32(all.into_iter().flatten().map(|s| s.settle(0.01)).fold(0.0, f32::max))
+    }
     /// Something small that was let go, or has just appeared.
     pub fn bounce(&self) -> Option<Spring> {
         self.spring(25.0, 0.42)

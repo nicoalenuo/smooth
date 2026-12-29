@@ -30,6 +30,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Widget(i) => match i {
             Island::Timer => (space::WIDE, (PAD * 2.0 + NAME + super::home::timers_height(st, true)).min(max)),
+            Island::Work => (space::WIDE, (PAD * 2.0 + NAME + works_height(st) - works_slack(st)).min(max)),
             Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st) - space::UNDER).min(max)),
             Island::Network => (space::WIDE, PAD * 2.0 + NAME + TRAFFIC + GAP + 39.0),
             Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) } - limits_slack(st)).min(max).min(620.0)),
@@ -66,6 +67,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Weather => WEATHER_SLACK,
         What::Widget(Island::Ai) => limits_slack(st),
         What::Widget(Island::System) => space::UNDER,
+        What::Widget(Island::Work) => works_slack(st),
         _ => 0.0,
     };
     let mut a = ui.panel_in((space::HEAD_SLACK, below));
@@ -85,6 +87,13 @@ pub fn draw(ui: &mut Ui, w: &What) {
         Island::Timer => {
             title(ui, &mut a, tr("Timer"), "");
             super::home::timers(ui, a, true);
+        }
+        Island::Work => {
+            ui.head(&mut a, tr("In progress"), None);
+            if st.works().is_empty() {
+                return ui.empty(a, g::COPY, tr("Nothing in progress"), "");
+            }
+            ui.out.body = Some((a, works_height(st)));
         }
         Island::System => {
             let mut h = ui.head(&mut a, tr("System"), None);
@@ -129,6 +138,35 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
         }
         _ => {}
+    }
+}
+
+/// What programs are busy with, one row for each window.
+fn works_height(st: &State) -> f32 {
+    match st.works().len() {
+        0 => super::home::EMPTY,
+        n => n as f32 * space::LINE,
+    }
+}
+fn works_slack(st: &State) -> f32 {
+    if st.works().is_empty() {
+        0.0
+    } else {
+        space::UNDER
+    }
+}
+fn works(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    for (h, p) in st.works() {
+        let (r, name, id) = (Ui::next_row(&mut a), st.window_app(h), st.owner.get(&h).cloned().unwrap_or_default());
+        let title = st.wins.iter().find(|w| w.hwnd == h).map_or("", |w| w.title.as_str());
+        let (v, col) = progress(&c, p);
+        let s = ui.spot(r, &name, ROUND, Act::Window(h));
+        s.detail = percent(v);
+        s.alt = Act::Open(What::Menu(Menu::App(id.clone())));
+        let mut end = ui.row(r, Sign::Picture(&IconRef::App(id)), &name, (title, c.dim), 140.0).1;
+        ui.right(&percent(v), end.cut_right(40.0), font::SMALL, 400, c.dim);
+        ui.bar(end, v, col, c.track);
     }
 }
 
@@ -417,6 +455,9 @@ pub fn body(ui: &mut Ui, w: &What) {
     let mut a = ui.p.area();
     if *w == What::Widget(Island::System) {
         return system(ui, a);
+    }
+    if *w == What::Widget(Island::Work) {
+        return works(ui, a);
     }
     if *w == What::Widget(Island::Ai) {
         let all: Vec<_> = plans(st).cloned().collect();

@@ -71,6 +71,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Music) => MEDIA | PLAYERS | ICONS,
         What::Island(I::Timer) => TIMER,
         What::Widget(I::Timer) => TIMER | EDIT | VIEW,
+        What::Island(I::Work) | What::Widget(I::Work) => APPS | ICONS,
         What::Island(I::Notes) => NOTES | ICONS,
         What::Widget(I::Notes) => NOTES | ICONS | CLOCK | EDIT | VIEW,
         What::Island(I::Status) => CLOCK | NOTES | NET | SOUND | POWER | WEATHER | PRIVACY | TRAY | ICONS | LISTS,
@@ -129,7 +130,7 @@ pub fn key(st: &State, ctx: Ctx, w: &What) -> Key {
         What::Island(I::Pill) => (
             match st.pill() {
                 Pill::Shot => format!("s{}", st.shot.map_or(0, |s| s.id)),
-                Pill::Hint => st.hint.as_ref().map_or(String::new(), |h| format!("h{}{}{}", h.glyph, h.text, h.more)),
+                Pill::Hint => st.hint.as_ref().map_or(String::new(), |h| format!("h{:?}{}{}", h.shows, h.text, h.more)),
                 p => format!("{p:?}"),
             },
             String::new(),

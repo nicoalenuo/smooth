@@ -121,21 +121,10 @@ impl Glass {
         for n in NAMES.iter().chain(&[h!("ax"), h!("ay")]) {
             props.InsertScalar(n, 0.0)?;
         }
-        let expr = |e: &HSTRING| -> Result<ExpressionAnimation> {
-            let x = c.CreateExpressionAnimationWithExpression(e)?;
-            x.SetReferenceParameter(h!("g"), &props)?;
-            Ok(x)
-        };
-        const POS: &str = "Vector2(g.px - g.w * g.ax, g.py - g.h * g.ay)";
-        let pos2 = expr(&HSTRING::from(POS))?;
+        let expr = |e: &HSTRING| about(c, &props, e);
         let pos3 = expr(&HSTRING::from("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?;
         let size = expr(h!("Vector2(g.w, g.h)"))?;
-        let radius = expr(h!("Vector2(Min(g.r, g.h / 2), Min(g.r, g.h / 2))"))?;
-
-        let geo = c.CreateRoundedRectangleGeometry()?;
-        geo.StartAnimation(h!("Offset"), &pos2)?;
-        geo.StartAnimation(h!("Size"), &size)?;
-        geo.StartAnimation(h!("CornerRadius"), &radius)?;
+        let geo = outline(c, &props)?;
 
         let root = c.CreateContainerVisual()?;
         let shadow = c.CreateSpriteVisual()?;
@@ -201,9 +190,11 @@ impl Glass {
     }
     /// A formula in which `g` is the shape.
     fn expr(&self, e: &HSTRING) -> Result<ExpressionAnimation> {
-        let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(e)?;
-        x.SetReferenceParameter(h!("g"), &self.props)?;
-        Ok(x)
+        about(&self.gfx.compositor, &self.props, e)
+    }
+    /// Its shape, once more, which follows it.
+    pub(crate) fn outline(&self) -> Result<CompositionRoundedRectangleGeometry> {
+        outline(&self.gfx.compositor, &self.props)
     }
 
     pub fn style(&self, s: &GlassStyle, p: &Palette) -> Result<()> {
@@ -213,7 +204,7 @@ impl Glass {
                 if let Ok(behind) = c.CreateHostBackdropBrush() {
                     // Raw blur washes colours out; put some life back.
                     let src = CompositionEffectSourceParameter::Create(h!("behind"))?;
-                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, if p.dark { 1.55 } else { 1.35 });
+                    let fx = Effect::saturation(src.cast::<IGraphicsEffectSource>()?, p.vivid());
                     let brush = c.CreateEffectFactory(&fx)?.CreateBrush()?;
                     brush.SetSourceParameter(h!("behind"), &behind)?;
                     self.backdrop.SetBrush(&brush)?;
@@ -406,6 +397,20 @@ impl Glass {
             other => Ok(other),
         }
     }
+}
+
+/// A formula in which `g` is the shape.
+fn about(c: &Compositor, props: &CompositionPropertySet, e: &HSTRING) -> Result<ExpressionAnimation> {
+    let x = c.CreateExpressionAnimationWithExpression(e)?;
+    x.SetReferenceParameter(h!("g"), props)?;
+    Ok(x)
+}
+fn outline(c: &Compositor, props: &CompositionPropertySet) -> Result<CompositionRoundedRectangleGeometry> {
+    let geo = c.CreateRoundedRectangleGeometry()?;
+    geo.StartAnimation(h!("Offset"), &about(c, props, h!("Vector2(g.px - g.w * g.ax, g.py - g.h * g.ay)"))?)?;
+    geo.StartAnimation(h!("Size"), &about(c, props, h!("Vector2(g.w, g.h)"))?)?;
+    geo.StartAnimation(h!("CornerRadius"), &about(c, props, h!("Vector2(Min(g.r, g.h / 2), Min(g.r, g.h / 2))"))?)?;
+    Ok(geo)
 }
 
 /// Run one number on a spring in the compositor, starting from where it is and how fast it moves.

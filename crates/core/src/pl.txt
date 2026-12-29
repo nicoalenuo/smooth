@@ -414,3 +414,5 @@ Sound settings = Ustawienia dźwięku
 Let go to keep it = Upuść, aby zachować
 Kept = Zachowano
 A narrow button after the clock = Wąski przycisk za zegarem
+In progress = W toku
+Nothing in progress = Nic nie jest w toku

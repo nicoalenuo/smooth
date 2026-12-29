@@ -8,7 +8,7 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Layer, Thumbs};
+use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Goo, Layer, Thumbs};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -81,6 +81,12 @@ pub fn in_the_middle(w: &What) -> bool {
 
 /// From how far away the clock feels what is dragged towards it.
 pub const REACH: f32 = 110.0;
+
+/// How far the pieces in the middle feel each other: at rest they are just too far apart for that.
+const FEEL: f32 = 5.0;
+/// Where they run together, around the middle of the bar and from the edge on: wider than anything that goes there, and
+/// far enough down for a notification.
+const POOL: (f32, f32) = (720.0, 260.0);
 
 /// How much of the bar a screen shows.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -181,6 +187,9 @@ pub struct Overlay {
     cargo: Option<Surface>,
     target: Option<[Frame; 2]>,
     leaving: Vec<(Surface, Option<Carrier>)>,
+    /// What is between the pieces in the middle while they part or run together, and until when. Windows may not have it.
+    goo: Option<Goo>,
+    flows: Option<Instant>,
     /// Drag previews fading out after a drop, and when to remove them.
     fading_drags: Vec<(ContainerVisual, Instant)>,
     /// Only one screenshot can own the pill. Fading clipboard drags are independent.
@@ -217,6 +226,11 @@ impl Overlay {
         let (bars, panels) = (c.CreateContainerVisual()?, c.CreateContainerVisual()?);
         root.Children()?.InsertAtTop(&bars)?;
         root.Children()?.InsertAtTop(&panels)?;
+        let size = (m.w as f32, m.h as f32);
+        let goo = Goo::new(gfx, size, FEEL * scale).ok();
+        if let Some(g) = &goo {
+            root.Children()?.InsertAtBottom(&g.visual)?;
+        }
         let o = Overlay {
             ctx: Ctx { apps: 0, main: None, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
@@ -244,6 +258,8 @@ impl Overlay {
             cargo: None,
             target: None,
             leaving: vec![],
+            goo,
+            flows: None,
             fading_drags: vec![],
             shot_flight: None,
             held: None,
@@ -258,6 +274,17 @@ impl Overlay {
         win::visible(show, true);
         win::visible(input, true);
         Ok(o)
+    }
+    /// Pieces in the middle are about to move.
+    fn flow(&mut self, st: &State, motion: Motion) {
+        let (w, h, k) = (self.m.w as f32, self.m.h as f32, self.scale);
+        let (wide, tall) = ((POOL.0 * k).min(w).round(), (POOL.1 * k).min(h).round());
+        let y = if st.cfg.bar.edge == Edge::Bottom { h - tall } else { 0.0 };
+        let area = rect(((w - wide) / 2.0).round(), y, wide, tall);
+        let on = !motion.reduced && self.side.shows(Island::Pill);
+        if let Some(g) = self.goo.as_ref().filter(|_| on) {
+            self.flows = g.show(Some(area)).ok().map(|_| Instant::now() + motion.flowing());
+        }
     }
     fn shadow(st: &State) -> f32 {
         if st.pal.dark {
@@ -286,6 +313,10 @@ impl Overlay {
             None => Backdrop::Live,
         };
         self.style = GlassStyle::new(&self.gfx, backdrop, self.scale, Self::shadow(st))?;
+        // Without its brush there would be nothing between the pieces, as if there were no such thing.
+        if let Some(g) = &self.goo {
+            let _ = g.style(&self.style, &st.pal);
+        }
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for s in self
             .bar
@@ -385,6 +416,11 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         let size = (self.m.w as f32, self.m.h as f32);
         let first = self.bar.is_empty();
+        let middle = |o: &Overlay| -> Vec<(Slot, Rect)> {
+            let islands = o.bar.iter().filter(|b| b.0.central()).map(|b| (Slot::Bar(b.0), b.1.rect));
+            islands.chain(o.notes.iter().map(|n| (Slot::Note(n.0), n.1.rect))).collect()
+        };
+        let was = middle(self);
         // What comes up in the middle comes out of the pill, and what is over goes back into it.
         let drop = |r: Rect| main.map(|m| Away { x: (m.cx() - r.cx()) * self.scale, y: 0.0, scale: 0.3 });
         let settled = self.bar.iter().any(|b| b.0.central());
@@ -421,8 +457,6 @@ impl Overlay {
                     // Growing swings a little, going back does not.
                     let spring = match panel {
                         _ if held => None,
-                        // It has swallowed something.
-                        _ if *i == Island::Status && matches!(st.catches(self.m.id), Some(Catch::Kept(_))) => motion.bounce(),
                         None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
@@ -443,6 +477,9 @@ impl Overlay {
                 None => {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
+                    if let Some(g) = self.goo.as_ref().filter(|_| i.central()) {
+                        g.join(&s.glass, &c)?;
+                    }
                     let from = drop(*r).filter(|_| settled && i.central() && matches!(what, What::Island(_)));
                     match from {
                         Some(_) => self.bars.Children()?.InsertAtBottom(&c.visual)?,
@@ -509,6 +546,9 @@ impl Overlay {
                 None => {
                     let s = Surface::new(&cx, &self.style, size, &what, *r, edge)?;
                     let c = Carrier::new(&self.gfx, &s.glass)?;
+                    if let Some(g) = &self.goo {
+                        g.join(&s.glass, &c)?;
+                    }
                     self.bars.Children()?.InsertAtBottom(&c.visual)?;
                     if none && self.notes.is_empty() {
                         // The first one comes out of the pill, or over the edge if there is none.
@@ -537,6 +577,8 @@ impl Overlay {
             s.glass.pop_out(if to.is_some() { motion.sinking() } else { motion.popover() })?;
             self.leaving.push((s, Some(c)));
         }
+
+        let moves = !first && middle(self) != was;
 
         // What floats: at most one popover, one sheet, one menu, one tooltip.
         let floating = |p: &Option<Panel>, sheet: bool| p.clone().filter(|p| grown.is_none() && in_the_middle(&p.what) == sheet);
@@ -589,6 +631,9 @@ impl Overlay {
         self.haul(st, motion, shown.cargo.as_ref(), dirty)?;
         if self.cargo.is_none() {
             self.pictures(motion);
+        }
+        if moves {
+            self.flow(st, motion);
         }
         self.mask(st);
         Ok(())
@@ -1046,6 +1091,11 @@ impl Overlay {
             let list = self.wanted_pictures();
             self.thumbs.show(&list, space::ROUND * self.scale);
         }
+        if self.flows.is_some_and(|t| now >= t) {
+            self.flows = None;
+            self.goo.iter().for_each(|g| drop(g.show(None)));
+        }
+        soon(self.flows);
         soon(self.thumbs_at.as_ref().map(|t| t.0));
         soon(self.thumbs.tick(now));
         soon(self.behind);
