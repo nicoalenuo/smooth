@@ -5,7 +5,7 @@ use crate::ui::space::SIDE;
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
 use crate::views;
 use smooth_compose::glass::{fade, go, scale, shrink, vanish, zoom};
-use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Marquee, Wave};
+use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Light, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
 use smooth_core::color::Color;
@@ -51,8 +51,8 @@ struct Body {
     frame: ContainerVisual,
     scroller: ContainerVisual,
     strips: BTreeMap<i32, Layer>,
-    hover: Frame,
-    ring: Option<Frame>,
+    hover: Light,
+    ring: Option<Light>,
     focus: Option<Frame>,
     caret: Option<Caret>,
     thumb: SpriteVisual,
@@ -78,6 +78,11 @@ fn thumb(view: f32, total: f32) -> (f32, f32) {
     (h, track - h)
 }
 
+/// How long it takes a light behind something to come up, and to go out.
+fn lighting(cx: &Cx) -> Duration {
+    cx.motion.content_in().mul_f32(0.6)
+}
+
 impl Body {
     fn new(cx: &Cx, host: &ContainerVisual, area: Rect, total: f32) -> Result<Body> {
         let c = &cx.gfx.compositor;
@@ -90,7 +95,7 @@ impl Body {
         clip.SetClip(&c.CreateInsetClip()?)?;
         let scroller = c.CreateContainerVisual()?;
         clip.Children()?.InsertAtTop(&scroller)?;
-        let hover = Frame::new(cx.gfx, (a.w, total * k), 0.0, cx.st.pal.glow)?;
+        let hover = Light::new(cx.gfx, (a.w, total * k), cx.st.pal.glow)?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
         let thumb = c.CreateSpriteVisual()?;
         thumb.SetBrush(&c.CreateColorBrushWithColor(smooth_compose::glass::ui_color(cx.st.pal.faint))?)?;
@@ -143,11 +148,11 @@ impl Body {
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
-                    let f = Frame::new(cx.gfx, (self.area.w * k, self.total * k), 0.0, cx.st.pal.track)?;
+                    let f = Light::new(cx.gfx, (self.area.w * k, self.total * k), cx.st.pal.track)?;
                     kids.InsertAtTop(&f.visual)?;
                     self.ring = Some(f);
                 }
-                self.ring.as_ref().unwrap().go(px(r, k), q * k, cx.motion.follow(), Duration::ZERO)?;
+                self.ring.as_ref().unwrap().go(px(r, k), q * k, lighting(cx))?;
             }
             None => {
                 if let Some(f) = self.ring.take() {
@@ -268,8 +273,8 @@ pub struct Page {
     chrome: Layer,
     size: Rect,
     body: Option<Body>,
-    hover: Option<Frame>,
-    ring: Option<Frame>,
+    hover: Option<Light>,
+    ring: Option<Light>,
     focus: Option<Frame>,
     caret: Option<Caret>,
     wave: Option<(Rect, Color, Wave)>,
@@ -335,7 +340,10 @@ impl Page {
             glass.pin(&self.root, p.w, p.h)?;
             glass.pin(&self.above, p.w, p.h)?;
             // These are as large as the page.
-            for f in [self.hover.take(), self.ring.take(), self.focus.take()].into_iter().flatten() {
+            for f in [self.hover.take(), self.ring.take()].into_iter().flatten() {
+                self.drop_part(&f.visual);
+            }
+            if let Some(f) = self.focus.take() {
                 self.drop_part(&f.visual);
             }
         }
@@ -397,11 +405,11 @@ impl Page {
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
-                    let f = Frame::new(cx.gfx, area, 0.0, pal.track)?;
+                    let f = Light::new(cx.gfx, area, pal.track)?;
                     kids.InsertAtTop(&f.visual)?;
                     self.ring = Some(f);
                 }
-                self.ring.as_ref().unwrap().go(px(r, k), q * k, cx.motion.follow(), Duration::ZERO)?;
+                self.ring.as_ref().unwrap().go(px(r, k), q * k, lighting(cx))?;
             }
             None => {
                 if let Some(f) = self.ring.take() {
@@ -477,6 +485,8 @@ impl Page {
         let kids = self.above.Children()?;
         let list = std::mem::take(&mut self.out.sprites);
         let first = self.sprites.is_empty();
+        // The island makes room for what is new before that comes into it.
+        let after = cx.motion.popover();
         let mut old = std::mem::take(&mut self.sprites);
         for s in &list {
             let r = px(s.r, k);
@@ -496,6 +506,9 @@ impl Page {
                         d.color(cx.gfx, *col)?;
                     }
                     d.go(r, q, cx.motion.follow(), cx.motion.content_in())?;
+                    if fresh && !first {
+                        fade(&d.visual, Some(0.0), 1.0, cx.motion.content_in(), after)?;
+                    }
                 }
                 _ => {
                     let changed = live.sprite.draw != s.draw || live.sprite.r.w != s.r.w;
@@ -533,8 +546,8 @@ impl Page {
                         glide(holder, r.x, r.y, cx.motion.follow().filter(|_| !fresh))?;
                     }
                     if fresh && !first {
-                        fade(holder, Some(0.0), 1.0, cx.motion.content_in(), Duration::ZERO)?;
-                        scale(&l.visual, Some(0.35), 1.0, cx.motion.bounce(), Duration::ZERO)?;
+                        fade(holder, Some(0.0), 1.0, cx.motion.content_in(), after)?;
+                        scale(&l.visual, Some(0.35), 1.0, cx.motion.bounce(), after)?;
                     }
                 }
             }
@@ -735,23 +748,22 @@ impl Page {
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
         let k = cx.scale;
         let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
-        // It is at once where the pointer is. Sliding there from the last place, it would lag behind.
-        let time = cx.motion.content_in().mul_f32(0.6);
+        let time = lighting(cx);
         let mut done = [false; 2];
         match glow {
             Some((Place::Chrome(_), r, q)) => {
                 if self.hover.is_none() {
-                    let f = Frame::new(cx.gfx, (self.size.w, self.size.h), 0.0, cx.st.pal.glow)?;
+                    let f = Light::new(cx.gfx, (self.size.w, self.size.h), cx.st.pal.glow)?;
                     self.root.Children()?.InsertAbove(&f.visual, &self.chrome.visual)?;
                     self.hover = Some(f);
                 }
                 let f = self.hover.as_ref().unwrap();
-                f.go(px(r, k), q * k, None, time)?;
+                f.go(px(r, k), q * k, time)?;
                 done[0] = true;
             }
             Some((Place::Body(_), r, q)) => {
                 if let Some(b) = &self.body {
-                    b.hover.go(px(r, k), q * k, None, time)?;
+                    b.hover.go(px(r, k), q * k, time)?;
                     done[1] = true;
                 }
             }
@@ -832,9 +844,19 @@ impl Page {
         self.body.as_mut().map_or(Ok(()), |b| b.light(cx, on))
     }
 
-    fn leave(&self, time: Duration) -> Result<()> {
-        fade(&self.root, None, 0.0, time, Duration::ZERO)?;
-        fade(&self.above, None, 0.0, time, Duration::ZERO)
+    /// Fades out while it is on its way to the size `to`.
+    fn leave(&self, glass: &Glass, to: f32, time: Duration) -> Result<()> {
+        for v in [&self.root, &self.above] {
+            fade(v, None, 0.0, time, Duration::ZERO)?;
+            self.around(v, glass)?;
+            zoom(v, None, to, time * 2)?;
+        }
+        Ok(())
+    }
+    /// It grows and shrinks around the point the glass does.
+    fn around(&self, v: &ContainerVisual, glass: &Glass) -> Result<()> {
+        let (ax, ay) = glass.anchor();
+        v.SetCenterPoint(Vector3 { X: self.size.w * ax, Y: self.size.h * ay, Z: 0.0 })
     }
     fn remove(&self, glass: &Glass) {
         let _ = glass.content.Children().and_then(|c| c.Remove(&self.root));
@@ -879,7 +901,7 @@ impl Surface {
         Ok(s)
     }
     fn shape(&self, cx: &Cx, r: Rect) -> Shape {
-        Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h) * cx.scale }
+        Shape { rect: px(r, cx.scale), radius: views::radius(&self.what, r.h).min(r.w / 2.0) * cx.scale }
     }
     /// Show `what` at `r`. Paints only when `dirty` touches what is shown.
     pub fn update(&mut self, cx: &Cx, what: &What, r: Rect, dirty: u32, spring: Option<Spring>) -> Result<()> {
@@ -898,31 +920,21 @@ impl Surface {
             self.page.paint(cx, &self.glass, what, r, true)?;
         } else if change == views::Change::Page {
             self.key = key;
-            let ring = self.page.ring.as_ref().and_then(|f| f.at());
             let mut next = Page::new(cx, &self.glass)?;
-            // The selection frame crosses over from the old page.
-            if let Some(at) = ring {
-                let f = Frame::new(cx.gfx, (px(r, cx.scale).w, px(r, cx.scale).h), 0.0, cx.st.pal.track)?;
-                f.go(at, crate::ui::space::ROUND * cx.scale, None, Duration::ZERO)?;
-                next.root.Children()?.InsertAtTop(&f.visual)?;
-                next.size = px(r, cx.scale);
-                self.glass.pin(&next.root, next.size.w, next.size.h)?;
-                self.glass.pin(&next.above, next.size.w, next.size.h)?;
-                next.ring = Some(f);
-            }
             next.paint(cx, &self.glass, what, r, false)?;
-            let (out, into) = (cx.motion.content_out(), cx.motion.content_in());
+            // One turns into the other: both take part in the change of the glass, the more the larger that is, and the old
+            // one can be seen for as long.
+            let (change, larger) = turns(self.rect.h, r.h);
+            let (out, into) = (cx.motion.content_out().mul_f32(1.0 + change), cx.motion.content_in());
+            let was = std::mem::replace(&mut self.page, next);
             if !into.is_zero() {
-                let (ax, ay) = self.glass.anchor();
-                for v in [&next.root, &next.above] {
+                for v in [&self.page.root, &self.page.above] {
                     fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
-                    // It opens up together with the glass.
-                    v.SetCenterPoint(Vector3 { X: next.size.w * ax, Y: next.size.h * ay, Z: 0.0 })?;
-                    zoom(v, Some(0.95), 1.0, into * 3)?;
+                    self.page.around(v, &self.glass)?;
+                    zoom(v, Some(1.0 - larger), 1.0, into * 3)?;
                 }
             }
-            let was = std::mem::replace(&mut self.page, next);
-            was.leave(out)?;
+            was.leave(&self.glass, 1.0 + larger, out)?;
             self.old.push((was, Instant::now() + out));
         } else if sized || other || dirty & views::topics(what) != 0 {
             self.page.paint(cx, &self.glass, what, r, false)?;
@@ -962,6 +974,19 @@ impl Surface {
     }
 }
 
+/// What a glass that goes from one height to another does to what is on it: how much of a change that is, from 0 to 1, and by
+/// how much things get larger, or smaller where it is less than nothing.
+fn turns(from: f32, to: f32) -> (f32, f32) {
+    let change = 1.0 - from.min(to) / from.max(to).max(1.0);
+    (change, change * if to >= from { 0.2 } else { -0.2 })
+}
+#[test]
+fn what_is_on_the_glass_changes_with_it() {
+    let (open, close, next) = (turns(40.0, 500.0), turns(500.0, 40.0), turns(480.0, 400.0));
+    assert!(open.1 > 0.15 && close == (open.0, -open.1));
+    assert!(next.1 < 0.0 && next.1 > -0.05, "from one page of a panel to another it is hardly seen");
+    assert_eq!(turns(40.0, 40.0), (0.0, 0.0));
+}
 #[test]
 fn the_mark_of_a_scroll_bar_stays_beside_its_list() {
     let (h, way) = thumb(400.0, 800.0);

@@ -164,9 +164,10 @@ impl Motion {
     pub fn panel(&self) -> Option<Spring> {
         self.spring(15.0, 0.78)
     }
-    /// Shrinking back never overshoots: a bounce on the way out reads as a glitch.
+    /// Shrinking back never overshoots: a bounce on the way out reads as a glitch. It takes long enough to see what turns
+    /// into what.
     pub fn retreat(&self) -> Option<Spring> {
-        self.spring(19.0, 1.0)
+        self.spring(16.0, 1.0)
     }
     /// Selection rings, dragged things finding their place, icon magnification.
     pub fn follow(&self) -> Option<Spring> {

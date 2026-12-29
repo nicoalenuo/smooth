@@ -118,6 +118,39 @@ impl Frame {
     }
 }
 
+/// A highlight that is on one thing at a time. It goes out where it was and comes up where it is wanted, and never
+/// crosses what is between.
+pub struct Light {
+    pub visual: ContainerVisual,
+    frames: [Frame; 2],
+    now: Cell<usize>,
+}
+impl Light {
+    pub fn new(gfx: &Gfx, area: (f32, f32), col: Color) -> Result<Light> {
+        let visual = gfx.compositor.CreateContainerVisual()?;
+        let frames = [Frame::new(gfx, area, 0.0, col)?, Frame::new(gfx, area, 0.0, col)?];
+        frames.iter().try_for_each(|f| visual.Children()?.InsertAtTop(&f.visual))?;
+        Ok(Light { visual, frames, now: Cell::new(0) })
+    }
+    fn frame(&self) -> &Frame {
+        &self.frames[self.now.get()]
+    }
+    pub fn go(&self, r: Rect, radius: f32, time: Duration) -> Result<()> {
+        if self.frame().at() == Some(r) {
+            return Ok(());
+        }
+        self.hide(time)?;
+        self.now.set(1 - self.now.get());
+        self.frame().go(r, radius, None, time)
+    }
+    pub fn hide(&self, time: Duration) -> Result<()> {
+        self.frame().hide(time)
+    }
+    pub fn squeeze(&self, by: f32, on: Option<Spring>) -> Result<()> {
+        self.frame().squeeze(by, on)
+    }
+}
+
 /// Bars that dance to the music.
 pub struct Wave {
     pub visual: ShapeVisual,
