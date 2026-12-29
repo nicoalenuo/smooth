@@ -336,11 +336,19 @@ fn programs() -> Vec<(u32, u32, String)> {
 pub fn running(file: &str) -> Vec<(u32, u32)> {
     programs().into_iter().filter(|p| p.2.eq_ignore_ascii_case(file)).map(|p| (p.0, p.1)).collect()
 }
-/// Was this program started by that one, directly or by another that was?
-pub fn started_by(pid: u32, by: u32) -> bool {
+/// The program that started this one, the one that started that, and so on.
+pub fn ancestors(pid: u32) -> Vec<u32> {
     let all = programs();
     // Numbers are used again, so there could be a circle.
-    std::iter::successors(Some(pid), |p| all.iter().find(|a| a.0 == *p).map(|a| a.1)).skip(1).take(8).any(|p| p == by)
+    std::iter::successors(Some(pid), |p| all.iter().find(|a| a.0 == *p).map(|a| a.1)).skip(1).take(8).collect()
+}
+/// The program that started us.
+pub fn parent() -> u32 {
+    ancestors(std::process::id()).first().copied().unwrap_or(0)
+}
+/// Was this program started by that one, directly or by another that was?
+pub fn started_by(pid: u32, by: u32) -> bool {
+    ancestors(pid).contains(&by)
 }
 pub fn process_path(pid: u32) -> Option<String> {
     unsafe {

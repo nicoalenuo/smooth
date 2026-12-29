@@ -1,5 +1,6 @@
 //! The program: one thread that waits, hears what happened, changes the state and repaints
 //! what the change touched. Between events it sleeps.
+mod activities;
 pub mod acts;
 mod feeds;
 mod network;
@@ -58,6 +59,8 @@ pub enum Tick {
     Raise,
     Cover,
     Tip,
+    /// Are those still there who have told of something?
+    Activities,
     /// A device has stayed away.
     Gone,
     /// The pointer left a preview.
@@ -664,6 +667,7 @@ impl App {
             }
             Tick::Raise => self.raise(),
             Tick::Cover => taskbar::cover_again(),
+            Tick::Activities => self.activities_look(),
             Tick::Gone => self.devices_gone(),
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
@@ -830,6 +834,7 @@ impl App {
                     }
                 }
             }
+            Ev::Activity(t) => self.activity(&t),
             Ev::Call(Call::Quit) => self.quit(),
             Ev::Call(Call::Show) => self.open(What::Settings(Page::General), None, None),
             Ev::Drop(h, files, text) => self.dropped(h, files, text),

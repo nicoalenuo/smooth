@@ -259,7 +259,7 @@ fn detail(st: &State, i: Island) -> String {
             what + &all.join(", ")
         }
         Island::InUse if silenced(st) => tr("Microphone muted").to_string(),
-        Island::Work => st.works().iter().map(|(h, p)| format!("{} {}", st.window_app(*h), percent(p.value().unwrap_or(0.0)))).collect::<Vec<_>>().join(", "),
+        Island::Work => st.works().iter().map(|w| format!("{} {}", w.name, w.at.map_or(w.more.clone(), percent)).trim_end().to_string()).collect::<Vec<_>>().join(", "),
         Island::Batteries => st.charged().map(|(d, b)| format!("{} {b}%", d.name)).collect::<Vec<_>>().join(", "),
         _ => String::new(),
     }
@@ -741,8 +741,8 @@ fn round(ui: &mut Ui, r: Rect, i: Island) {
             }
         }
         Island::Work => {
-            if let Some((h, p)) = st.works().first() {
-                gauge(ui, r, *h, *p);
+            if let Some(w) = st.works().first() {
+                gauge(ui, r, w);
             }
         }
         Island::Notes => newest(ui, r),
@@ -778,12 +778,11 @@ fn dial(ui: &mut Ui, r: Rect, t: &Timer) {
     ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, t.left().as_secs_f32() / t.total.max(1) as f32, timer_color(&c, t), c.track);
     ui.glyph(if t.focus { g::FOCUS } else { g::TIMER }, r, space::MINOR, c.dim);
 }
-/// How far a window is, around the picture of its app.
-fn gauge(ui: &mut Ui, r: Rect, window: isize, p: Progress) {
-    let (v, col) = progress(&ui.c, p);
+/// How far something is, around the picture of its app.
+fn gauge(ui: &mut Ui, r: Rect, w: &Work) {
+    let (v, col) = progress(&ui.c, w.progress);
     ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, v, col, ui.c.track);
-    let id = ui.st.owner.get(&window).cloned().unwrap_or_default();
-    ui.picture(&IconRef::App(id), r.center(14.0, 14.0));
+    ui.picture(&w.icon(), r.center(14.0, 14.0));
 }
 /// Does somebody listen without hearing anything?
 fn silenced(st: &State) -> bool {
@@ -846,18 +845,29 @@ fn batteries(f: &mut Flow, st: &State, full: bool) {
         f.lead(28.0);
     }
 }
-/// What is being copied, downloaded or the like: how far the first is, whose it is, and how many more there are.
+/// What is being copied, downloaded or the like: how far the first is, whose it is, and how many more there are. When nobody
+/// knows how far, whose it is comes first.
 fn work(f: &mut Flow, st: &State) {
     let (c, all) = (f.c, st.works());
-    let Some((h, p)) = all.first().copied() else { return };
+    let Some(first) = all.first() else { return };
     f.lead(28.0);
-    f.add(28.0, |ui, r| gauge(ui, r, h, p));
+    f.add(28.0, |ui, r| gauge(ui, r, first));
     f.gap(7.0);
-    f.sized(&percent(p.value().unwrap_or(0.0)), "88%", font::BODY, 600, c.text);
-    f.gap(8.0);
-    let name = st.window_app(h);
-    let w = f.sh.measure(&name, font::SMALL, 400, None).0.min(130.0).ceil() + 1.0;
-    f.add(w, |ui, r| ui.text(&name, r, font::SMALL, 400, c.dim));
+    let quiet = match first.at {
+        Some(v) => {
+            f.sized(&percent(v), "88%", font::BODY, 600, c.text);
+            &first.name
+        }
+        None => {
+            f.text(&first.name, font::BODY, 600, c.text);
+            &first.more
+        }
+    };
+    if !quiet.is_empty() {
+        f.gap(8.0);
+        let w = f.sh.measure(quiet, font::SMALL, 400, None).0.min(130.0).ceil() + 1.0;
+        f.add(w, |ui, r| ui.text(quiet, r, font::SMALL, 400, c.dim));
+    }
     if all.len() > 1 {
         f.gap(6.0);
         f.text(&format!("+{}", all.len() - 1), font::SMALL, 600, c.dim);
@@ -1121,13 +1131,14 @@ fn pill(f: &mut Flow, st: &State) {
             let rings = says == Pill::Alarm;
             let Some(h) = (if rings { &st.alarm } else { &st.hint }) else { return };
             let picture = |ui: &mut Ui, r: Rect| {
-                let glyph = match h.shows {
-                    Shows::Glyph(glyph) => glyph,
+                let glyph = match &h.shows {
+                    Shows::Glyph(glyph) => *glyph,
+                    Shows::App(id) => return ui.picture(&IconRef::App(id.clone()), r),
                     Shows::Cover => match &st.cover {
                         Some(cover) => return ui.p.image(&cover.1, r, SHOT_ROUND, 1.0),
                         None => g::MUSIC,
                     },
-                    Shows::Kept(id) => match st.stash.get(id) {
+                    Shows::Kept(id) => match st.stash.get(*id) {
                         Some(i) => return super::clips::tile(ui, i, r),
                         None => g::STASH,
                     },

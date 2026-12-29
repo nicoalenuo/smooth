@@ -156,6 +156,9 @@ impl App {
     }
     /// Say it, unless what it leads to is open already.
     pub fn hint(&mut self, shows: impl Into<Shows>, text: &str, more: &str, act: Act) {
+        self.hint_for(GLANCE, shows, text, more, act);
+    }
+    pub fn hint_for(&mut self, time: Duration, shows: impl Into<Shows>, text: &str, more: &str, act: Act) {
         let open = match (&act, self.panel()) {
             (Act::Toggle(What::Quick(_)), Some(What::Quick(_))) => true,
             (Act::Toggle(w), Some(p)) => p == w,
@@ -165,7 +168,7 @@ impl App {
             return;
         }
         crate::uia::announce(self, &format!("{text} {more}"));
-        self.st.say(Hint { shows: shows.into(), text: text.into(), more: more.into(), act, until: Instant::now() + GLANCE });
+        self.st.say(Hint { shows: shows.into(), text: text.into(), more: more.into(), act, until: Instant::now() + time });
         self.dirty |= topic::PILL;
     }
 

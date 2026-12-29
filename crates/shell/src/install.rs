@@ -1,6 +1,7 @@
 //! Everything written outside the data folder: starting with Windows, the installed copy, and
 //! the connection to Claude Code. All of it belongs to the current user and can be undone.
 use crate::win::{call, Call};
+use smooth_core::activity::HOOKS;
 use smooth_core::i18n::tr;
 use smooth_core::store::write_atomic;
 use smooth_core::APP;
@@ -151,9 +152,11 @@ pub fn failed(e: &Error) {
 }
 
 // Claude Code tells its status line command how much of the limits is used. Being that command
-// is the documented way to know, and needs no access to the user's account.
+// is the documented way to know, and needs no access to the user's account. Its hooks say when it works, asks or is done.
 
 const FLAG: &str = "--claude-statusline";
+pub const HOOK: &str = "--claude-hook";
+type Settings = serde_json::Map<String, serde_json::Value>;
 
 fn claude_settings() -> PathBuf {
     std::env::var_os("CLAUDE_CONFIG_DIR").map(PathBuf::from).unwrap_or_else(|| folder("USERPROFILE", ".claude")).join("settings.json")
@@ -162,7 +165,7 @@ fn claude_settings() -> PathBuf {
 fn earlier_line() -> PathBuf {
     util::data_dir().join("claude-line.txt")
 }
-fn read_settings() -> Result<serde_json::Map<String, serde_json::Value>, String> {
+fn read_settings() -> Result<Settings, String> {
     let p = claude_settings();
     match std::fs::read_to_string(&p) {
         Ok(t) if t.trim().is_empty() => Ok(Default::default()),
@@ -175,15 +178,49 @@ fn read_settings() -> Result<serde_json::Map<String, serde_json::Value>, String>
         Err(e) => Err(e.to_string()),
     }
 }
-fn write_settings(m: serde_json::Map<String, serde_json::Value>) -> Result<(), String> {
+fn write_settings(m: Settings) -> Result<(), String> {
     let text = serde_json::to_string_pretty(&serde_json::Value::Object(m)).map_err(|e| e.to_string())?;
     write_atomic(&claude_settings(), (text + "\n").as_bytes()).map_err(|e| e.to_string())
 }
-fn line_of(m: &serde_json::Map<String, serde_json::Value>) -> Option<&str> {
+fn line_of(m: &Settings) -> Option<&str> {
     m.get("statusLine")?.get("command")?.as_str()
 }
+/// Is this one of the entries `hook` adds?
+fn hooked(entry: &serde_json::Value) -> bool {
+    let has = |h: &serde_json::Value| h["args"].as_array().is_some_and(|a| a.iter().any(|a| a == HOOK));
+    entry["hooks"].as_array().is_some_and(|all| all.iter().any(has))
+}
+fn has_hooks(m: &Settings) -> bool {
+    HOOKS.iter().all(|e| m.get("hooks").and_then(|h| h[*e].as_array()).is_some_and(|all| all.iter().any(hooked)))
+}
+/// Have Claude Code call this program at everything it says there. It does not wait for the answer, so nothing that goes wrong
+/// here can hold it up.
+fn hook(m: &mut Settings, exe: &Path) {
+    unhook(m);
+    let all = m.entry("hooks").or_insert_with(|| Settings::new().into());
+    let Some(all) = all.as_object_mut() else { return };
+    for event in HOOKS {
+        let ours = serde_json::json!({ "hooks": [{ "type": "command", "command": exe, "args": [HOOK], "async": true }] });
+        if let Some(list) = all.entry(event).or_insert_with(|| serde_json::json!([])).as_array_mut() {
+            list.push(ours);
+        }
+    }
+}
+/// Those of others stay.
+fn unhook(m: &mut Settings) {
+    let Some(all) = m.get_mut("hooks").and_then(|h| h.as_object_mut()) else { return };
+    all.retain(|_, list| {
+        let Some(list) = list.as_array_mut() else { return true };
+        let before = list.len();
+        list.retain(|e| !hooked(e));
+        list.len() == before || !list.is_empty()
+    });
+    if all.is_empty() {
+        m.shift_remove("hooks");
+    }
+}
 pub fn claude_ready() -> bool {
-    read_settings().is_ok_and(|m| line_of(&m).is_some_and(|c| c.contains(FLAG)))
+    read_settings().is_ok_and(|m| line_of(&m).is_some_and(|c| c.contains(FLAG)) && has_hooks(&m))
 }
 /// Called only when the user asks for it.
 pub fn claude_setup() -> Result<(), String> {
@@ -210,18 +247,23 @@ pub fn claude_setup() -> Result<(), String> {
     line.insert("type".into(), "command".into());
     line.insert("command".into(), format!("{path} {FLAG}").into());
     m.insert("statusLine".into(), line.into());
+    hook(&mut m, &exe());
     write_settings(m)
 }
 fn claude_undo() -> Result<(), String> {
-    let mut m = read_settings()?;
-    if !line_of(&m).is_some_and(|c| c.contains(FLAG)) {
-        return Ok(());
-    }
-    match std::fs::read_to_string(earlier_line()) {
-        Ok(c) => m["statusLine"]["command"] = c.into(),
-        Err(_) => {
-            m.shift_remove("statusLine");
+    let before = read_settings()?;
+    let mut m = before.clone();
+    unhook(&mut m);
+    if line_of(&m).is_some_and(|c| c.contains(FLAG)) {
+        match std::fs::read_to_string(earlier_line()) {
+            Ok(c) => m["statusLine"]["command"] = c.into(),
+            Err(_) => {
+                m.shift_remove("statusLine");
+            }
         }
+    }
+    if m == before {
+        return Ok(());
     }
     write_settings(m)
 }
@@ -246,7 +288,7 @@ pub fn claude_line() {
     if plan.is_some() {
         // Nothing else of it is anyone's business, and nothing is written to the disk.
         let all: serde_json::Value = serde_json::from_str(&json).unwrap_or_default();
-        crate::win::tell_limits(&serde_json::json!({ "rate_limits": all["rate_limits"] }).to_string());
+        crate::win::tell(crate::win::LIMITS, &serde_json::json!({ "rate_limits": all["rate_limits"] }).to_string());
     }
     if let Ok(line) = std::fs::read_to_string(earlier_line()) {
         let bash = (std::env::var_os("MSYSTEM").is_some() || std::env::var_os("SHELL").is_some()).then(git_bash).flatten();
@@ -269,4 +311,27 @@ pub fn claude_line() {
         out += &format!(" · {} {:.0}%{left}", if w.length < 86400 { "5h" } else { "7d" }, ai.shown(w.used / 100.0) * 100.0);
     }
     println!("{out}");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn the_hooks_of_others_stay() {
+        let theirs = r#"{"model":"x","hooks":{"Stop":[{"hooks":[{"type":"command","command":"beep"}]}],"PreToolUse":[]}}"#;
+        let before: Settings = serde_json::from_str(theirs).unwrap();
+        let mut m = before.clone();
+        assert!(!has_hooks(&m));
+        for _ in 0..2 {
+            hook(&mut m, Path::new(r"C:\Program Files\smooth.exe"));
+            assert!(has_hooks(&m));
+            assert_eq!((m["hooks"]["Stop"].as_array().unwrap().len(), m["hooks"]["Interrupt"].as_array().unwrap().len()), (2, 1), "each once");
+        }
+        unhook(&mut m);
+        assert_eq!(m, before);
+        let mut m = Settings::new();
+        hook(&mut m, Path::new("smooth.exe"));
+        unhook(&mut m);
+        assert!(m.is_empty());
+    }
 }

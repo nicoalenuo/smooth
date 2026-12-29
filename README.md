@@ -142,6 +142,22 @@ else, unless you switch that off under *Notifications*. What you copy is not kep
 status line of Claude Code, which you can connect in the settings; Smooth never signs in anywhere for them. The pictures of
 people in notifications come from the list of notifications Windows keeps.
 
+## Showing what a script does
+
+Any program can put something that takes a while on the bar, next to copies and downloads:
+
+```
+smooth --activity "Backup"                       it goes on, nobody knows for how long
+smooth --activity "Backup" 40                    this many per cent
+smooth --activity "Backup" asks                  it needs you
+smooth --activity "Backup" done "3 files"        the pill says so (or: failed)
+smooth --activity "Backup" end                   gone without a word
+```
+
+What has the same name is one activity. A click on it leads to the window it was started from, and while you are looking at that window the pill
+says nothing. *Settings → AI limits → Claude Code → Connect* uses the same for every session of Claude Code on this computer: it shows which are at work,
+and says when one needs you or is done. Of what Claude Code hands over, only the name of the folder is shown, and nothing is kept.
+
 ## Known limits
 
 - Virtual desktops, Alt+Tab and Win+Tab stay with Windows.

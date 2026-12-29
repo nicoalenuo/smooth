@@ -31,6 +31,8 @@ const HELP: &str = "smooth [option]
   --restore     bring the Windows taskbar back
   --install     copy to your programs, with a shortcut
   --uninstall   remove that copy
+  --activity <name> [0-100 | asks | done | failed | end] [more]
+                show on the bar that something goes on, or what became of it
   --version";
 
 /// How long to wait for Explorer where there is nothing else to do.
@@ -40,7 +42,7 @@ fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).map_or("", |s| s.as_str());
     let first = arg(0);
-    if matches!(first, "--render" | "--help" | "-h" | "/?" | "--version") {
+    if matches!(first, "--render" | "--activity" | "--help" | "-h" | "/?" | "--version") {
         // A program without a console can still write to the one it was started from.
         let _ = unsafe { AttachConsole(ATTACH_PARENT_PROCESS) };
     }
@@ -72,7 +74,21 @@ fn main() {
         }
         "--install" => end(install::install()),
         "--uninstall" => end(install::uninstall()),
+        "--activity" => match smooth_core::activity::typed(&args[1..], util::parent()) {
+            Some(n) => tell(&n),
+            None => {
+                eprintln!("{HELP}");
+                std::process::exit(2);
+            }
+        },
         "--claude-statusline" => install::claude_line(),
+        install::HOOK => {
+            // Claude Code goes on whatever happens here.
+            let json = std::io::read_to_string(std::io::stdin()).unwrap_or_default();
+            if let Some(n) = smooth_core::activity::claude(&json, util::parent()) {
+                tell(&n);
+            }
+        }
         "--version" => println!("{} {}", smooth_core::APP, env!("CARGO_PKG_VERSION")),
         "--help" | "-h" | "/?" => println!("{HELP}"),
         other => {
@@ -80,6 +96,11 @@ fn main() {
             std::process::exit(2);
         }
     }
+}
+
+/// Without a running copy there is nobody to tell, and that is fine.
+fn tell(n: &smooth_core::activity::News) {
+    win::tell(win::ACTIVITY, &serde_json::to_string(n).unwrap_or_default());
 }
 
 fn run() {

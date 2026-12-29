@@ -157,6 +157,9 @@ const VIEWS: &[&str] = &[
     "pill-timer",
     "pill-timers",
     "pill-work",
+    "pill-activity",
+    "pill-asks",
+    "pill-done",
     "pill-use",
     "pill-used",
     "pill-notes",
@@ -424,6 +427,8 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 }
                 if i == Island::Work {
                     works(st);
+                    activities(st, &["Claude", "asks", "smooth"]);
+                    activities(st, &["Backup"]);
                 }
                 What::Widget(i)
             }
@@ -466,6 +471,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     }
                     "alarm" => st.alarm = Some(Hint { shows: g::TIMER.into(), text: tr("Time is up").into(), more: "10 min".into(), act: Act::AlarmStop, until: soon }),
                     "work" => works(st),
+                    "activity" => activities(st, &["Claude"]),
+                    "asks" => activities(st, &["Claude", "asks"]),
+                    "done" => st.hint = Some(Hint { shows: Shows::App("Notes".into()), text: tr("{} is done").replace("{}", "Claude"), more: "smooth".into(), act: Act::None, until: soon }),
                     "timer" => st.timers = vec![Timer { id: 1, total: 1500, ends: Instant::now() + Duration::from_secs(1112), paused: None, focus: true }],
                     "timers" => {
                         st.timers = [(1, 600, 95), (2, 5400, 4000)].map(|(id, total, left)| Timer { id, total, ends: Instant::now() + Duration::from_secs(left), paused: None, focus: false }).into()
@@ -484,7 +492,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                 }
                 What::Island(match mode {
                     "timer" | "timers" => Island::Timer,
-                    "work" => Island::Work,
+                    "work" | "activity" | "asks" => Island::Work,
                     "use" | "used" => Island::InUse,
                     "music" | "players" => Island::Music,
                     "note" | "notes" => Island::Notes,
@@ -507,6 +515,13 @@ fn batteries(st: &mut State) {
 /// Four windows that are busy with something.
 fn works(st: &mut State) {
     st.progress = [(1, Progress::Going(0.6)), (21, Progress::Paused(0.3)), (41, Progress::Failed(1.0)), (61, Progress::Busy)].into();
+}
+/// A program has told of something, with these words.
+fn activities(st: &mut State, words: &[&str]) {
+    let words: Vec<_> = words.iter().map(|w| w.to_string()).collect();
+    if let Some(n) = smooth_core::activity::typed(&words, 0) {
+        smooth_core::activity::hear(&mut st.activities, &n, 0);
+    }
 }
 /// The song on the bar, and what waits in two other apps.
 fn players(st: &mut State) -> Option<()> {

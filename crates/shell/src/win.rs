@@ -53,6 +53,8 @@ pub enum Ev {
     Call(Call),
     /// What Claude Code told its status line about the limits.
     Limits(String),
+    /// What a program is busy with, see `smooth_core::activity`.
+    Activity(String),
     /// Something dragged over a window; `None` when it leaves. The number: how many things we can keep.
     Drag(isize, Option<(i32, i32)>, usize),
     Drop(isize, Vec<String>, Option<String>),
@@ -237,10 +239,15 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             WM_COPYDATA => {
                 let c = &*(l.0 as *const COPYDATASTRUCT);
-                if c.dwData != LIMITS || c.lpData.is_null() || c.cbData > 65_536 {
+                let kind = match c.dwData {
+                    LIMITS => Ev::Limits,
+                    ACTIVITY => Ev::Activity,
+                    _ => return LRESULT(0),
+                };
+                if c.lpData.is_null() || c.cbData > 65_536 {
                     return LRESULT(0);
                 }
-                push(Ev::Limits(String::from_utf8_lossy(std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize)).into_owned()));
+                push(kind(String::from_utf8_lossy(std::slice::from_raw_parts(c.lpData as *const u8, c.cbData as usize)).into_owned()));
                 return LRESULT(1);
             }
             // ABN_FULLSCREENAPP and friends: look at the windows again.
@@ -281,14 +288,15 @@ pub fn register() -> Result<()> {
 fn home() -> HSTRING {
     smooth_platform::util::data_dir().as_os_str().into()
 }
-/// Marks the limits among the data that programs send each other.
-const LIMITS: usize = 0x534D_4C54;
-/// Hand the limits to the instance that is running, if there is one.
-pub fn tell_limits(json: &str) -> bool {
-    unsafe { FindWindowW(HOST, &home()) }.is_ok_and(|h| tell(h, json))
+/// Mark the limits, and what a program is busy with, among the data that programs send each other.
+pub const LIMITS: usize = 0x534D_4C54;
+pub const ACTIVITY: usize = 0x534D_4143;
+/// Hand one of those to the instance that is running, if there is one.
+pub fn tell(kind: usize, json: &str) -> bool {
+    unsafe { FindWindowW(HOST, &home()) }.is_ok_and(|h| hand(h, kind, json))
 }
-fn tell(h: HWND, json: &str) -> bool {
-    let c = COPYDATASTRUCT { dwData: LIMITS, cbData: json.len() as u32, lpData: json.as_ptr() as _ };
+fn hand(h: HWND, kind: usize, json: &str) -> bool {
+    let c = COPYDATASTRUCT { dwData: kind, cbData: json.len() as u32, lpData: json.as_ptr() as _ };
     let mut taken = 0;
     unsafe { SendMessageTimeoutW(h, WM_COPYDATA, WPARAM(0), LPARAM(&c as *const _ as _), SMTO_ABORTIFHUNG, 1000, Some(&mut taken)) };
     taken == 1
@@ -297,9 +305,10 @@ fn tell(h: HWND, json: &str) -> bool {
 fn others_are_heard_and_answered() {
     register().unwrap();
     let h = host().unwrap();
-    // The limits arrive without a file.
-    assert!(tell(hwnd(h), r#"{"rate_limits":{}}"#));
-    assert!(std::iter::from_fn(next).any(|e| e == Ev::Limits(r#"{"rate_limits":{}}"#.into())));
+    // Both arrive without a file, and nothing else does.
+    assert!(hand(hwnd(h), LIMITS, "{}") && hand(hwnd(h), ACTIVITY, "[]") && !hand(hwnd(h), 1, "{}"));
+    let came: Vec<_> = std::iter::from_fn(next).filter(|e| matches!(e, Ev::Limits(_) | Ev::Activity(_))).collect();
+    assert_eq!(came, [Ev::Limits("{}".into()), Ev::Activity("[]".into())]);
     // A minimised window goes to its icon.
     homes(HashMap::from([(7, [10, 20, 30, 40])]));
     let ask = |window: isize| {

@@ -1,5 +1,6 @@
 //! Everything the interface can show, and everything it can ask for.
 use smooth_compose::Bitmap;
+use smooth_core::activity::{Activity, Step};
 use smooth_core::color::{Color, Palette};
 use smooth_core::config::{AppsOn, Card, Config, Island, Switch};
 use smooth_core::date::Date;
@@ -196,6 +197,8 @@ pub enum Act {
     /// Both with the number of the timer.
     TimerPause(u64),
     TimerStop(u64),
+    /// Show no more of what a program has told, by its id.
+    ActivityEnd(String),
     AlarmStop,
     Tab(Tab),
     StashCopy(u64),
@@ -325,13 +328,14 @@ impl Toast {
 }
 
 /// The picture of something that has just happened.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq)]
 pub enum Shows {
     Glyph(char),
     /// The cover of the song on the bar.
     Cover,
     /// Something in the stash, by its number.
     Kept(u64),
+    App(String),
 }
 impl From<char> for Shows {
     fn from(glyph: char) -> Shows {
@@ -392,6 +396,32 @@ pub enum TownSearch {
     Failed,
 }
 
+/// Something in progress: what a window shows on its button, or what a program has told.
+#[derive(Clone, Debug)]
+pub struct Work {
+    pub name: String,
+    pub more: String,
+    pub progress: Progress,
+    /// How far it is, if anybody knows.
+    pub at: Option<f32>,
+    pub asks: bool,
+    /// Whose picture it has; nothing for none.
+    pub app: String,
+    /// What a click leads to, or 0.
+    pub window: isize,
+    /// What it is called among those that programs have told.
+    pub id: Option<String>,
+}
+impl Work {
+    pub fn icon(&self) -> IconRef {
+        if self.app.is_empty() {
+            IconRef::Glyph(crate::ui::g::SPEED)
+        } else {
+            IconRef::App(self.app.clone())
+        }
+    }
+}
+
 pub struct State {
     pub cfg: Config,
     pub look: os::util::SystemLook,
@@ -415,6 +445,8 @@ pub struct State {
     pub attention: HashSet<isize>,
     /// What windows are busy with, and the small pictures programs put on their icons, the newest last.
     pub progress: HashMap<isize, Progress>,
+    /// What programs have told that they are busy with.
+    pub activities: Vec<Activity>,
     pub signs: Vec<(isize, Rc<Bitmap>)>,
     pub tasks: Vec<Task>,
     pub order: Vec<String>,
@@ -533,6 +565,7 @@ impl State {
             active: 0,
             attention: Default::default(),
             progress: Default::default(),
+            activities: vec![],
             signs: vec![],
             tasks: vec![],
             order: vec![],
@@ -785,11 +818,33 @@ impl State {
     pub fn timer(&self) -> Option<&Timer> {
         self.timers.iter().min_by_key(|t| (t.paused.is_some(), t.left()))
     }
-    /// The windows that say how far something is, first what will be done first.
-    pub fn works(&self) -> Vec<(isize, Progress)> {
-        let mut all: Vec<_> = self.progress.iter().filter(|(h, p)| p.value().is_some() && self.owner.contains_key(h)).map(|(h, p)| (*h, *p)).collect();
-        let left = |p: &Progress| (!matches!(p, Progress::Going(_)), 1.0 - p.value().unwrap_or(0.0));
-        all.sort_by(|a, b| left(&a.1).partial_cmp(&left(&b.1)).unwrap_or(std::cmp::Ordering::Equal).then(a.0.cmp(&b.0)));
+    /// The windows that say how far something is.
+    fn working(&self) -> impl Iterator<Item = (isize, Progress)> + '_ {
+        self.progress.iter().filter(|(h, p)| p.value().is_some() && self.owner.contains_key(h)).map(|(h, p)| (*h, *p))
+    }
+    /// All that is in progress: first what waits for the user, then what will be done first, and at the end what nobody knows
+    /// how long it takes.
+    pub fn works(&self) -> Vec<Work> {
+        let windows = self.working().map(|(h, p)| {
+            let name = self.window_app(h);
+            // Some windows only repeat their name there, or how far they are.
+            let told = |t: &&str| *t != name && !t.starts_with(|c: char| c.is_ascii_digit());
+            let more = self.wins.iter().find(|w| w.hwnd == h).map(|w| w.title.as_str()).filter(told).unwrap_or("").to_string();
+            Work { more, progress: p, at: p.value(), asks: false, app: self.owner.get(&h).cloned().unwrap_or_default(), window: h, id: None, name }
+        });
+        let told = self.activities.iter().map(|a| Work {
+            name: a.name.clone(),
+            more: a.more.clone(),
+            progress: a.progress(),
+            at: if let Step::Going(v) = a.step { Some(v) } else { None },
+            asks: a.step == Step::Asks,
+            app: a.app.clone(),
+            window: a.window,
+            id: Some(a.id.clone()),
+        });
+        let mut all: Vec<_> = windows.chain(told).collect();
+        let left = |w: &Work| (!w.asks, w.at.is_none(), !matches!(w.progress, Progress::Going(_)), 1.0 - w.at.unwrap_or(0.0));
+        all.sort_by(|a, b| left(a).partial_cmp(&left(b)).unwrap_or(std::cmp::Ordering::Equal).then_with(|| (a.window, &a.id).cmp(&(b.window, &b.id))));
         all
     }
     /// Does a program want the user?
@@ -807,7 +862,7 @@ impl State {
             Island::Music => self.track.is_some(),
             Island::InUse => !self.in_use.microphone.is_empty() || !self.in_use.camera.is_empty(),
             Island::Timer => !self.timers.is_empty(),
-            Island::Work => !self.works().is_empty(),
+            Island::Work => !self.activities.is_empty() || self.working().next().is_some(),
             Island::Notes => self.cfg.home.notifications && self.unread() > 0,
             Island::Batteries => self.cfg.bar.batteries && self.charged().next().is_some(),
             _ => false,
@@ -888,7 +943,11 @@ mod tests {
         st.progress = [(1, Progress::Going(0.2)), (2, Progress::Going(0.9)), (3, Progress::Paused(0.95)), (4, Progress::Busy), (5, Progress::Going(0.5))].into();
         assert!(st.works().is_empty(), "nobody knows whose windows these are");
         st.owner = (1..5).map(|h| (h, "x".to_string())).collect();
-        assert_eq!(st.works().iter().map(|w| w.0).collect::<Vec<_>>(), [2, 1, 3]);
+        assert_eq!(st.works().iter().map(|w| w.window).collect::<Vec<_>>(), [2, 1, 3]);
+        for args in [["Backup", ""], ["Build", "asks"], ["Upload", "95"]] {
+            smooth_core::activity::hear(&mut st.activities, &smooth_core::activity::typed(&args.map(String::from), 0).unwrap(), 0);
+        }
+        assert_eq!(st.works().iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["Build", "Upload", "x", "x", "x", "Backup"]);
         assert_eq!(st.ongoing(), [Island::Work]);
     }
     #[test]

@@ -223,6 +223,12 @@ Plan limits are read, never asked for. `core/usage.rs` turns each source into th
 line. The same account from two sources is one account, with the newer numbers. An
 account T3 Code has not refreshed for a day longer than the others is a leftover and is not shown. Numbers, bars and rings say what is left, unless the settings ask for what is used.
 
+What takes a while comes from three places and is one list (`State::works`): the progress programs show on their taskbar buttons, the
+windows in which Explorer copies, and what programs tell with `smooth --activity`. That last one hands a few words to the running copy in a `WM_COPYDATA` and
+ends; without a running copy nothing happens. The window it belongs to is found through the programs that started it. An activity ends when it says
+so, and what Claude Code told also when that process is gone, which is looked at once a minute while there is something to look at. The hooks of
+Claude Code are asynchronous, so it never waits for them.
+
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
 `wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. If that ever stops working, the icon of the app
 is shown instead.

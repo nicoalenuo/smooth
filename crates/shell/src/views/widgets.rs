@@ -141,7 +141,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
     }
 }
 
-/// What programs are busy with, one row for each window.
+/// What programs are busy with, one row for each.
 fn works_height(st: &State) -> f32 {
     match st.works().len() {
         0 => super::home::EMPTY,
@@ -157,18 +157,28 @@ fn works_slack(st: &State) -> f32 {
 }
 fn works(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    for (h, p) in st.works() {
-        let (r, name, id) = (Ui::next_row(&mut a), st.window_app(h), st.owner.get(&h).cloned().unwrap_or_default());
-        // Some windows only repeat their name there, or how far they are.
-        let told = |t: &&str| *t != name && !t.starts_with(|c: char| c.is_ascii_digit());
-        let title = st.wins.iter().find(|w| w.hwnd == h).map(|w| w.title.as_str()).filter(told).unwrap_or("");
-        let (v, col) = progress(&c, p);
-        let s = ui.spot(r, &name, ROUND, Act::Window(h));
-        s.detail = percent(v);
-        s.alt = Act::Open(What::Menu(Menu::App(id.clone())));
-        let mut end = ui.row(r, Sign::Picture(&IconRef::App(id)), &name, (title, c.dim), 140.0).1;
-        ui.right(&percent(v), end.cut_right(40.0), font::SMALL, 400, c.dim);
-        ui.bar(end, v, col, c.track);
+    for w in st.works() {
+        let r = Ui::next_row(&mut a);
+        let says = w.at.map_or(if w.asks { tr("Needs you").to_string() } else { String::new() }, percent);
+        let s = ui.spot(r, &w.name, ROUND, if w.window == 0 { Act::None } else { Act::Window(w.window) });
+        s.detail = format!("{} {says}", w.more).trim().to_string();
+        if w.id.is_none() {
+            s.alt = Act::Open(What::Menu(Menu::App(w.app.clone())));
+        }
+        let mut end = ui.row(r, Sign::Picture(&w.icon()), &w.name, (&w.more, c.dim), 140.0).1;
+        if let Some(id) = w.id {
+            // A program that has ended without a word leaves it to the user.
+            end.w += space::OUT;
+            ui.icon_button(end.cut_right(space::KEY).center(space::KEY, space::KEY), g::CLOSE, tr("Dismiss"), Act::ActivityEnd(id));
+        }
+        let (v, col) = progress(&c, w.progress);
+        match w.at {
+            Some(_) => {
+                ui.right(&says, end.cut_right(40.0), font::SMALL, 400, c.dim);
+                ui.bar(end, v, col, c.track);
+            }
+            None => ui.right(&says, end, font::SMALL, 400, col),
+        }
     }
 }
 

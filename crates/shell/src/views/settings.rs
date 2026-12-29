@@ -381,7 +381,7 @@ fn rows(l: &mut List, p: Page) {
             if st.claude_ready {
                 l.row("Claude Code", tr("Connected: limits update while you use it"), 0.0);
             } else {
-                l.button("Claude Code", tr("Reads your limits from its status line, never your account"), tr("Connect"), Act::ClaudeSetup);
+                l.button("Claude Code", tr("Shows your limits, and says when it needs you or is done"), tr("Connect"), Act::ClaudeSetup);
             }
             if !st.accounts.is_empty() {
                 l.section(tr("Accounts"));
