@@ -157,6 +157,12 @@ pub fn answer(xml: &str, button: Option<&str>, text: &str) -> Option<Answer> {
         _ => Some(Answer::Tell(to, if button.is_some() { inputs(xml, text) } else { vec![] })),
     }
 }
+/// How a program made with Electron, such as Discord, is told which of its notifications was clicked. It rarely writes
+/// anything about that into them, but remembers where each leads by its name. It takes the words apart at these signs, so a
+/// name with one of them would not arrive whole.
+pub fn click_on(name: &str) -> Option<String> {
+    (!name.is_empty() && !name.contains(['&', '='])).then(|| format!("type=click&tag={name}"))
+}
 /// Every field and list to choose from has a value. Only the first field is ever shown, see `offer`.
 fn inputs(xml: &str, text: &str) -> Vec<(String, String)> {
     let mut text = Some(text);
@@ -345,6 +351,11 @@ mod tests {
         // Without the program there is nobody to read an answer.
         assert_eq!(later(chat, false), Offer { buttons: vec!["Site".into()], ..Default::default() });
         assert_eq!(later(r#"<toast><actions><input id="r" type="text"/></actions></toast>"#, true), Offer::default());
+    }
+    #[test]
+    fn a_click_is_told_by_name() {
+        assert_eq!(click_on("n#https://a.b#07").as_deref(), Some("type=click&tag=n#https://a.b#07"));
+        assert_eq!(["", "a&type=reply", "a=b"].map(click_on), [None, None, None]);
     }
     #[test]
     fn knows_how_long_it_stays() {

@@ -9,6 +9,7 @@ use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::time::Duration;
 use windows::core::*;
 use windows::Win32::System::Com::{CoAllowSetForegroundWindow, CoCreateInstance, CLSCTX_LOCAL_SERVER};
+use windows::Win32::System::Registry::HKEY_CURRENT_USER;
 use windows::Win32::UI::Notifications::{INotificationActivationCallback, NOTIFICATION_USER_INPUT_DATA};
 use windows::UI::Notifications::Management::*;
 use windows::UI::Notifications::*;
@@ -51,14 +52,23 @@ const SOON: Duration = Duration::from_millis(1500);
 fn list() -> Option<Db> {
     Db::open(&folder()?.join("wpndatabase.db"))
 }
-/// Its original text, who sent it and when.
-fn one(db: &Db, id: u32) -> Option<Option<[String; 3]>> {
-    const ONE: &CStr = c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
+/// Its original text, who sent it, when, and the name it has there.
+fn one(db: &Db, id: u32) -> Option<Option<[String; 4]>> {
+    const ONE: &CStr =
+        c"SELECT n.Payload, h.PrimaryId, n.ArrivalTime, n.Tag FROM Notification n JOIN NotificationHandler h ON h.RecordId = n.HandlerId WHERE n.Id = ?1 ORDER BY n.ArrivalTime DESC LIMIT 1";
     Some(db.rows(ONE, id as i64)?.pop().and_then(|r| r.try_into().ok()))
 }
 /// What it comes down to when somebody does something with a notification in the list. See `toast::answer`.
 pub fn answer(id: u32, button: Option<&str>, text: &str) -> Option<Answer> {
-    toast::answer(&one(&list()?, id)??[0], button, text)
+    let [xml, sender, _, name] = one(&list()?, id)??;
+    Some(match toast::answer(&xml, button, text)? {
+        Answer::Tell(to, with) if button.is_none() && to.is_empty() && crate::apps::activator(&sender).is_some_and(|c| by_name(&c)) => Answer::Tell(toast::click_on(&name).unwrap_or_default(), with),
+        a => a,
+    })
+}
+/// Does this program go by the names of its notifications? Electron writes this about each that it registers.
+fn by_name(whom: &GUID) -> bool {
+    crate::util::reg_text(HKEY_CURRENT_USER, &format!(r"Software\Classes\CLSID\{{{whom:?}}}"), "").is_some_and(|name| name == "Electron Notification Activator")
 }
 /// Tell the program that sent a notification what was done with it, the way Windows does. It is started if need be, so
 /// this may take a while. `false`: there is nobody to tell.
@@ -84,7 +94,7 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
     let db = list()?;
     let mut out = vec![];
     for id in ids {
-        let Some([xml, sender, at]) = one(&db, *id)? else { continue };
+        let Some([xml, sender, at, _]) = one(&db, *id)? else { continue };
         let (mut lines, offer) = (lines(&xml), offer(&xml));
         let later = if offer == Offer::default() { Offer::default() } else { later(&xml, crate::apps::activator(&sender).is_some()) };
         let title = if lines.is_empty() { String::new() } else { lines.remove(0) };
