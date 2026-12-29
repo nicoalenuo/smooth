@@ -143,8 +143,47 @@ pub fn hide() {
 /// Tell the taskbar to hide itself, unless it does so already: it comes out for a moment when it is told.
 fn tuck_away() {
     if state() & ABS_AUTOHIDE == 0 {
+        let places = places();
         set_state(ABS_AUTOHIDE);
         cover();
+        places.into_iter().for_each(|(m, bar)| free(m, bar));
+    }
+}
+/// Where the taskbars are, and on which monitor.
+fn places() -> Vec<(HMONITOR, RECT)> {
+    let place = |h: HWND| unsafe {
+        let mut r = RECT::default();
+        GetWindowRect(h, &mut r).ok()?;
+        Some((MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST), r))
+    };
+    explorer_bars().into_iter().filter_map(place).collect()
+}
+/// Let windows have the strip a taskbar was in. Explorer does so itself when it was at the bottom, and only then.
+fn free(m: HMONITOR, bar: RECT) {
+    let area = || unsafe {
+        let mut i = MONITORINFO { cbSize: size_of::<MONITORINFO>() as u32, ..Default::default() };
+        GetMonitorInfoW(m, &mut i).as_bool().then_some((i.rcWork, without(i.rcMonitor, i.rcWork, bar)))
+    };
+    let taken = || area().is_some_and(|(is, wanted)| is != wanted);
+    if !taken() {
+        return;
+    }
+    // It may still be about to.
+    std::thread::sleep(Duration::from_millis(100));
+    if let Some((_, mut wanted)) = area().filter(|a| a.0 != a.1) {
+        unsafe {
+            let _ = SystemParametersInfoW(SPI_SETWORKAREA, 0, Some(&mut wanted as *mut _ as _), SPIF_SENDCHANGE);
+        }
+    }
+}
+/// The part of a monitor that windows can use, without the strip on the side where `bar` is.
+fn without(all: RECT, work: RECT, bar: RECT) -> RECT {
+    let first = |a: i32, b: i32, from: i32, to: i32| a + b < from + to;
+    match (bar.bottom - bar.top > bar.right - bar.left, first(bar.left, bar.right, all.left, all.right), first(bar.top, bar.bottom, all.top, all.bottom)) {
+        (true, true, _) => RECT { left: all.left, ..work },
+        (true, false, _) => RECT { right: all.right, ..work },
+        (false, _, true) => RECT { top: all.top, ..work },
+        (false, _, false) => RECT { bottom: all.bottom, ..work },
     }
 }
 /// Hide what Explorer has shown again.
@@ -286,6 +325,16 @@ pub fn place(args: &[String]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_taskbar_leaves_nothing_behind_on_any_side() {
+        let r = |left, top, right, bottom| RECT { left, top, right, bottom };
+        let all = r(2560, 0, 4480, 1080);
+        // Its place, and what it leaves to the windows. Something else has a strip of its own at the bottom, or at the top.
+        for (bar, work) in [(r(2560, 0, 4480, 48), r(2560, 48, 4480, 1000)), (r(2560, 0, 2622, 1080), r(2622, 0, 4480, 1000)), (r(4418, 0, 4480, 1080), r(2560, 0, 4418, 1000))] {
+            assert_eq!(without(all, work, bar), r(2560, 0, 4480, 1000));
+        }
+        assert_eq!(without(all, r(2560, 56, 4480, 1032), r(2560, 1032, 4480, 1080)), r(2560, 56, 4480, 1080));
+    }
     #[test]
     fn nobody_waits_for_an_explorer_that_does_not_answer() {
         let (tx, rx) = channel::<()>();

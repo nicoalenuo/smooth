@@ -196,9 +196,28 @@ pub fn menu_open() -> bool {
     }
     false
 }
-/// Is this window seen, and does it stay above the others, as menus that programs draw themselves do?
-pub fn floats(h: isize) -> bool {
-    unsafe { IsWindowVisible(hwnd(h)).as_bool() && GetWindowLongPtrW(hwnd(h), GWL_EXSTYLE) as u32 & WS_EX_TOPMOST.0 != 0 }
+/// Does this window belong to a program, or to one that it has started? Some leave their menus to a helper.
+pub fn belongs(h: isize, to: u32) -> bool {
+    let own = pid(hwnd(h));
+    // The desktop has started nearly everything.
+    own == to || !is_shell(to) && crate::util::started_by(own, to)
+}
+/// Is this window seen, and not the desktop?
+pub fn shown(h: isize) -> bool {
+    unsafe { IsWindowVisible(hwnd(h)).as_bool() && !is_desktop(hwnd(h)) }
+}
+fn is_desktop(h: HWND) -> bool {
+    matches!(class(h).as_str(), "Progman" | "WorkerW")
+}
+/// Is the desktop in front of this window? "Show desktop" does that to those that cannot be minimised.
+pub fn behind_desktop(h: isize) -> bool {
+    let above = |h: &HWND| unsafe { GetWindow(*h, GW_HWNDPREV) }.ok().filter(|h| !h.is_invalid());
+    // The order may change meanwhile, so this has an end of its own.
+    std::iter::successors(Some(hwnd(h)), above).skip(1).take(5000).any(|h| unsafe { IsWindowVisible(h) }.as_bool() && is_desktop(h))
+}
+/// Is this the start menu of Windows, or the search that belongs to it?
+pub fn start_menu(h: isize) -> bool {
+    process_path(pid(hwnd(h))).is_some_and(|p| ["startmenuexperiencehost", "searchhost"].contains(&file_stem(&p).to_lowercase().as_str()))
 }
 pub fn activate(h: isize) {
     unsafe {

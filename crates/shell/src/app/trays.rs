@@ -52,7 +52,7 @@ impl App {
         let front = wins::foreground();
         let foreground = if front == menu.input {
             Foreground::Panel
-        } else if wins::pid(util::hwnd(front)) == menu.pid {
+        } else if wins::belongs(front, menu.pid) {
             Foreground::Owner
         } else {
             Foreground::Elsewhere

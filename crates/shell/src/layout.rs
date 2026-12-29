@@ -9,8 +9,8 @@ use smooth_core::{rect, Rect};
 
 pub const GAP: f32 = 8.0;
 pub const MARGIN: f32 = 8.0;
-/// The strip kept free for the bar.
-pub const STRIP: f32 = bar::H + MARGIN * 2.0 - 4.0;
+/// The strip kept free for the bar, with as much between it and the windows as between it and the edge.
+pub const STRIP: f32 = bar::H + MARGIN * 2.0;
 
 /// The part of the edge that brings a hidden bar back, on a screen this wide: the middle half. What windows have in
 /// their corners, such as the button that closes them, stays out of it.

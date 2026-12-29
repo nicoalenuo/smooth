@@ -325,7 +325,7 @@ impl Overlay {
     }
     /// The part of the monitor the bar needs, down to the edge: `left, top, right, bottom`.
     pub fn area(&self, st: &State) -> (i32, i32, i32, i32) {
-        let (m, h) = (&self.m, ((layout::STRIP + 4.0 - layout::MARGIN) * self.scale).round() as i32);
+        let (m, h) = (&self.m, ((layout::STRIP - layout::MARGIN) * self.scale).round() as i32);
         match st.cfg.bar.edge {
             Edge::Bottom => (m.x, m.y + m.h - h, m.x + m.w, m.y + m.h),
             Edge::Top => (m.x, m.y, m.x + m.w, m.y + h),
@@ -931,10 +931,23 @@ impl Overlay {
         let (left, right) = layout::calling(self.m.w);
         (left..right).contains(&x)
     }
-    /// Is this place on the desktop at a notification, or between two of them?
-    pub fn among(&self, (x, y): (i32, i32)) -> bool {
+    /// Is this place on the desktop at something that is shown, or on the way from there to the edge or to what is next to it?
+    pub fn among(&self, st: &State, (x, y): (i32, i32)) -> bool {
         let (x, y) = self.point(x - self.m.x, y - self.m.y);
-        layout::among(self.notes.iter().map(|n| n.1.rect), x, y)
+        let islands = self.bar.iter().filter(|b| self.side.shows(b.0)).flat_map(|b| [b.1.rect, self.to_the_edge(st, &b.1)]);
+        // Icons grow a little out of theirs.
+        islands.map(|r| r.inset(-layout::GAP, -2.0 * layout::GAP)).any(|r| r.contains(x, y)) || layout::among(self.notes.iter().map(|n| n.1.rect), x, y)
+    }
+    /// Where windows go when they are minimised: to the icon of their app. The flag: they are on this screen.
+    pub fn homes<'a>(&'a self, st: &'a State) -> impl Iterator<Item = (bool, isize, win::Home)> + 'a {
+        let apps = self.surface(Slot::Bar(Island::Apps));
+        apps.into_iter().flat_map(move |a| {
+            a.page.out.sprites.iter().flat_map(move |s| {
+                let r = px(s.r.offset(a.rect.x, a.rect.y), self.scale).offset(self.m.x as f32, self.m.y as f32);
+                let home = [r.x, r.y, r.right(), r.bottom()].map(|v| v as i16);
+                st.windows_on(&s.key, self.m.id).into_iter().map(move |w| (w.monitor == self.m.id, w.hwnd, home))
+            })
+        })
     }
     /// An island or a notification rises to meet the pointer.
     pub fn lift(&self, st: &State, slot: Slot, up: bool, motion: Motion) {

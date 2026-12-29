@@ -318,8 +318,8 @@ pub fn thread(name: &str, f: impl FnOnce() + Send + 'static) {
     }
 }
 
-/// The programs running from a file of this name: the number of each, and of the one that started it.
-pub fn running(file: &str) -> Vec<(u32, u32)> {
+/// All that is running: the number of each program, of the one that started it, and the name of its file.
+fn programs() -> Vec<(u32, u32, String)> {
     use windows::Win32::System::Diagnostics::ToolHelp::*;
     let mut out = vec![];
     unsafe {
@@ -327,14 +327,22 @@ pub fn running(file: &str) -> Vec<(u32, u32)> {
         let mut p = PROCESSENTRY32W { dwSize: size_of::<PROCESSENTRY32W>() as u32, ..Default::default() };
         let mut more = Process32FirstW(s, &mut p).is_ok();
         while more {
-            if text(&p.szExeFile).eq_ignore_ascii_case(file) {
-                out.push((p.th32ProcessID, p.th32ParentProcessID));
-            }
+            out.push((p.th32ProcessID, p.th32ParentProcessID, text(&p.szExeFile)));
             more = Process32NextW(s, &mut p).is_ok();
         }
         let _ = CloseHandle(s);
     }
     out
+}
+/// The programs running from a file of this name: the number of each, and of the one that started it.
+pub fn running(file: &str) -> Vec<(u32, u32)> {
+    programs().into_iter().filter(|p| p.2.eq_ignore_ascii_case(file)).map(|p| (p.0, p.1)).collect()
+}
+/// Was this program started by that one, directly or by another that was?
+pub fn started_by(pid: u32, by: u32) -> bool {
+    let all = programs();
+    // Numbers are used again, so there could be a circle.
+    std::iter::successors(Some(pid), |p| all.iter().find(|a| a.0 == *p).map(|a| a.1)).skip(1).take(8).any(|p| p == by)
 }
 pub fn process_path(pid: u32) -> Option<String> {
     unsafe {

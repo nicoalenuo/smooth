@@ -2,7 +2,7 @@
 //! reads it later, so nothing is ever called back in the middle of something else.
 use smooth_platform::util::{hwnd, id};
 use std::cell::{Cell, RefCell};
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use windows::core::*;
 use windows::Win32::Foundation::*;
 use windows::Win32::Graphics::Gdi::*;
@@ -72,8 +72,23 @@ thread_local! {
     static HIGH: Cell<u16> = const { Cell::new(0) };
     static CALLED: Cell<bool> = const { Cell::new(false) };
     static WATCHED: Cell<isize> = const { Cell::new(0) };
+    static HOMES: RefCell<HashMap<isize, Home>> = RefCell::default();
     static IDS: Cell<[u32; 3]> = const { Cell::new([0; 3]) };
 }
+
+/// Where a window goes when it is minimised, on the desktop: left, top, right, bottom.
+pub type Home = [i16; 4];
+/// Windows waits for the answer, so it has to be known before it asks.
+pub fn homes(all: HashMap<isize, Home>) {
+    HOMES.set(all);
+}
+/// What comes with HSHELL_GETMINRECT.
+#[repr(C)]
+struct Asked {
+    window: HWND,
+    home: Home,
+}
+const GET_HOME: usize = 5;
 
 pub const WAKE: u32 = WM_APP + 1;
 /// Callback of the reserved strips.
@@ -230,6 +245,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
             }
             // ABN_FULLSCREENAPP and friends: look at the windows again.
             STRIP => push(Ev::Shell(4, 0)),
+            _ if m == shell && shell != 0 && w.0 == GET_HOME && l.0 != 0 => {
+                let asked = &mut *(l.0 as *mut Asked);
+                let Some(home) = HOMES.with_borrow(|all| all.get(&id(asked.window)).copied()) else { return LRESULT(0) };
+                asked.home = home;
+                return LRESULT(1);
+            }
             _ if m == shell && shell != 0 => push(Ev::Shell(w.0 as u32, l.0)),
             _ if m == explorer && explorer != 0 => push(Ev::Explorer),
             _ if m == call && call != 0 => push(Ev::Call(if w.0 == Call::Quit as usize { Call::Quit } else { Call::Show })),
@@ -273,11 +294,21 @@ fn tell(h: HWND, json: &str) -> bool {
     taken == 1
 }
 #[test]
-fn limits_arrive_without_a_file() {
+fn others_are_heard_and_answered() {
     register().unwrap();
     let h = host().unwrap();
+    // The limits arrive without a file.
     assert!(tell(hwnd(h), r#"{"rate_limits":{}}"#));
     assert!(std::iter::from_fn(next).any(|e| e == Ev::Limits(r#"{"rate_limits":{}}"#.into())));
+    // A minimised window goes to its icon.
+    homes(HashMap::from([(7, [10, 20, 30, 40])]));
+    let ask = |window: isize| {
+        let mut q = Asked { window: hwnd(window), home: [1; 4] };
+        let known = unsafe { SendMessageW(hwnd(h), IDS.get()[0], Some(WPARAM(GET_HOME)), Some(LPARAM(&mut q as *mut _ as isize))) };
+        (known.0, q.home)
+    };
+    assert_eq!(ask(7), (1, [10, 20, 30, 40]));
+    assert_eq!(ask(8), (0, [1; 4]), "it goes where Windows wants it");
     destroy(h);
 }
 /// The window that hears about the system. Never shown.
@@ -298,14 +329,16 @@ pub fn host() -> Result<isize> {
 }
 
 /// A pair of windows covering one screen: one that shows things and lets every click through,
-/// and one that is invisible and takes the clicks, but only where something is shown.
+/// and one that is invisible and takes the clicks, but only where something is shown. That one has the keyboard while a
+/// panel is open. A window in front that is as large as the screen is taken for a game by programs that rest
+/// meanwhile, such as moving wallpapers, so it is a little smaller.
 pub fn pair(x: i32, y: i32, w: i32, h: i32) -> Result<(isize, isize)> {
     unsafe {
         let hi = GetModuleHandleW(None)?;
         let common = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE | WS_EX_TOPMOST;
         let show = CreateWindowExW(common | WS_EX_TRANSPARENT | WS_EX_LAYERED, CLASS, w!(""), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None)?;
         let _ = SetLayeredWindowAttributes(show, COLORREF(0), 255, LWA_ALPHA);
-        let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, w, h, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
+        let input = CreateWindowExW(common, CLASS, &HSTRING::from(smooth_core::APP), WS_POPUP, x, y, w - 1, h, None, None, Some(hi.into()), None).inspect_err(|_| destroy(id(show)))?;
         SetWindowRgn(input, Some(CreateRectRgn(0, 0, 0, 0)), false);
         for h in [show, input] {
             // They cover the screen, but are nothing in full screen. Windows would hold back all notifications, and it only

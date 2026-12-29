@@ -501,6 +501,10 @@ impl App {
         }
         self.check_focus();
         self.demand();
+        // The bar on their own screen comes last, and that is the one that counts.
+        let mut homes: Vec<_> = self.screens.iter().flat_map(|s| s.homes(&self.st)).collect();
+        homes.sort_by_key(|h| h.0);
+        win::homes(homes.into_iter().map(|h| (h.1, h.2)).collect());
         crate::uia::publish(self);
     }
 
@@ -940,7 +944,14 @@ impl App {
                 self.still_at_edge();
                 self.after(Tick::Windows, 40);
             }
-            wins::Change::Foreground => self.tray_foreground(false),
+            wins::Change::Foreground => {
+                self.tray_foreground(false);
+                self.after(Tick::Look, 60);
+                // The key does not get to us from a program with more rights than ours, and Windows answers it.
+                if keys::WIN.load(Relaxed) && wins::start_menu(wins::foreground()) {
+                    self.key(keys::Key::Win);
+                }
+            }
             wins::Change::Moved => self.after(Tick::Look, 60),
             wins::Change::Taskbar => {
                 taskbar::cover();
@@ -1110,19 +1121,20 @@ impl App {
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
         for s in &self.screens {
-            let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st));
+            let reaches = |w: &wins::Win| !w.minimized && wins::reaches(w.hwnd, s.m.id, s.area(&self.st)) && !wins::behind_desktop(w.hwnd);
             if self.st.cfg.bar.hide == Hide::Covered && self.st.wins.iter().any(reaches) {
                 self.reached.push(s.m.id);
             }
             // What is in front on that screen decides, not only what has the keyboard.
             let top = self.st.wins.iter().find(|w| w.monitor == s.m.id && !w.minimized).map(|w| w.hwnd);
-            if [Some(front), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id)) {
+            if [Some(front), top].into_iter().flatten().any(|h| wins::fullscreen(h) == Some(s.m.id) && !wins::behind_desktop(h)) {
                 covered.push(s.m.id);
             }
         }
         if let Some(m) = self.revealed {
-            // Shown by the pointer at the edge; hidden again once the pointer is elsewhere.
-            let near = !covered.contains(&m) && self.screens.iter().any(|s| s.m.id == m && self.near(s));
+            // Shown by the pointer at the edge; hidden again once the pointer is elsewhere, or something has just gone full screen.
+            let fresh = covered.contains(&m) && !self.covered.contains(&m);
+            let near = !fresh && self.screens.iter().any(|s| s.m.id == m && self.near(s));
             let busy = self.panel_in_use() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.tray_shows();
             if !near && !busy {
                 self.revealed = None;
@@ -1150,8 +1162,8 @@ impl App {
         let Some((_, pid)) = self.tray_used else { return false };
         let front = wins::foreground();
         // Some programs draw their menus themselves; their ordinary windows are in the list.
-        let own = wins::pid(util::hwnd(front)) == pid && wins::floats(front) && !self.st.wins.iter().any(|w| w.hwnd == front);
-        own || wins::menu_open()
+        let own = || wins::shown(front) && !self.st.wins.iter().any(|w| w.hwnd == front) && wins::belongs(front, pid);
+        wins::menu_open() || own()
     }
     /// The same, or it may be about to.
     fn tray_shows(&mut self) -> bool {
@@ -1244,9 +1256,9 @@ impl App {
             self.after(Tick::Dropped, 250);
         }
     }
-    /// Is the pointer where it keeps the bar on show? Notifications reach further into the screen than the bar.
+    /// Is the pointer where it keeps the bar on show: at something of it, or still at the edge that has called it?
     fn near(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) < 80.0 * s.scale || s.among(util::cursor()))
+        self.at_edge(s) || self.depth(s).is_some() && s.among(&self.st, util::cursor())
     }
 
     /// Is the bar or a panel on show?
@@ -1344,7 +1356,10 @@ impl App {
         if front == h {
             return;
         }
-        if !self.screens.iter().any(|s| s.input == front) {
+        if wins::start_menu(front) {
+            // It closes now, and is not to come back.
+            self.before = self.st.wins.iter().find(|w| !w.minimized).map_or(0, |w| w.hwnd);
+        } else if !self.screens.iter().any(|s| s.input == front) {
             self.before = front;
         }
         win::focus(h);
@@ -1422,6 +1437,11 @@ impl App {
         self.close_menu();
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
+        // Over something full screen a panel brings the bar with it. That stays as long as the pointer is there, as elsewhere.
+        if self.covered.contains(&p.monitor) && self.screen(p.monitor).is_some_and(|s| s.side == Side::Here && self.near(s)) {
+            self.revealed = Some(p.monitor);
+            self.after(Tick::Look, 400);
+        }
         self.commit_field();
         self.set_field(None);
         self.forget_password();
