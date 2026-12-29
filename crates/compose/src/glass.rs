@@ -110,6 +110,8 @@ pub struct Glass {
     frost: RefCell<Option<SpriteVisual>>,
 }
 
+/// How much rounder it gets on the way, as a share of how much taller or lower.
+const ROUNDER: f32 = 0.09;
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
 
 impl Glass {
@@ -291,15 +293,20 @@ impl Glass {
         self.move_to(shape, None)
     }
 
-    /// Head for a shape. `None` jumps there.
+    /// Head for a shape, like a drop: how tall it is follows its sides, and it is rounder on the way. `None` jumps there.
     pub fn move_to(&self, s: Shape, spring: Option<Spring>) -> Result<()> {
         let now = Instant::now();
         let target = self.numbers(s);
         let mut vals = self.values.borrow_mut();
+        let taller = target[3] - vals[3].target();
+        if let Some(s) = spring.filter(|_| taller != 0.0) {
+            vals[4].push(now, s.kick(taller.abs() * ROUNDER));
+        }
         for (i, a) in vals.iter_mut().enumerate() {
-            if a.target() == target[i] && (spring.is_some() || a.settled(now)) {
+            if a.target() == target[i] && (spring.is_some() || a.settled(now)) && (i < 4 || taller == 0.0) {
                 continue;
             }
+            let spring = if matches!(i, 1 | 3) { spring.map(|s| s.down(taller > 0.0)) } else { spring };
             drive(&self.gfx.compositor, &self.props, NAMES[i], a, target[i], spring, now)?;
         }
         Ok(())

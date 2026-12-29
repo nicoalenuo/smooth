@@ -925,7 +925,7 @@ impl Surface {
             // One turns into the other: both take part in the change of the glass, the more the larger that is, and the old
             // one can be seen for as long.
             let (change, larger) = turns(self.rect.h, r.h);
-            let (out, into) = (cx.motion.content_out().mul_f32(1.0 + change), cx.motion.content_in());
+            let (out, into) = (cx.motion.content_out().mul_f32(1.0 + change), cx.motion.content_in().mul_f32(1.0 + change));
             let was = std::mem::replace(&mut self.page, next);
             if !into.is_zero() {
                 for v in [&self.page.root, &self.page.above] {
