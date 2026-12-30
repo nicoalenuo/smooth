@@ -1443,7 +1443,7 @@ impl App {
         // In steps, as it is painted anew with each.
         self.catching(close.map(|k| Catch { open: (k * 8.0).floor() / 8.0, takes: k >= CATCHES && !passes, count }));
         // The list itself takes it as well.
-        let listed = hit.and_then(|(s, _)| self.screens[n].surface(s)).is_some_and(|s| s.what == What::Home);
+        let listed = hit.and_then(|(s, _)| self.screens[n].surface(s)).is_some_and(|s| matches!(s.what, What::Home | What::Widget(Island::Notes)));
         crate::drop::TAKES.store(stash && (listed || self.st.catching.is_some_and(|c| c.takes)), Relaxed);
         self.cancel(Tick::Unhover);
         self.over(spot.and_then(|(act, r)| match act {
@@ -1508,8 +1508,8 @@ impl App {
             self.keep(k);
             if let Some((id, name)) = self.st.stash.items.first().map(|i| (i.id, views::clips::title(i))) {
                 // The pill says so, and leads to it.
-                self.st.tab = Tab::Stash;
-                self.hint(Shows::Kept(id), tr("Kept"), &name, Act::Toggle(What::Home));
+                self.st.notes_tab = Tab::Stash;
+                self.hint(Shows::Kept(id), tr("Kept"), &name, Act::Toggle(What::Widget(Island::Notes)));
             }
         }
         self.after(Tick::Unhover, 1200);

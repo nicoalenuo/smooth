@@ -294,7 +294,7 @@ fn whole(st: &State, ctx: Ctx, i: Island) -> Option<(String, Act)> {
         Island::Pill => Some(match st.pill() {
             Pill::Shot => (tr("Screenshot").into(), Act::Open(What::Shot)),
             Pill::Idle => (tr("Home").to_string(), Act::Toggle(What::Home)),
-            Pill::Catch => (tr("Stash").to_string(), Act::Toggle(What::Home)),
+            Pill::Catch => (tr("Stash").to_string(), Act::Toggle(What::Widget(Island::Notes))),
             Pill::Volume => (tr("Sound").to_string(), Act::Toggle(What::Quick(Quick::Sound))),
             Pill::Hint => st.hint.as_ref().map(|h| (format!("{} {}", h.text, h.more), h.act.clone()))?,
             Pill::Alarm => st.alarm.as_ref().map(|h| (format!("{} {}", h.text, h.more), h.act.clone()))?,
@@ -308,7 +308,7 @@ fn whole(st: &State, ctx: Ctx, i: Island) -> Option<(String, Act)> {
         }
         Island::Work => w("In progress"),
         Island::Drives => w("USB drives"),
-        Island::Notes => w("Notifications"),
+        Island::Notes => w(if st.notes.is_empty() { "Stash" } else { "Notifications" }),
         Island::System => w("System"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -526,23 +526,13 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
             });
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
-            // Only for what the panel behind it shows.
-            let kept = Some(st.stash.items.len()).filter(|n| st.cfg.home.stash && *n > 0);
             let date = smooth_core::i18n::capital(&smooth_core::i18n::long_date(day));
-            let says = [(date, Menu::Clock)].into_iter().chain(kept.map(|n| (format!("{}: {n}", tr("Stash")), Menu::Clock))).collect();
-            chunk(f, tr("Home"), now, says, Act::Toggle(What::Home), &mut |f, cuts| {
+            chunk(f, tr("Home"), now, vec![(date, Menu::Clock)], Act::Toggle(What::Home), &mut |f, _| {
                 // As wide as its digits can be, but no wider in the hours that have only one.
                 let time = st.clock(minutes(st.now));
                 f.sized(&time, &time.replace(|c: char| c.is_ascii_digit(), "0"), font::BODY, 600, c.text);
                 f.gap(NUMBER);
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), font::BODY, 400, c.dim);
-                if let Some(n) = kept {
-                    // With its sign, or it would be taken for that of the notifications.
-                    between(f, cuts, space::AFTER);
-                    f.icon(g::STASH, SIGN, c.text);
-                    f.gap(NUMBER);
-                    f.text(&n.to_string(), font::BODY, 600, c.text);
-                }
             });
             if st.cfg.bar.show_desktop {
                 // Nothing to see until it is pointed at, like that of Windows.
@@ -874,10 +864,10 @@ fn drives(f: &mut Flow, st: &State) {
         }
     }
 }
-/// How many notifications wait on the PC and on the phone.
+/// How many notifications wait on the PC and on the phone, and how much is in the stash.
 fn notes(f: &mut Flow, st: &State) {
-    let (c, all) = (f.c, [(g::COMPUTER, Whose::Pc), (g::PHONE, Whose::Phone)].map(|(glyph, w)| (glyph, st.unread(w))));
-    if st.notes.is_empty() {
+    let (c, all) = (f.c, [(g::COMPUTER, Tab::Notes), (g::PHONE, Tab::Phone), (g::STASH, Tab::Stash)].map(|(glyph, t)| (glyph, st.waiting(t))));
+    if all.iter().all(|a| a.1 == 0) {
         return;
     }
     f.gap(EDGE);

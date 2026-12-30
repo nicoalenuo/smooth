@@ -261,47 +261,57 @@ fn no_notes(ui: &mut Ui, list: Rect, whose: Whose) {
     let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, space::BUTTON);
     ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
 }
-/// The notifications by themselves, as they open from the middle of the bar.
-fn notes_slack(st: &State, whose: Whose) -> (f32, f32) {
-    (space::HEAD_SLACK, if st.unread(whose) == 0 { 0.0 } else { space::UNDER })
+/// The notifications and the stash by themselves, as they open from the bar.
+fn notes_slack(st: &State, on: Tab) -> (f32, f32) {
+    (space::HEAD_SLACK, if st.waiting(on) == 0 { 0.0 } else { space::UNDER })
 }
 /// Is the battery of the phone above them, as in the main panel?
-fn charges(st: &State, whose: Whose) -> bool {
-    whose == Whose::Phone && st.phone.is_some()
+fn charges(st: &State, on: Tab) -> bool {
+    on == Tab::Phone && st.phone.is_some()
+}
+fn notes_list(st: &State, sh: &Shared) -> f32 {
+    st.whose().map_or(st.waiting(Tab::Stash) as f32 * space::LINE, |w| list_of(st, sh, w))
 }
 pub fn notes_size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
-    let whose = st.whose();
-    let (above, below) = notes_slack(st, whose);
-    let charge = if charges(st, whose) { CHARGE } else { 0.0 };
-    (W, (2.0 * PAD + space::HEAD + space::GAP + charge + list_of(st, sh, whose).min(2.0 * LIST) - above - below).min(ctx.h - 90.0))
+    let on = st.note_tab();
+    let (above, below) = notes_slack(st, on);
+    let charge = if charges(st, on) { CHARGE } else { 0.0 };
+    (W, (2.0 * PAD + space::HEAD + space::GAP + charge + notes_list(st, sh).min(2.0 * LIST) - above - below).min(ctx.h - 90.0))
 }
 pub fn draw_notes(ui: &mut Ui) {
     let st = ui.st;
-    let whose = st.whose();
-    let mut a = ui.panel_in(notes_slack(st, whose));
-    let both = [Whose::Pc, Whose::Phone];
-    let shared = st.phone.is_some() || both.iter().all(|w| st.unread(*w) > 0);
-    let title = match whose {
-        _ if shared => "",
-        Whose::Phone => tr("Phone"),
-        _ => tr("Notifications"),
+    let (on, whose, all) = (st.note_tab(), st.whose(), st.note_tabs());
+    let mut a = ui.panel_in(notes_slack(st, on));
+    let title = match on {
+        _ if all.len() > 1 => "",
+        Tab::Notes => tr("Notifications"),
+        Tab::Phone => tr("Phone"),
+        Tab::Stash => tr("Stash"),
     };
     let mut head = ui.head(&mut a, title, None);
-    ui.gear(&mut head, tr("Notifications"), Act::Url("ms-settings:notifications".into()));
-    if st.unread(whose) > 0 {
-        ui.head_key(&mut head, g::DELETE, tr("Clear everything"), Act::NotesClear(whose));
+    if whose.is_some() {
+        ui.gear(&mut head, tr("Notifications"), Act::Url("ms-settings:notifications".into()));
     }
-    if shared {
-        ui.tabs(head, &both.map(|w| (notes_name(st, w), w == whose, Act::NotesTab(w))));
+    if st.waiting(on) > 0 {
+        ui.head_key(&mut head, g::DELETE, tr("Clear everything"), whose.map_or(Act::StashClear, Act::NotesClear));
+    }
+    if all.len() > 1 {
+        let name = |t: Tab| match t {
+            Tab::Notes => tr("Computer"),
+            Tab::Phone => tr("Phone"),
+            Tab::Stash => tr("Stash"),
+        };
+        let items: Vec<_> = all.iter().map(|t| (counted(name(*t), st.waiting(*t)), *t == on, Act::NotesTab(*t))).collect();
+        ui.tabs(head, &items);
     }
     ui.closes(0.0, head.right());
-    if charges(st, whose) {
+    if charges(st, on) {
         charge(ui, a.cut_top(CHARGE));
     }
-    if st.unread(whose) == 0 {
-        return no_notes(ui, a, whose);
+    match whose {
+        Some(whose) if st.unread(whose) == 0 => no_notes(ui, a, whose),
+        _ => ui.out.body = Some((a, notes_list(st, ui.p.shared()))),
     }
-    ui.out.body = Some((a, list_of(st, ui.p.shared(), whose)));
 }
 
 /// One line for each timer, and one to start another.
@@ -448,33 +458,42 @@ pub fn ago(st: &State, utc: i64) -> String {
 }
 
 pub fn body(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
-    let Some(t) = tab(st) else { return };
-    let mut a = ui.p.area();
-    match t {
-        Tab::Stash => {
-            for i in &st.stash.items {
-                let hit = Ui::next_row(&mut a);
-                let title = super::clips::title(i);
-                let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), space::ROUND, Act::StashCopy(i.id));
-                s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
-                s.take = Some(Take::Kept(i.id));
-                let (sign, mut end) = ui.row(hit, Sign::Room(FACE), &title, (&super::clips::names(i), c.dim), 100.0);
-                super::clips::tile(ui, i, sign.center(FACE, FACE));
-                let menu = Menu::Stash(i.id);
-                let from = ui.out.spots.len();
-                since(ui, &mut end, i.at, tr("Delete"), Act::StashDelete(i.id), None);
-                ui.about(from, menu);
-                if i.pinned {
-                    ui.glyph(g::PIN, end.cut_right(20.0), space::MINOR, c.dim);
-                }
-            }
+    if let Some(t) = tab(ui.st) {
+        list(ui, whose(ui.st, t));
+    }
+}
+pub fn notes_body(ui: &mut Ui) {
+    list(ui, ui.st.whose());
+}
+/// These notifications, or else the stash.
+fn list(ui: &mut Ui, whose: Option<Whose>) {
+    match whose {
+        Some(whose) => notes(ui, whose),
+        None => kept(ui),
+    }
+}
+/// The rows of the stash.
+fn kept(ui: &mut Ui) {
+    let (st, c, mut a) = (ui.st, ui.c, ui.p.area());
+    for i in &st.stash.items {
+        let hit = Ui::next_row(&mut a);
+        let title = super::clips::title(i);
+        let s = ui.spot(hit, &format!("{}: {title}", tr("Copy")), space::ROUND, Act::StashCopy(i.id));
+        s.alt = Act::Open(What::Menu(Menu::Stash(i.id)));
+        s.take = Some(Take::Kept(i.id));
+        let (sign, mut end) = ui.row(hit, Sign::Room(FACE), &title, (&super::clips::names(i), c.dim), 100.0);
+        super::clips::tile(ui, i, sign.center(FACE, FACE));
+        let menu = Menu::Stash(i.id);
+        let from = ui.out.spots.len();
+        since(ui, &mut end, i.at, tr("Delete"), Act::StashDelete(i.id), None);
+        ui.about(from, menu);
+        if i.pinned {
+            ui.glyph(g::PIN, end.cut_right(20.0), space::MINOR, c.dim);
         }
-        Tab::Notes | Tab::Phone => notes(ui, whose(st, t).unwrap_or(Whose::All)),
     }
 }
 /// The rows of the notifications.
-pub(super) fn notes(ui: &mut Ui, whose: Whose) {
+fn notes(ui: &mut Ui, whose: Whose) {
     let (st, c, mut a) = (ui.st, ui.c, ui.p.area());
     for row in st.note_rows(whose) {
         let (n, m) = (row[0], message(st, ui.p.shared(), &row));

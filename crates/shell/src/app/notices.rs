@@ -54,7 +54,7 @@ impl App {
         // With the list open, that is where it appears.
         let list = match self.panel() {
             Some(What::Home) => crate::views::home::tab(&self.st).and_then(|t| crate::views::home::whose(&self.st, t)),
-            Some(What::Widget(Island::Notes)) => Some(self.st.whose()),
+            Some(What::Widget(Island::Notes)) => self.st.whose(),
             _ => None,
         };
         let listed = n.id != 0 && list.is_some_and(|w| w.has(&n));

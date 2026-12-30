@@ -76,9 +76,9 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Timer) => TIMER,
         What::Widget(I::Timer) => TIMER | EDIT | VIEW,
         What::Island(I::Work) | What::Widget(I::Work) => APPS | ICONS,
-        What::Island(I::Notes) => NOTES,
-        What::Widget(I::Notes) => NOTES | NET | ICONS | CLOCK | EDIT | VIEW,
-        What::Island(I::Status) => CLOCK | NOTES | NET | SOUND | POWER | WEATHER | TRAY | ICONS | LISTS,
+        What::Island(I::Notes) => NOTES | LISTS,
+        What::Widget(I::Notes) => NOTES | LISTS | NET | ICONS | CLOCK | EDIT | VIEW,
+        What::Island(I::Status) => CLOCK | NOTES | NET | SOUND | POWER | WEATHER | TRAY | ICONS,
         What::Island(I::Batteries) => NET,
         What::Island(I::Apps) | What::Widget(I::Apps) => APPS | ICONS,
         What::Island(I::System | I::Network) => STATS,
@@ -145,7 +145,7 @@ pub fn key(st: &State, ctx: Ctx, w: &What) -> Key {
         What::Island(I::Music) => (format!("music{}", st.track.as_ref().map_or("", |t| t.title.as_str())), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
-        What::Widget(I::Notes) => ("notes".into(), format!("{:?}", st.whose())),
+        What::Widget(I::Notes) => ("notes".into(), format!("{:?}", st.note_tab())),
         // What is found takes the place of the list. The field stays, as somebody is writing in it.
         What::Start => ("start".into(), start::searching(st).to_string()),
         What::Settings(p) => ("settings".into(), format!("{p:?}")),
@@ -206,7 +206,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         What::Start => start::body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
-        What::Widget(smooth_core::config::Island::Notes) => home::notes(ui, ui.st.whose()),
+        What::Widget(smooth_core::config::Island::Notes) => home::notes_body(ui),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}
     }

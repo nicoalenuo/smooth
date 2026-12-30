@@ -139,6 +139,7 @@ const VIEWS: &[&str] = &[
     "widget-work",
     "widget-notes",
     "widget-shared",
+    "widget-stash",
     "widget-phone",
     "widget-use",
     "widget-used",
@@ -337,13 +338,17 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             (st.phone, st.tab) = (Some(("Galaxy".into(), (64, true))), Tab::Phone);
             What::Home
         }
+        "widget-stash" => {
+            st.notes_tab = Tab::Stash;
+            What::Widget(Island::Notes)
+        }
         "widget-shared" => {
             st.notes[0].id = smooth_core::phone::FIRST;
             What::Widget(Island::Notes)
         }
         "widget-phone" => {
             st.notes[0].id = smooth_core::phone::FIRST;
-            (st.phone, st.notes_tab) = (Some(("Galaxy".into(), (64, true))), Whose::Phone);
+            (st.phone, st.notes_tab) = (Some(("Galaxy".into(), (64, true))), Tab::Phone);
             What::Widget(Island::Notes)
         }
         "widget-use" | "widget-used" | "widget-unused" => {
@@ -525,7 +530,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                             "mic" => (g::MIC_OFF.into(), tr("Microphone muted"), "", Act::None),
                             "network" => (g::WIFI[4].into(), "Lighthouse", tr("Connected"), Act::None),
                             "drive" => (g::USB.into(), "Backup (E:)", tr("Connected"), Act::None),
-                            "kept" => (Shows::Kept(kept), tr("Kept"), name.as_str(), Act::Toggle(What::Home)),
+                            "kept" => (Shows::Kept(kept), tr("Kept"), name.as_str(), Act::Toggle(What::Widget(Island::Notes))),
                             _ => (Shows::Cover, "Morning radio", "The Harbour Lights", Act::Toggle(What::Music)),
                         };
                         st.hint = Some(Hint { shows, text: text.into(), more: more.into(), act, until: soon });

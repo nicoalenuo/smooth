@@ -221,7 +221,7 @@ pub enum Act {
     NotesFold(Chat),
     /// Those of the phone, or all of them.
     NotesClear(Whose),
-    NotesTab(Whose),
+    NotesTab(Tab),
     Day(Date),
     Month,
     Field(Field),
@@ -578,8 +578,8 @@ pub struct State {
 
     // The interface itself.
     pub tab: Tab,
-    /// Whose notifications were chosen last, where those of the PC and of the phone share a panel.
-    pub notes_tab: Whose,
+    /// The list that was chosen last in the panel of the notifications.
+    pub notes_tab: Tab,
     pub day: Date,
     pub month: bool,
     pub catching: Option<Catch>,
@@ -681,7 +681,7 @@ impl State {
             wallpaper: None,
             timers: vec![],
             tab: Tab::Notes,
-            notes_tab: Whose::Pc,
+            notes_tab: Tab::Notes,
             day: Date::of(now),
             month: false,
             catching: None,
@@ -938,20 +938,40 @@ impl State {
     pub fn notes_of(&self, whose: Whose) -> impl Iterator<Item = &os::notify::Note> {
         self.notes.iter().filter(move |n| whose.has(n))
     }
-    /// The panel of the notifications opens where there are some.
-    pub fn show_notes(&mut self) {
-        if self.unread(self.notes_tab) == 0 {
-            self.notes_tab = if self.unread(Whose::Phone) > 0 { Whose::Phone } else { Whose::Pc };
+    /// How many things are in a list of the panel of the notifications.
+    pub fn waiting(&self, t: Tab) -> usize {
+        match self.whose_in(t) {
+            Some(whose) => self.unread(whose),
+            None if self.cfg.home.stash => self.stash.items.len(),
+            None => 0,
         }
     }
-    /// Those that it shows: the chosen ones, or without the phone the only ones there are.
-    pub fn whose(&self) -> Whose {
-        match (self.unread(Whose::Pc), self.unread(Whose::Phone)) {
-            _ if self.phone.is_some() => self.notes_tab,
-            (_, 0) => Whose::Pc,
-            (0, _) => Whose::Phone,
-            _ => self.notes_tab,
+    fn whose_in(&self, t: Tab) -> Option<Whose> {
+        match t {
+            Tab::Notes => Some(Whose::Pc),
+            Tab::Phone => Some(Whose::Phone),
+            Tab::Stash => None,
         }
+    }
+    /// The lists that panel has: those with something in them, and both kinds of notifications while the phone is there.
+    pub fn note_tabs(&self) -> Vec<Tab> {
+        let on = |t: &Tab| self.waiting(*t) > 0 || self.phone.is_some() && *t != Tab::Stash;
+        self.cfg.home.tabs.iter().copied().filter(on).collect()
+    }
+    /// The one it shows: what was chosen, or else the first there is.
+    pub fn note_tab(&self) -> Tab {
+        let all = self.note_tabs();
+        all.iter().copied().find(|t| *t == self.notes_tab).or(all.first().copied()).unwrap_or(Tab::Notes)
+    }
+    /// The panel of the notifications opens where there are some.
+    pub fn show_notes(&mut self) {
+        if self.waiting(self.notes_tab) == 0 {
+            self.notes_tab = self.cfg.home.tabs.iter().copied().find(|t| self.waiting(*t) > 0).unwrap_or(Tab::Notes);
+        }
+    }
+    /// The notifications in it, unless it is the stash.
+    pub fn whose(&self) -> Option<Whose> {
+        self.whose_in(self.note_tab())
     }
     pub fn unread(&self, whose: Whose) -> usize {
         self.notes_of(whose).count()
@@ -1202,15 +1222,19 @@ mod tests {
         let rows: Vec<Vec<u32>> = st.note_rows(Whose::All).iter().map(|r| r.iter().map(|n| n.id).collect()).collect();
         st.notes.push(theirs);
         assert_eq!([Whose::Phone, Whose::All, Whose::Pc].map(|w| st.note_rows(w).len()), [1, rows.len() + 1, rows.len()], "the phone has a list of its own as well");
-        assert_eq!(st.whose(), Whose::Pc);
-        st.notes_tab = Whose::Phone;
-        assert_eq!(st.whose(), Whose::Phone);
+        assert_eq!(st.note_tab(), Tab::Notes);
+        st.notes_tab = Tab::Phone;
+        assert_eq!(st.note_tab(), Tab::Phone);
         st.notes.retain(|n| !n.from_phone());
-        assert_eq!(st.whose(), Whose::Pc, "there are no others");
+        assert_eq!(st.note_tab(), Tab::Notes, "there are no others");
         st.phone = Some(("Galaxy".into(), (64, true)));
-        assert_eq!(st.whose(), Whose::Phone, "its battery is there");
+        assert_eq!(st.note_tab(), Tab::Phone, "its battery is there");
         st.show_notes();
-        assert_eq!(st.whose(), Whose::Pc, "but it opens where there are some");
+        assert_eq!(st.note_tab(), Tab::Notes, "but it opens where there are some");
+        (st.phone, st.notes_tab) = (None, Tab::Stash);
+        assert_eq!((st.note_tab(), st.note_tabs()), (Tab::Notes, vec![Tab::Notes]), "an empty stash is not there");
+        st.stash.push(smooth_core::stash::StashKind::Text("a".into()), 0, None);
+        assert_eq!((st.whose(), st.note_tabs()), (None, vec![Tab::Notes, Tab::Stash]));
         assert_eq!(rows, [vec![5, 2], vec![4], vec![3], vec![1]]);
     }
     #[test]

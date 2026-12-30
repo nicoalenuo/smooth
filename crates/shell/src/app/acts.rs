@@ -125,9 +125,9 @@ impl App {
             Act::NotesDismiss(from) => self.dismiss_from(&from),
             Act::NotesFold(from) => self.fold_notes(from),
             Act::NotesClear(whose) => self.clear_notes(whose),
-            Act::NotesTab(whose) => {
+            Act::NotesTab(t) => {
                 self.set_field(None);
-                self.st.notes_tab = whose;
+                self.st.notes_tab = t;
                 self.dirty |= topic::VIEW;
             }
 

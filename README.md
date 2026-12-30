@@ -28,7 +28,7 @@ light up from the point of the click, islands rise to meet the pointer. There ar
 next two wait in circles beside it, and with more than that the second one says how many, and lists them when it is clicked. Each opens where it is. The wheel over the pill goes from one to the next; over the clock it changes the volume. What has just happened, such as a
 device that came or went or a file you put in the stash, takes the pill for a few seconds. What comes out of it or goes back in runs together with it like a drop: whatever opens there or has just happened takes the circles in, and they come out again when it is over. With nothing to tell the pill leaves.
 
-**Beside the clock** is what there is for as long as there is any: a ring for each Bluetooth device that says how full its battery is, how many notifications wait on the PC and on the phone, and the USB drives, which you can eject from there. They can be moved and taken off the bar like its other widgets.
+**Beside the clock** is what there is for as long as there is any: a ring for each Bluetooth device that says how full its battery is, how many notifications wait on the PC and on the phone and how much is in the stash, all in one, and the USB drives, which you can eject from there. They can be moved and taken off the bar like its other widgets.
 
 **The music** has a live sound wave and a button to pause it. A click opens every app that has something to play, each with its own buttons.
 
