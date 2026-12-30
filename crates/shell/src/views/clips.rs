@@ -70,7 +70,7 @@ pub fn tile(ui: &Ui, i: &StashItem, r: Rect) {
 
 const SHOT_FOOT: f32 = 40.0;
 /// What is empty below the text there, and next to the sign of the last button.
-const SHOT_SLACK: f32 = 6.0;
+const SHOT_SLACK: f32 = space::slack(SHOT_FOOT, space::GLYPH);
 const SHOT_OUT: f32 = space::slack(36.0, 15.0);
 
 fn shot_item(st: &State) -> Option<&StashItem> {

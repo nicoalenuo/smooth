@@ -127,12 +127,16 @@ pub(super) fn waiting(st: &State, ctx: Ctx, i: Island) -> Option<(char, String, 
     Some((glyph, says, act))
 }
 fn note_height(t: &Toast) -> f32 {
-    TOAST + offer_height(&t.note.offer)
+    TOAST
+        + match offer_height(&t.note.offer) {
+            0.0 => 0.0,
+            h => h + AROUND,
+        }
 }
-/// How much taller a notification is for its field and buttons.
+/// How tall the field and the buttons of a notification are.
 pub(super) fn offer_height(o: &Offer) -> f32 {
     let rows = o.field.is_some() as u8 + !o.buttons.is_empty() as u8;
-    rows as f32 * (space::BUTTON + space::SIDE) + if rows > 0 { space::ROW - space::SIDE } else { 0.0 }
+    (rows as f32 * (space::BUTTON + space::SIDE) - space::SIDE).max(0.0)
 }
 /// The field, and below it the buttons: side by side and equally wide, as Windows has them.
 pub(super) fn offer(ui: &mut Ui, mut a: Rect, o: &Offer, f: Field, press: impl Fn(String) -> Act) {
@@ -1029,7 +1033,7 @@ fn volume(f: &mut Flow, st: &State) {
             f.add(PICTURE, |ui, r| ui.picture(&IconRef::App(id.clone()), r.center(24.0, 24.0)));
         }
         None => {
-            f.lead(SIGN);
+            f.gap(EDGE);
             f.icon(volume_glyph(st), SIGN, c.text);
         }
     }
@@ -1079,7 +1083,8 @@ fn note(f: &mut Flow, t: &Toast) {
     });
     f.gap(before);
     f.add(space::KEY, |ui, r| {
-        ui.icon_button(r.center(space::KEY, space::KEY), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
+        // Its sign is as far from above as from the side.
+        ui.icon_button(rect(r.x, AROUND - space::OUT, space::KEY, space::KEY), g::CLOSE, tr("Dismiss"), Act::NoteDismiss(n.id));
     });
     f.gap(after);
     let w = f.x - 2.0 * AROUND;
@@ -1153,7 +1158,7 @@ fn pill(f: &mut Flow, st: &State) {
                     ui.p.fill(r, r.h / 2.0, c.track);
                     ui.glyph(g::CLOSE, r, space::GLYPH, c.text);
                 });
-                f.gap(EDGE);
+                f.lead(space::BUTTON);
             }
         }
     }

@@ -11,7 +11,7 @@ use space::{PAD, ROUND, ROW};
 const W: f32 = space::WIDE;
 const COVER: f32 = 92.0;
 /// How tall a player is.
-const PLAYER: f32 = COVER + 2.0 * ROW;
+const PLAYER: f32 = COVER + 2.0 * (ROW + space::APART);
 
 /// The players with something to show. Some offer controls without ever having played.
 fn players(st: &State) -> impl Iterator<Item = (&Player, &Track)> {
@@ -61,7 +61,7 @@ fn player(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
     let from = ui.out.spots.len();
     // Under the buttons, which come later.
     ui.spot(r.inset(0.0, space::APART), &format!("{}: {}", tr("Open"), st.app_name(app)), space::ROUND, Act::Player(p.key));
-    let mut a = r.inset(ROW, ROW);
+    let mut a = r.inset(ROW, ROW + space::APART);
     let cover = a.cut_left(COVER);
     match art {
         Some(k) => ui.p.image(&k.1, cover, ROUND, 1.0),

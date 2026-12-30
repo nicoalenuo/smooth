@@ -459,7 +459,8 @@ fn app_windows(ui: &mut Ui, id: &str) {
 }
 /// The name of a window and what it looks like now. `closes`: with a button for that.
 fn preview(ui: &mut Ui, w: &Win, r: Rect, closes: bool, player: Option<&Player>) {
-    let mut h = rect(r.x + 10.0, r.y + 1.0, r.w - 14.0, 28.0);
+    // Its name begins where the picture does, and the cross ends there.
+    let mut h = rect(r.x + 8.0, r.y, r.w - 8.0, 28.0);
     let x = h.cut_right(space::SMALL);
     if closes {
         ui.icon_button(x.center(space::SMALL, space::SMALL), g::CLOSE, &format!("{} {}", tr("Close"), w.title), Act::CloseWindow(w.hwnd));

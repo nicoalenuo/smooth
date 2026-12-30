@@ -57,8 +57,10 @@ pub fn draw(ui: &mut Ui, p: Page) {
     }
     ui.p.fill(rect(a.x, a.y + space::PAD, 1.0, a.h - 2.0 * space::PAD), 0.0, c.line);
     let mut a = within(a);
-    let mut head = a.cut_top(HEAD);
-    ui.icon_button(head.cut_right(34.0).center(space::KEY, space::KEY), g::CLOSE, tr("Close"), Act::Close);
+    let head = a.cut_top(HEAD);
+    // As far from above as from the side, so a little higher than the name.
+    let mut corner = head.offset(-ROW_PAD, HEAD_SLACK - space::slack(HEAD, 12.0));
+    ui.row_key(&mut corner, g::CLOSE, tr("Close"), Act::Close);
     ui.text(page(p).1, head.inset(ROW_PAD, 0.0), font::HEAD, 600, c.text);
     a.cut_top(space::GAP);
     // Measure the page by laying it out without painting.

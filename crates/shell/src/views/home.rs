@@ -432,7 +432,7 @@ fn since(ui: &mut Ui, r: &mut Rect, at: i64, label: &str, act: Act, fold: Option
 fn doing(n: &smooth_platform::notify::Note) -> f32 {
     match super::bar::offer_height(&n.later) {
         0.0 => 0.0,
-        h => h + space::SIDE,
+        h => h + space::SIDE + ROW,
     }
 }
 pub fn ago(st: &State, utc: i64) -> String {
