@@ -25,6 +25,10 @@ const END: f32 = 6.0;
 /// What is before the first word of an island and after the last: as much as above and below its capitals. Between a sign
 /// and the words there is `space::GAP`.
 const EDGE: f32 = 15.0;
+/// From a sign or a ring to the number that says how much of it there is. The two are one thing, so it is less than to words.
+const NUMBER: f32 = 7.0;
+/// What is before a "+2" for those that have no room.
+const MORE: f32 = 6.0;
 /// How large the sign is with which the pill begins.
 const SIGN: f32 = space::GLYPH;
 /// The button for the desktop is the end of its island, so that what is before it is hardly further from there than without.
@@ -500,7 +504,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             if let Some(w) = &st.weather {
                 chunk(f, tr("Weather"), degrees(st, w.temp), vec![(weather_says(st, w), Menu::Bar)], Act::Toggle(What::Weather), &mut |f, _| {
                     f.text(sky_glyph(w.sky, w.day), 14.0, 400, c.text);
-                    f.gap(5.0);
+                    f.gap(NUMBER);
                     f.text(&degrees(st, w.temp), font::BODY, 600, c.text);
                 });
             }
@@ -522,7 +526,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 if let Some(b) = &st.battery {
                     between(f, cuts, space::AFTER);
                     f.icon(battery_glyph(b), SIGN, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
-                    f.gap(5.0);
+                    f.gap(NUMBER);
                     f.sized(&format!("{}%", b.percent), "88%", font::SMALL, 400, c.dim);
                 }
             });
@@ -804,7 +808,7 @@ fn listeners(ui: &mut Ui, r: Rect) {
     }
 }
 /// How far apart two of those are.
-const BESIDE: f32 = 16.0;
+const BESIDE: f32 = 19.0;
 /// Who uses the microphone or the camera.
 fn in_use(f: &mut Flow, st: &State) {
     let (c, all) = (f.c, super::home::uses(st));
@@ -838,7 +842,7 @@ fn batteries(f: &mut Flow, st: &State, full: bool) {
             ui.glyph(device_glyph(d), r, space::MINOR, c.text);
         });
         if full {
-            f.gap(7.0);
+            f.gap(NUMBER);
             f.sized(&format!("{b}%"), "88%", font::BODY, 600, c.text);
         }
     }
@@ -855,7 +859,7 @@ fn work(f: &mut Flow, st: &State) {
     let Some(first) = all.first() else { return };
     f.lead(28.0);
     f.add(28.0, |ui, r| gauge(ui, r, first));
-    f.gap(7.0);
+    f.gap(NUMBER);
     let quiet = match first.at {
         Some(v) => {
             f.sized(&percent(v), "88%", font::BODY, 600, c.text);
@@ -872,7 +876,7 @@ fn work(f: &mut Flow, st: &State) {
         f.add(w, |ui, r| ui.text(quiet, r, font::SMALL, 400, c.dim));
     }
     if all.len() > 1 {
-        f.gap(6.0);
+        f.gap(MORE);
         f.text(&format!("+{}", all.len() - 1), font::SMALL, 600, c.dim);
     }
     f.gap(EDGE);
@@ -881,13 +885,13 @@ fn work(f: &mut Flow, st: &State) {
 fn drives(f: &mut Flow, st: &State) {
     let (c, Some(d)) = (f.c, st.drives.first()) else { return };
     f.gap(EDGE);
-    f.add(BESIDE, |ui, r| ui.glyph(g::USB, r, space::GLYPH, c.text));
+    f.icon(g::USB, space::GLYPH, c.text);
     f.gap(space::GAP);
     let name = drive_name(d.letter, &d.label);
     let w = f.sh.measure(&name, font::BODY, 600, None).0.min(170.0).ceil() + 1.0;
     f.add(w, |ui, r| ui.text(&name, r, font::BODY, 600, c.text));
     if st.drives.len() > 1 {
-        f.gap(6.0);
+        f.gap(MORE);
         f.text(&format!("+{}", st.drives.len() - 1), font::SMALL, 600, c.dim);
     }
     f.gap(EDGE);
@@ -900,7 +904,7 @@ fn notes(f: &mut Flow, st: &State, full: bool) {
     for (k, (glyph, n)) in all.into_iter().filter(|a| a.1 > 0).enumerate() {
         f.gap(if k > 0 { space::AFTER } else { 0.0 });
         f.icon(glyph, space::GLYPH, c.text);
-        f.gap(7.0);
+        f.gap(NUMBER);
         f.text(&n.to_string(), font::BODY, 600, c.text);
     }
     if full {
@@ -955,12 +959,12 @@ fn timer(f: &mut Flow, st: &State) {
     let left = t.left().as_secs_f32();
     f.lead(28.0);
     f.add(28.0, |ui, r| dial(ui, r, t));
-    f.gap(7.0);
+    f.gap(NUMBER);
     // The room of as many digits as there are now, so that what follows stays close.
     let now = countdown(left.ceil() as i64);
     f.sized(&now, &now.replace(|c: char| c.is_ascii_digit(), "0"), font::BODY, 600, if t.paused.is_some() { c.dim } else { c.text });
     if st.timers.len() > 1 {
-        f.gap(6.0);
+        f.gap(MORE);
         f.text(&format!("+{}", st.timers.len() - 1), font::SMALL, 600, c.dim);
     }
     f.gap(6.0);
@@ -1016,10 +1020,10 @@ fn music(f: &mut Flow, st: &State) -> bool {
     });
     if others.len() > more {
         // Those whose cover has no place here.
-        f.gap(6.0);
+        f.gap(MORE);
         f.text(&format!("+{}", others.len() - more), font::SMALL, 600, c.dim);
     }
-    f.gap(10.0);
+    f.gap(space::GAP);
     let whole = f.sh.measure(&t.title, font::BODY, 600, None).0.max(f.sh.measure(&t.artist, font::SMALL, 400, None).0).ceil() + 2.0;
     // The bars, the button and what is around them.
     let after = 12.0 + 26.0 + 6.0 + space::KEY + (f.h - space::KEY) / 2.0;

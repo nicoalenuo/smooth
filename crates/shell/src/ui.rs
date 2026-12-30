@@ -348,7 +348,8 @@ impl<'a, 'p> Ui<'a, 'p> {
             h.cut_left(space::SIGN + space::AFTER);
             self.closes(h.x, f32::MAX);
         }
-        let w = self.p.measure(title, font::TITLE, 600).ceil() + 10.0;
+        // Tabs in its place start where it would.
+        let w = if title.is_empty() { 0.0 } else { self.p.measure(title, font::TITLE, 600).ceil() + 10.0 };
         self.text(title, h.cut_left(w.min(h.w)), font::TITLE, 600, self.c.text);
         h
     }
