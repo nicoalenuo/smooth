@@ -170,7 +170,6 @@ fn results(ui: &mut Ui, mut a: Rect) {
         s.role = Role::Radio(i == st.selected);
         s.alt = menu.clone().unwrap_or(Act::None);
         let switch = crate::search::switch(st, &h.act);
-        // The dots end where everything else does, not the invisible button around them.
         let wide = if switch.is_some() {
             42.0
         } else if menu.is_some() {
@@ -178,11 +177,11 @@ fn results(ui: &mut Ui, mut a: Rect) {
         } else {
             0.0
         };
-        let end = ui.row(q, Sign::Picture(&h.icon), &h.title, (&sub, c.dim), wide).1;
+        let mut end = ui.row(q, Sign::Picture(&h.icon), &h.title, (&sub, c.dim), wide).1;
         if let Some((on, act)) = switch {
             ui.lone_toggle(end, on, &h.title, act);
         } else if let Some(act) = menu {
-            ui.icon_button(rect(end.x, end.cy() - space::KEY / 2.0, space::KEY, space::KEY), g::MORE, tr("More options"), act);
+            ui.row_key(&mut end, g::MORE, tr("More options"), act);
         }
     }
 }

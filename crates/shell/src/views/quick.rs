@@ -24,7 +24,7 @@ pub(super) const TRAY_SLACK: f32 = space::slack(TRAY, 16.0);
 const TRAY_COLS: usize = 8;
 const LINE: f32 = 24.0;
 /// Where a page says why there is no list.
-const NOTHING: f32 = 72.0;
+const NOTHING: f32 = super::home::EMPTY;
 /// How loud a program is: its name, and the number at the end.
 /// Its picture, in a row of one line.
 const SESSION: f32 = 20.0;
@@ -403,16 +403,11 @@ fn plans(st: &State) -> &[smooth_platform::power::Plan] {
     }
 }
 fn power(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
+    let st = ui.st;
     head(ui, &mut a, tr("Power"), None, (tr("Power settings"), "ms-settings:powersleep"));
     if let Some(b) = &st.battery {
-        let mut r = a.cut_top(BATTERY).inset(ROW, 0.0);
+        let r = a.cut_top(BATTERY).inset(ROW, 0.0);
         a.cut_top(GAP);
-        let ring = r.cut_left(44.0);
-        let col = if b.percent <= 15 && !b.plugged { c.bad } else { c.good };
-        ui.p.ring(ring.cx(), ring.cy(), 18.0, 4.5, b.percent as f32 / 100.0, col, c.track);
-        r.cut_left(12.0);
-        ui.text(&format!("{}%", b.percent), rect(r.x, r.cy() - 21.0, r.w, 22.0), font::TITLE, 600, c.text);
         let sub = if b.charging {
             tr("Charging").to_string()
         } else if b.plugged {
@@ -420,7 +415,7 @@ fn power(ui: &mut Ui, mut a: Rect) {
         } else {
             b.minutes.map_or(tr("On battery").to_string(), |m| smooth_core::date::span(m as i64 * 60))
         };
-        ui.text(&sub, rect(r.x, r.cy() + 2.0, r.w, 18.0), font::SMALL, 400, c.dim);
+        ui.charge(r, (b.percent, b.plugged), &format!("{}%", b.percent), &sub);
     }
     if let Some(m) = st.mode {
         let items: Vec<_> = [Mode::Efficiency, Mode::Balanced, Mode::Performance].into_iter().map(|x| (mode_name(x).to_string(), x == m, Act::Mode(x))).collect();
@@ -492,7 +487,8 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 }
                 if st.wifi_ask.as_deref() == Some(&w.ssid) {
                     let mut f = a.cut_top(ASK).inset(space::ROW, (ASK - space::BUTTON) / 2.0);
-                    ui.button(f.cut_right(90.0), None, tr("Connect"), Kind::Primary, Act::Submit(Field::WifiPassword));
+                    let wide = ui.wide(None, tr("Connect"));
+                    ui.button(f.cut_right(wide), None, tr("Connect"), Kind::Primary, Act::Submit(Field::WifiPassword));
                     f.cut_right(space::NEXT);
                     ui.field(f, Field::WifiPassword, tr("Password"), Some(g::KEY), font::BODY);
                 }

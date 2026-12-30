@@ -20,8 +20,7 @@ use smooth_platform::{drives, util};
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::time::{Duration, Instant};
 
-/// A device that is this empty is worth a notification, one that is this full may be told again.
-const EMPTY: u8 = 15;
+/// A device that has run low may be told again once it is this full.
 const FILLED: u8 = 25;
 
 /// Something the pill shows as long as it lasts.
@@ -174,7 +173,7 @@ fn emptied<'a>(new: &'a Net, told: &mut HashSet<String>) -> Vec<(&'a str, u8)> {
     for (d, b) in new.devices.iter().filter(|d| d.connected && !d.charging).filter_map(|d| Some((d, d.battery?))) {
         if b >= FILLED {
             told.remove(&d.name);
-        } else if b <= EMPTY && told.insert(d.name.clone()) {
+        } else if b <= crate::ui::LOW && told.insert(d.name.clone()) {
             out.push((d.name.as_str(), b));
         }
     }

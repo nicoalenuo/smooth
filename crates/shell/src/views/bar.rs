@@ -513,7 +513,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 }
                 if let Some(b) = &st.battery {
                     between(f, cuts, space::AFTER);
-                    f.icon(battery_glyph(b), SIGN, if b.percent <= 10 && !b.plugged { c.bad } else { c.text });
+                    f.icon(battery_glyph(b), SIGN, if b.percent <= LOW && !b.plugged { c.bad } else { c.text });
                     f.gap(NUMBER);
                     f.sized(&format!("{}%", b.percent), "88%", font::SMALL, 400, c.dim);
                 }
@@ -764,13 +764,13 @@ fn cover(ui: &mut Ui, r: Rect) {
 /// The ring of a timer, with its sign.
 fn dial(ui: &mut Ui, r: Rect, t: &Timer) {
     let c = ui.c;
-    ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, t.left().as_secs_f32() / t.total.max(1) as f32, timer_color(&c, t), c.track);
+    ui.ring(r, t.left().as_secs_f32() / t.total.max(1) as f32, timer_color(&c, t));
     ui.glyph(if t.focus { g::FOCUS } else { g::TIMER }, r, space::MINOR, c.dim);
 }
 /// How far something is, around the picture of its app.
 fn gauge(ui: &mut Ui, r: Rect, w: &Work) {
     let (v, col) = progress(&ui.c, w.progress);
-    ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, v, col, ui.c.track);
+    ui.ring(r, v, col);
     ui.picture(&w.icon(), r.center(14.0, 14.0));
 }
 /// Does somebody listen without hearing anything?
@@ -813,13 +813,8 @@ fn batteries(f: &mut Flow, st: &State) {
         } else {
             f.gap(NUMBER);
         }
-        let col = match b {
-            0..=15 => c.bad,
-            16..=30 => c.warn,
-            _ => c.good,
-        };
         f.add(28.0, |ui, r| {
-            ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, b as f32 / 100.0, col, c.track);
+            ui.ring(r, b as f32 / 100.0, charge_color(&c, b, d.charging));
             ui.glyph(device_glyph(d), r, space::MINOR, c.text);
         });
     }

@@ -424,6 +424,18 @@ impl<'a, 'p> Ui<'a, 'p> {
             self.p.fill(rect(r.x, r.y, (r.w * v.min(1.0)).max(thick), r.h), thick / 2.0, color);
         }
     }
+    /// How far something is, around the small sign or picture of what it is about.
+    pub fn ring(&self, r: Rect, v: f32, color: Color) {
+        self.p.ring(r.cx(), r.cy(), 12.0, space::RING, v, color, self.c.track);
+    }
+    /// How full a battery is, whose it is or how full in words, and more about it.
+    pub fn charge(&self, mut r: Rect, (full, plugged): (u8, bool), name: &str, more: &str) {
+        let ring = r.cut_left(44.0);
+        self.p.ring(ring.cx(), ring.cy(), 18.0, 4.5, full as f32 / 100.0, charge_color(&self.c, full, plugged), self.c.track);
+        r.cut_left(space::AFTER);
+        self.text(name, rect(r.x, r.cy() - 21.0, r.w, 22.0), font::TITLE, 600, self.c.text);
+        self.text(more, rect(r.x, r.cy() + 2.0, r.w, 18.0), font::SMALL, 400, self.c.dim);
+    }
     /// Make an area clickable.
     pub fn spot(&mut self, r: Rect, label: &str, glow: f32, act: Act) -> &mut Spot {
         self.out.spots.push(Spot {
@@ -471,6 +483,17 @@ impl<'a, 'p> Ui<'a, 'p> {
         let s = self.spot(r, label, space::ROUND, act);
         s.tip = Some(label.into());
         s
+    }
+    /// The same at the end of a row. It ends where everything else does, not the invisible button around it. Cuts its place off
+    /// the end of `r`.
+    pub fn row_key(&mut self, r: &mut Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
+        let key = rect(r.right() + space::OUT - space::KEY, r.cy() - space::KEY / 2.0, space::KEY, space::KEY);
+        r.cut_right(space::KEY - space::OUT);
+        self.icon_button(key, glyph, label, act)
+    }
+    /// How wide a button is that says this.
+    pub fn wide(&self, glyph: Option<char>, label: &str) -> f32 {
+        self.p.measure(label, font::BODY, 400).ceil() + if glyph.is_some() { 50.0 } else { 28.0 }
     }
     pub fn button(&mut self, r: Rect, glyph: Option<char>, label: &str, kind: Kind, act: Act) -> &mut Spot {
         let (bg, fg) = match kind {
@@ -666,6 +689,17 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
 }
 
+/// So little is left in a battery that it has to be said.
+pub const LOW: u8 = 15;
+/// The colour of how full a battery is, the same wherever one is shown.
+pub fn charge_color(c: &Palette, full: u8, plugged: bool) -> Color {
+    match full {
+        _ if plugged => c.good,
+        0..=LOW => c.bad,
+        16..=30 => c.warn,
+        _ => c.good,
+    }
+}
 pub fn letter(p: &Painter, c: &Palette, name: &str, r: Rect) {
     p.fill(r, r.h * space::ICON, c.track);
     let l: String = name.chars().next().unwrap_or('?').to_uppercase().collect();

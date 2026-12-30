@@ -58,9 +58,10 @@ const WEATHER_SLACK: f32 = space::slack(DAY_ROW, 14.0);
 /// The chart of the network.
 const TRAFFIC: f32 = 120.0;
 
-/// The name of a panel, and something short on the other side.
-fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
-    let h = ui.head(a, s, None);
+/// The name of a panel, the way to its settings, and something short before that.
+fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str, (settings, act): (&str, Act)) {
+    let mut h = ui.head(a, s, None);
+    ui.gear(&mut h, settings, act);
     ui.right(right, h, font::SMALL, 400, ui.c.dim);
 }
 
@@ -88,35 +89,22 @@ pub fn draw(ui: &mut Ui, w: &What) {
     };
     match i {
         Island::Timer => {
-            title(ui, &mut a, tr("Timer"), "");
+            ui.head(&mut a, tr("Timer"), None);
             super::home::timers(ui, a);
         }
-        Island::Work => {
-            ui.head(&mut a, tr("In progress"), None);
-            if st.works().is_empty() {
-                return ui.empty(a, g::COPY, tr("Nothing in progress"), "");
+        Island::Work | Island::InUse | Island::Drives => {
+            let (name, glyph, nothing) = match i {
+                Island::Work => (tr("In progress"), g::COPY, tr("Nothing in progress")),
+                Island::Drives => (tr("USB drives"), g::USB, tr("Nothing to unplug")),
+                _ => (tr("Microphone and camera"), g::MIC, tr("Nothing is using them")),
+            };
+            let mut h = ui.head(&mut a, name, None);
+            if i == Island::InUse {
+                ui.gear(&mut h, tr("Microphone privacy"), Act::Url("ms-settings:privacy-microphone".into()));
             }
-            ui.out.body = Some((a, rows_height(listed(st, i))));
-        }
-        Island::InUse => {
-            ui.head(&mut a, tr("Microphone and camera"), None);
-            if listed(st, i) == 0 {
-                return ui.empty(a, g::MIC, tr("Nothing is using them"), "");
-            }
-            super::home::in_use(ui, &mut a, space::SIGN);
-        }
-        Island::Drives => {
-            ui.head(&mut a, tr("USB drives"), None);
-            if st.drives.is_empty() {
-                return ui.empty(a, g::USB, tr("Nothing to unplug"), "");
-            }
-            for d in &st.drives {
-                let (r, name) = (Ui::next_row(&mut a), drive_name(d.letter, &d.label));
-                ui.spot(r, &name, ROUND, Act::Url(format!("{}:\\", d.letter))).alt = Act::Open(What::Menu(Menu::Disk(d.letter)));
-                let mut end = ui.row(r, Sign::Glyph(g::USB, c.text), &name, ("", c.dim), 140.0).1;
-                end.w += space::OUT;
-                ui.icon_button(end.cut_right(space::KEY).center(space::KEY, space::KEY), g::UNPLUG, tr("Eject"), Act::Eject(d.letter));
-                ui.right(&format!("{} {}", bytes(d.free), tr("free")), end, font::SMALL, 400, c.dim);
+            match listed(st, i) {
+                0 => ui.empty(a, glyph, nothing, ""),
+                n => ui.out.body = Some((a, rows_height(n))),
             }
         }
         Island::System => {
@@ -125,7 +113,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.out.body = Some((a, system_height(st)));
         }
         Island::Network => {
-            title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name });
+            title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, (tr("Network settings"), Act::Url("ms-settings:network".into())));
             let r = a.cut_top(TRAFFIC).inset(ROW, 0.0);
             a.cut_top(GAP);
             let peak = st.traffic.iter().flat_map(|t| [t.0, t.1]).fold(64.0 * 1024.0, f32::max);
@@ -187,6 +175,16 @@ fn listed(st: &State, i: Island) -> usize {
         _ => super::home::uses(st).len(),
     }
 }
+fn drives(ui: &mut Ui, mut a: Rect) {
+    let (st, c) = (ui.st, ui.c);
+    for d in &st.drives {
+        let (r, name) = (Ui::next_row(&mut a), drive_name(d.letter, &d.label));
+        ui.spot(r, &name, ROUND, Act::Url(format!("{}:\\", d.letter))).alt = Act::Open(What::Menu(Menu::Disk(d.letter)));
+        let mut end = ui.row(r, Sign::Glyph(g::USB, c.text), &name, ("", c.dim), 140.0).1;
+        ui.row_key(&mut end, g::UNPLUG, tr("Eject"), Act::Eject(d.letter));
+        ui.right(&format!("{} {}", bytes(d.free), tr("free")), end, font::SMALL, 400, c.dim);
+    }
+}
 fn works(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     for w in st.works() {
@@ -200,8 +198,7 @@ fn works(ui: &mut Ui, mut a: Rect) {
         let mut end = ui.row(r, Sign::Picture(&w.icon()), &w.name, (&w.more, c.dim), 140.0).1;
         if let Some(id) = w.id {
             // A program that has ended without a word leaves it to the user.
-            end.w += space::OUT;
-            ui.icon_button(end.cut_right(space::KEY).center(space::KEY, space::KEY), g::CLOSE, tr("Dismiss"), Act::ActivityEnd(id));
+            ui.row_key(&mut end, g::CLOSE, tr("Dismiss"), Act::ActivityEnd(id));
         }
         let (v, col) = progress(&c, w.progress);
         match w.at {
@@ -275,7 +272,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(w) = &st.weather else { return };
     let town = st.cfg.weather.town.as_ref().map_or("", |t| t.name.as_str());
-    title(ui, &mut a, town, sky_name(w.sky));
+    title(ui, &mut a, town, sky_name(w.sky), (tr("Settings"), Act::Open(What::Settings(Page::Menus))));
     let mut h = a.cut_top(NOW).inset(ROW, 0.0);
     ui.p.text(sky_glyph(w.sky, w.day), h.cut_left(52.0).offset(-5.0, 0.0), Ui::style(36.0, 400, c.text, smooth_compose::Align::Left));
     ui.text(&degrees(st, w.temp), h.cut_left(74.0), font::BIG, 600, c.text);
@@ -358,9 +355,7 @@ fn plans_height(st: &State) -> f32 {
 fn limits(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let what = if st.cfg.ai.count == Count::Left { tr("what is left") } else { tr("what is used") };
-    let mut h = ui.head(&mut a, tr("AI limits"), None);
-    ui.gear(&mut h, tr("Settings"), Act::Open(What::Settings(Page::Ai)));
-    ui.right(what, h, font::SMALL, 400, ui.c.dim);
+    title(ui, &mut a, tr("AI limits"), what, (tr("Settings"), Act::Open(What::Settings(Page::Ai))));
     if plans(st).next().is_none() {
         let foot = a.cut_bottom(space::BUTTON).inset(ROW, 0.0);
         ui.empty(a, g::BOLT, tr("No numbers yet"), "");
@@ -490,6 +485,12 @@ pub fn body(ui: &mut Ui, w: &What) {
     }
     if *w == What::Widget(Island::Work) {
         return works(ui, a);
+    }
+    if *w == What::Widget(Island::Drives) {
+        return drives(ui, a);
+    }
+    if *w == What::Widget(Island::InUse) {
+        return super::home::in_use(ui, &mut a, space::SIGN);
     }
     if *w == What::Widget(Island::Ai) {
         let all: Vec<_> = plans(st).cloned().collect();

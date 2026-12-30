@@ -174,7 +174,7 @@ pub(super) fn in_use(ui: &mut Ui, a: &mut Rect, room: f32) {
         ui.ground(r, &format!("{what}: {names}"), menu);
         let (mutes, muted) = (glyph == g::MIC && !st.sound.input.is_empty(), glyph == g::MIC && super::bar::silenced(st));
         let says = if muted { tr("Turn on") } else { tr("Mute") };
-        let wide = if mutes { ui.p.measure(says, font::BODY, 400).ceil() + 28.0 } else { 0.0 };
+        let wide = if mutes { ui.wide(None, says) } else { 0.0 };
         let (sign, end) = ui.row(r, Sign::Room(room), &names, ("", ui.c.dim), wide);
         let (glyph, color) = if muted { (g::MIC_OFF, ui.c.bad) } else { (glyph, color) };
         ui.glyph(glyph, sign, space::GLYPH, color);
@@ -187,18 +187,13 @@ pub(super) fn in_use(ui: &mut Ui, a: &mut Rect, room: f32) {
 
 /// How full the phone is, and what makes it ring.
 fn charge(ui: &mut Ui, r: Rect) {
-    let (st, c, mut r) = (ui.st, ui.c, r.inset(ROW, 0.0));
+    let (st, mut r) = (ui.st, r.inset(ROW, 0.0));
     let Some((name, (full, charging))) = &st.phone else { return };
-    let ring = r.cut_left(44.0);
-    let col = if *full <= 15 && !charging { c.bad } else { c.good };
-    ui.p.ring(ring.cx(), ring.cy(), 18.0, 4.5, *full as f32 / 100.0, col, c.track);
-    r.cut_left(space::AFTER);
     let (glyph, says) = if st.phone_rings { (g::STOP, tr("Stop the ringing")) } else { (g::BELL, tr("Make it ring")) };
-    let wide = ui.p.measure(says, font::BODY, 400).ceil() + 50.0;
+    let wide = ui.wide(Some(glyph), says);
     ui.button(r.cut_right(wide).center(wide, space::BUTTON), Some(glyph), says, Kind::Normal, Act::RingPhone(!st.phone_rings));
     let says = if *charging { format!("{full}% · {}", tr("Charging")) } else { format!("{full}%") };
-    ui.text(name, rect(r.x, r.cy() - 20.0, r.w, 20.0), font::BODY, 600, c.text);
-    ui.text(&says, rect(r.x, r.cy() + 1.0, r.w, 18.0), font::SMALL, 400, c.dim);
+    ui.charge(r, (*full, *charging), name, &says);
 }
 fn lists(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
@@ -300,6 +295,7 @@ pub fn draw_notes(ui: &mut Ui) {
         _ => tr("Notifications"),
     };
     let mut head = ui.head(&mut a, title, None);
+    ui.gear(&mut head, tr("Settings"), Act::Open(What::Settings(Page::Alerts)));
     if st.unread(whose) > 0 {
         clear(ui, &mut head, Act::NotesClear(whose));
     }
@@ -324,10 +320,9 @@ pub(super) fn timers_height(st: &State) -> f32 {
 fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     let c = ui.c;
     let mut a = r.inset(ROW, 0.0);
-    a.w += OUT;
     let left = t.left().as_secs_f32();
     let ring = a.cut_left(34.0);
-    ui.p.ring(ring.cx(), ring.cy(), 13.0, space::RING, left / t.total.max(1) as f32, super::bar::timer_color(&c, t), c.track);
+    ui.ring(ring, left / t.total.max(1) as f32, super::bar::timer_color(&c, t));
     if t.focus {
         ui.glyph(g::FOCUS, ring, space::MINOR, c.dim);
     }
@@ -336,7 +331,7 @@ fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     // The room of as many digits, so that what follows stays where it is.
     let w = ui.p.measure(&now.replace(|c: char| c.is_ascii_digit(), "0"), font::HEAD, 600).ceil() + 7.0;
     ui.text(&now, a.cut_left(w), font::HEAD, 600, if t.paused.is_some() { c.dim } else { c.text });
-    ui.icon_button(a.cut_right(KEY).center(KEY, KEY), g::CLOSE, tr("End"), Act::TimerStop(t.id));
+    ui.row_key(&mut a, g::CLOSE, tr("End"), Act::TimerStop(t.id));
     a.cut_right(4.0);
     let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
     ui.icon_button(a.cut_right(KEY).center(KEY, KEY), gl, l, Act::TimerPause(t.id));
