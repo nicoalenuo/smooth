@@ -514,9 +514,18 @@ pub fn body(ui: &mut Ui, q: Quick) {
                     // Its name stands out if it is connected.
                     _ => ("", c.dim),
                 };
-                let end = item(ui, r, Some(device_glyph(d)), &d.name, (sub, col), d.connected, if d.battery.is_some() { 36.0 } else { 0.0 });
+                let phone = st.phone.as_ref().is_some_and(|p| p.0 == d.name);
+                let wide = [(d.battery.is_some(), 36.0), (d.charging, space::MINOR), (phone, space::BUTTON)].iter().filter(|w| w.0).map(|w| w.1).sum();
+                let mut end = item(ui, r, Some(device_glyph(d)), &d.name, (sub, col), d.connected, wide);
+                if phone {
+                    let (glyph, says) = if st.phone_rings { (g::STOP, tr("Stop the ringing")) } else { (g::BELL, tr("Make it ring")) };
+                    ui.icon_button(end.cut_right(space::BUTTON).center(space::BUTTON, space::BUTTON), glyph, says, Act::RingPhone(!st.phone_rings));
+                }
                 if let Some(b) = d.battery {
                     ui.right(&format!("{b}%"), end, font::SMALL, 400, c.dim);
+                }
+                if d.charging {
+                    ui.glyph(g::BOLT, end.cut_left(space::MINOR), space::MINOR, c.dim);
                 }
             }
         }

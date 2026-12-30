@@ -114,6 +114,7 @@ const VIEWS: &[&str] = &[
     "tray-list",
     "wifi",
     "bluetooth",
+    "bluetooth-phone",
     "sound",
     "sound-empty",
     "power",
@@ -397,6 +398,13 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "wifi" => What::Quick(Quick::Wifi),
         "bluetooth" => What::Quick(Quick::Bluetooth),
+        "bluetooth-phone" => {
+            batteries(st);
+            let d = &mut st.net.devices[0];
+            (d.name, d.kind, d.charging) = ("Galaxy".into(), os::net::Kind::Phone, true);
+            st.phone = Some(("Galaxy".into(), (64, true)));
+            What::Quick(Quick::Bluetooth)
+        }
         "sound-empty" => {
             st.sound.sessions.clear();
             What::Quick(Quick::Sound)
@@ -854,7 +862,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         sessions: vec![ses(r"C:\Windows\explorer.exe", 0.8, false), ses(r"C:\Windows\notepad.exe", 0.4, true), ses("", 0.5, false)],
     };
     let wifi = |s: &str, signal, secure, known, connected| os::net::Wifi { ssid: s.into(), signal, secure, known, connected, profile: String::new() };
-    let bt = |n: &str, kind, connected, battery| os::net::Bluetooth { id: Default::default(), name: n.into(), kind, connected, battery };
+    let bt = |n: &str, kind, connected, battery| os::net::Bluetooth { id: Default::default(), name: n.into(), kind, connected, battery, charging: false };
     st.net = os::net::Net {
         online: true,
         name: "Lighthouse".into(),

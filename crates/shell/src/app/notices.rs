@@ -113,7 +113,7 @@ impl App {
         self.st.keep_toasts(|t| t.key != key);
         self.dirty |= topic::NOTES;
         if w.note.from_phone() {
-            return self.reply_on_phone(w.note.id, text.unwrap_or_default());
+            return self.answer_on_phone(w.note.id, &name, text);
         }
         // The program may want to come forward.
         self.expect();
@@ -124,9 +124,13 @@ impl App {
             }
         });
     }
-    /// It goes from the list once the answer is on its way.
-    fn reply_on_phone(&mut self, id: u32, text: String) {
-        let _ = self.to.phone.send(phone::Cmd::Reply(id, text));
+    /// The `button` of one of the phone, with what was written there. A message goes from the list once the answer is on its
+    /// way, a call when it is over.
+    fn answer_on_phone(&mut self, id: u32, button: &str, text: Option<String>) {
+        let _ = self.to.phone.send(match text {
+            Some(text) => phone::Cmd::Reply(id, text),
+            None => phone::Cmd::Call(button == tr("Reject")),
+        });
     }
     /// The field of a notification gets the keyboard. `false`: there is none.
     pub fn begin_reply(&mut self, key: u32) -> bool {
@@ -204,11 +208,11 @@ impl App {
     /// program is told what Windows would tell it.
     pub(super) fn answer_note(&mut self, id: u32, button: Option<&str>, at: At) {
         let Some(note) = self.st.notes.iter().chain(self.st.toasts.iter().map(|t| &t.note)).find(|n| n.id == id).cloned() else { return };
-        if note.from_phone() && button.is_some() {
-            let text = self.st.draft(Field::Answer(id)).to_string();
-            return self.reply_on_phone(id, text);
-        }
         if note.from_phone() {
+            if let Some(button) = button {
+                let text = note.later.field.is_some().then(|| self.st.draft(Field::Answer(id)).to_string());
+                return self.answer_on_phone(id, button, text);
+            }
             // The same app may be on this PC as well.
             if self.st.app(&self.st.sender(&note)).is_some() {
                 self.unpressed(&note);

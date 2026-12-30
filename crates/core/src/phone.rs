@@ -5,6 +5,8 @@ use std::collections::HashSet;
 
 /// The numbers of its notifications start here. Those of Windows do not get this far.
 pub const FIRST: u32 = 1 << 31;
+/// The number of the one that tells of a call. There is only one at a time.
+pub const CALL: u32 = FIRST;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Note {
@@ -26,6 +28,12 @@ impl Note {
         (&self.app, &self.title, &self.text) == (&o.app, &o.title, &o.text)
     }
 }
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Call {
+    pub who: String,
+    pub number: String,
+    pub app: String,
+}
 #[derive(Clone, Debug, PartialEq)]
 pub enum Said {
     /// A PNG file, and what it is called from now on: an app, or the picture that came with a notification.
@@ -33,8 +41,12 @@ pub enum Said {
     /// One that is new or has changed.
     Note(Note),
     Gone(String),
-    /// How full its battery is, in percent.
-    Battery(u8),
+    /// How full its battery is, in percent, and whether it is being charged.
+    Battery(u8, bool),
+    /// Somebody calls: who, their number, which is empty if they hide it, and the app for calls. `None`: not any more.
+    Call(Option<Call>),
+    /// It was making itself heard, and is quiet again.
+    Found,
     /// The answer to this one has not got to its app.
     Failed(String),
     /// That was all there is. From now on it is news.
@@ -54,7 +66,16 @@ pub fn read(line: &str) -> Option<Said> {
         return Some(Said::Failed(key));
     }
     if let Some(b) = v["battery"].as_u64() {
-        return Some(Said::Battery(b.min(100) as u8));
+        return Some(Said::Battery(b.min(100) as u8, v["charging"] == true));
+    }
+    if let Some(who) = text("call") {
+        return Some(Said::Call(Some(Call { who, number: text("number")?, app: text("app")? })));
+    }
+    if v["over"] == true {
+        return Some(Said::Call(None));
+    }
+    if v["found"] == true {
+        return Some(Said::Found);
     }
     if v["ready"] == true {
         return Some(Said::Ready);
@@ -72,6 +93,14 @@ pub fn read(line: &str) -> Option<Said> {
 }
 pub fn dismiss(key: &str) -> String {
     json!({ "dismiss": key }).to_string()
+}
+/// Do not take the call, or let it ring without a sound.
+pub fn call(reject: bool) -> String {
+    json!({ if reject { "reject" } else { "silence" }: true }).to_string()
+}
+/// Make itself heard, wherever it lies, or no longer.
+pub fn ring(on: bool) -> String {
+    json!({ "ring": on }).to_string()
 }
 
 fn base64(s: &str) -> Option<Vec<u8>> {
@@ -117,7 +146,7 @@ impl List {
     /// Returns the number of the one that is news, if there is any, and what to say to the phone.
     pub fn hear(&mut self, said: Said) -> (Option<u32>, Option<String>) {
         match said {
-            Said::Picture(..) | Said::Battery(_) => {}
+            Said::Picture(..) | Said::Battery(..) | Said::Call(_) | Said::Found => {}
             Said::Failed(key) => {
                 // It is there as before.
                 if let Some(k) = self.dismissed.iter().position(|d| d.key == key) {
@@ -162,7 +191,8 @@ impl List {
         (None, None)
     }
     fn add(&mut self, n: Note) -> u32 {
-        self.given = (self.given + 1) % FIRST;
+        // The first number is that of a call.
+        self.given = self.given % (FIRST - 1) + 1;
         self.notes.push((FIRST + self.given, n));
         FIRST + self.given
     }
@@ -202,7 +232,10 @@ mod tests {
         assert_eq!(read(r#"{"picture":"Chat","png":"iVBORw0="}"#), Some(Said::Picture("Chat".into(), vec![0x89, b'P', b'N', b'G', 0x0D])));
         assert_eq!(read(r#"{"gone":"k"}"#), Some(Said::Gone("k".into())));
         assert_eq!(read(r#"{"ready":true}"#), Some(Said::Ready));
-        assert_eq!(read(r#"{"battery":50}"#), Some(Said::Battery(50)));
+        assert_eq!([r#"{"battery":50}"#, r#"{"battery":50,"charging":true}"#].map(read), [false, true].map(|c| Some(Said::Battery(50, c))));
+        assert_eq!(read(r#"{"call":"Ana","number":"099","app":"Calls"}"#), Some(Said::Call(Some(Call { who: "Ana".into(), number: "099".into(), app: "Calls".into() }))));
+        assert_eq!([r#"{"over":true}"#, r#"{"found":true}"#].map(read), [Some(Said::Call(None)), Some(Said::Found)]);
+        assert_eq!([call(true), call(false), ring(false)], [r#"{"reject":true}"#, r#"{"silence":true}"#, r#"{"ring":false}"#]);
         assert!(read(r#"{"weather":50}"#).is_none() && read("x").is_none() && read(r#"{"picture":"a","png":"*"}"#).is_none());
         assert_eq!(dismiss("a\"b"), r#"{"dismiss":"a\"b"}"#);
     }

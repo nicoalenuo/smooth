@@ -52,19 +52,28 @@ impl App {
     pub(super) fn forget_network(&mut self, profile: String) {
         self.network(net::Cmd::Forget(profile));
     }
+    pub(super) fn ring_phone(&mut self, on: bool) {
+        let _ = self.to.phone.send(phone::Cmd::Ring(on));
+        self.phone_rings(on);
+    }
+    pub(super) fn phone_rings(&mut self, on: bool) {
+        self.st.phone_rings = on;
+        self.dirty |= topic::NET;
+    }
     /// The phone has said how full its battery is, or it is gone.
-    pub(super) fn phone_battery(&mut self, name: String, level: Option<u8>) {
+    pub(super) fn phone_battery(&mut self, name: String, level: Option<(u8, bool)>) {
         let mut n = self.st.net.clone();
         for d in n.devices.iter_mut().filter(|d| d.name == name) {
             // Until Windows says otherwise.
-            (d.connected, d.battery) = (level.is_some(), level);
+            (d.connected, d.battery, d.charging) = (level.is_some(), level.map(|l| l.0), level.is_some_and(|l| l.1));
         }
+        self.st.phone_rings &= level.is_some();
         self.st.phone = level.map(|b| (name, b));
         self.net_heard(n);
     }
     pub(super) fn net_heard(&mut self, mut n: net::Net) {
         if let Some((name, level)) = &self.st.phone {
-            n.devices.iter_mut().filter(|d| d.name == *name).for_each(|d| (d.connected, d.battery) = (true, Some(*level)));
+            n.devices.iter_mut().filter(|d| d.name == *name).for_each(|d| (d.connected, d.battery, d.charging) = (true, Some(level.0), level.1));
         }
         self.net_changes(&n);
         if self.st.net.bluetooth != n.bluetooth {

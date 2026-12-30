@@ -178,7 +178,7 @@ impl Links {
 /// The devices whose battery has just run low.
 fn emptied<'a>(new: &'a Net, told: &mut HashSet<String>) -> Vec<(&'a str, u8)> {
     let mut out = vec![];
-    for (d, b) in new.devices.iter().filter(|d| d.connected).filter_map(|d| Some((d, d.battery?))) {
+    for (d, b) in new.devices.iter().filter(|d| d.connected && !d.charging).filter_map(|d| Some((d, d.battery?))) {
         if b >= FILLED {
             told.remove(&d.name);
         } else if b <= EMPTY && told.insert(d.name.clone()) {
@@ -510,7 +510,7 @@ mod tests {
         let mut known = None;
         let mut look = |v: &[Installed]| installed(&mut known, v).map(|a| a.name.clone());
         let old = app("a-1", "Paint");
-        assert_eq!(look(&[old.clone()]), None, "the first look");
+        assert_eq!(look(std::slice::from_ref(&old)), None, "the first look");
         assert_eq!(look(&[old.clone(), app("b", "Editor Help"), app("c", "Editor")]).as_deref(), Some("Editor"));
         assert_eq!(look(&[app("a-2", "Paint"), app("c", "Editor 2")]), None, "updates");
         assert_eq!(look(&[old, app("b", "Editor Help")]), None, "back after a moment");
@@ -554,6 +554,9 @@ mod tests {
         let mut told = HashSet::new();
         let mut at = |b| emptied(&net(&[("H", Kind::Headphones, true, Some(b))]), &mut told).len();
         assert_eq!([at(40), at(15), at(14), at(16), at(15), at(90), at(10)], [0, 1, 0, 0, 0, 0, 1]);
+        let mut plugged = net(&[("P", Kind::Phone, true, Some(5))]);
+        plugged.devices[0].charging = true;
+        assert!(emptied(&plugged, &mut HashSet::new()).is_empty());
     }
     #[test]
     fn what_joins_the_pill_says_what_it_is() {

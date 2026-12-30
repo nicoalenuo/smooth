@@ -255,6 +255,8 @@ pub enum Act {
     Setting(smooth_core::catalog::Go),
     /// Connect or disconnect a Bluetooth device.
     Link(windows::core::GUID, bool),
+    /// Make the phone heard so that one can find it, or no longer.
+    RingPhone(bool),
     Reveal(String),
     Copy(String),
     Town(Town),
@@ -515,8 +517,10 @@ pub struct State {
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
-    /// The phone that is there, and how full its battery is. Windows does not know.
-    pub phone: Option<(String, u8)>,
+    /// The phone that is there, how full its battery is and whether it is being charged. Windows does not know.
+    pub phone: Option<(String, (u8, bool))>,
+    /// It makes itself heard so that one can find it.
+    pub phone_rings: bool,
     /// Those that can be unplugged.
     pub drives: Vec<os::stats::Disk>,
     /// What the user has turned to among what goes on.
@@ -633,6 +637,7 @@ impl State {
             plans: vec![],
             in_use: Default::default(),
             phone: None,
+            phone_rings: false,
             drives: vec![],
             front: None,
             stats: Default::default(),

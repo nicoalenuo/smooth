@@ -153,6 +153,7 @@ impl App {
             Act::Bluetooth(on) => self.switch_bluetooth(on),
             Act::Airplane(on) => self.airplane(on),
             Act::Link(id, on) => self.link_device(id, on),
+            Act::RingPhone(on) => self.ring_phone(on),
             Act::Connect(ssid, ask) => self.connect(ssid, ask),
             Act::Disconnect => self.disconnect(),
             Act::Forget(profile) => self.forget_network(profile),

@@ -2,11 +2,11 @@
 //! has to save its battery.
 use crate::image::{decode, Pixels};
 use crate::notify::{Event, Note};
-use crate::util::text;
+use crate::util::{now, text};
 use crate::Post;
 use smooth_core::i18n::tr;
-use smooth_core::phone::{read, List, Said};
-use smooth_core::toast::{Face, Offer};
+use smooth_core::phone::{self, read, List, Said, CALL};
+use smooth_core::toast::{Face, Lasts, Offer};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpStream};
@@ -27,16 +27,22 @@ const AGAIN: Duration = Duration::from_secs(120);
 
 pub enum Heard {
     Notes(Event),
-    /// The phone with this name is there, and how full its battery is; `None` when it is gone.
-    Battery(String, Option<u8>),
+    /// The phone with this name is there, how full its battery is and whether it is being charged; `None` when it is gone.
+    Battery(String, Option<(u8, bool)>),
+    /// It no longer makes itself heard.
+    Found,
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {
     On(bool),
     /// It may be near again.
-    Call,
+    Look,
     Remove(Vec<u32>),
     Reply(u32, String),
+    /// Reject the call, or only let it ring without a sound.
+    Call(bool),
+    /// Make itself heard so that one can find it, or no longer.
+    Ring(bool),
     Clear,
     /// What it has said, and that it is gone. Both with the number of the call.
     Line(u32, String),
@@ -57,39 +63,55 @@ pub fn start(post: Post<Heard>) -> Sender<Cmd> {
     crate::util::thread("phone", move || {
         unsafe { WSAStartup(0x0202, &mut WSADATA::default()) };
         let (mut on, mut calls) = (false, 0);
-        let mut phone: Option<Arc<TcpStream>> = None;
+        let mut peer: Option<Arc<TcpStream>> = None;
         let mut name = String::new();
         let mut list = List::default();
+        // Who calls, and since when.
+        let mut caller: Option<(phone::Call, i64)> = None;
         loop {
-            let cmd = match rx.recv_timeout(if on && phone.is_none() { AGAIN } else { Duration::MAX }) {
+            let cmd = match rx.recv_timeout(if on && peer.is_none() { AGAIN } else { Duration::MAX }) {
                 Err(RecvTimeoutError::Disconnected) => break,
-                c => c.unwrap_or(Cmd::Call),
+                c => c.unwrap_or(Cmd::Look),
             };
-            let calls_now = matches!(cmd, Cmd::On(_) | Cmd::Call | Cmd::Lost(_));
-            let before = list.notes.clone();
+            let calls_now = matches!(cmd, Cmd::On(_) | Cmd::Look | Cmd::Lost(_));
+            let before = (list.notes.clone(), caller.clone());
             let mut news = None;
             let mut say = vec![];
             match cmd {
                 Cmd::On(true) => on = true,
                 Cmd::On(false) => {
-                    (on, list) = (false, List::default());
-                    hang_up(&mut phone);
+                    (on, list, caller) = (false, List::default(), None);
+                    hang_up(&mut peer);
                     post(Heard::Battery(name.clone(), None));
                 }
-                Cmd::Call => {}
-                Cmd::Remove(ids) => say = list.dismiss(&ids),
+                Cmd::Look => {}
+                Cmd::Remove(ids) => {
+                    caller.take_if(|_| ids.contains(&CALL));
+                    say = list.dismiss(&ids);
+                }
+                Cmd::Call(reject) => say.push(phone::call(reject)),
+                Cmd::Ring(on) => say.push(phone::ring(on)),
                 Cmd::Reply(id, text) => {
-                    let sent = list.reply(id, &text).is_some_and(|line| phone.as_deref().is_some_and(|p| tell(p, &line)));
+                    let sent = list.reply(id, &text).is_some_and(|line| peer.as_deref().is_some_and(|p| tell(p, &line)));
                     if sent {
                         list.dismiss(&[id]);
                     } else if let Some(n) = list.notes.iter().find(|n| n.0 == id) {
                         post(Heard::Notes(Event::Unsent(n.1.title.clone())));
                     }
                 }
-                Cmd::Clear => say = list.dismiss(&list.notes.iter().map(|n| n.0).collect::<Vec<_>>()),
-                Cmd::Line(n, line) if n == calls && phone.is_some() => match read(&line) {
+                Cmd::Clear => {
+                    caller = None;
+                    say = list.dismiss(&list.notes.iter().map(|n| n.0).collect::<Vec<_>>());
+                }
+                Cmd::Line(n, line) if n == calls && peer.is_some() => match read(&line) {
                     Some(Said::Picture(name, png)) => drop(PICTURES.lock().unwrap().insert(format!("{FROM}{name}"), png)),
-                    Some(Said::Battery(b)) => post(Heard::Battery(name.clone(), Some(b))),
+                    Some(Said::Battery(b, charging)) => post(Heard::Battery(name.clone(), Some((b, charging)))),
+                    Some(Said::Found) => post(Heard::Found),
+                    Some(Said::Call(c)) => {
+                        news = (c.is_some() && caller.is_none()).then_some(CALL);
+                        let since = caller.as_ref().map_or_else(now, |c| c.1);
+                        caller = c.map(|c| (c, since));
+                    }
                     Some(said) => {
                         let failed = if let Said::Failed(key) = &said { Some(key.clone()) } else { None };
                         let (id, answer) = list.hear(said);
@@ -100,29 +122,30 @@ pub fn start(post: Post<Heard>) -> Sender<Cmd> {
                     }
                     None => {}
                 },
-                Cmd::Lost(n) if n == calls && phone.is_some() => {
-                    hang_up(&mut phone);
+                Cmd::Lost(n) if n == calls && peer.is_some() => {
+                    hang_up(&mut peer);
+                    caller = None;
                     post(Heard::Battery(name.clone(), None));
                 }
                 Cmd::Line(..) | Cmd::Lost(_) => {}
             }
             for line in say {
                 // If it does not get there, the phone hears of it the next time.
-                let _ = phone.as_deref().map(|p| tell(p, &line));
+                let _ = peer.as_deref().map(|p| tell(p, &line));
             }
             // It tells everything it has at first. Better all at once.
-            if list.settled() && list.notes != before || news.is_some() {
-                let mut all: Vec<Note> = list.notes.iter().map(|(id, n)| note(*id, n)).collect();
+            if list.settled() && list.notes != before.0 || caller != before.1 || news.is_some() {
+                let mut all: Vec<Note> = list.notes.iter().map(|(id, n)| note(*id, n)).chain(caller.iter().map(|(c, since)| calls_you(c, *since))).collect();
                 all.sort_by_key(|n| std::cmp::Reverse(n.at));
                 post(Heard::Notes(Event::All(all, news.into_iter().collect())));
             }
-            if calls_now && on && phone.is_none() {
+            if calls_now && on && peer.is_none() {
                 if let Some((s, who)) = phones().into_iter().find_map(|(address, name)| Some((Arc::new(call(address)?), name))) {
                     calls += 1;
                     name = who;
                     PICTURES.lock().unwrap().clear();
                     list.opened();
-                    phone = Some(s.clone());
+                    peer = Some(s.clone());
                     listen(s, calls, own.clone());
                 }
             }
@@ -144,6 +167,22 @@ fn note(id: u32, n: &smooth_core::phone::Note) -> Note {
         at: n.at,
         face: n.face.as_ref().map(|(name, round)| Face { path: format!("{FROM}{name}"), round: *round }),
         lasts: Default::default(),
+        later: offer.clone(),
+        offer,
+    }
+}
+fn calls_you(c: &phone::Call, since: i64) -> Note {
+    let title = [&c.who, &c.number].into_iter().find(|t| !t.is_empty()).map_or(tr("Unknown number"), |t| t);
+    let offer = Offer { buttons: vec![tr("Silence").into(), tr("Reject").into()], ..Default::default() };
+    Note {
+        id: CALL,
+        app: c.app.clone(),
+        aumid: format!("{FROM}{}", c.app),
+        title: title.into(),
+        body: if c.who.is_empty() || c.number.is_empty() { tr("Incoming call").into() } else { format!("{} · {}", tr("Incoming call"), c.number) },
+        at: since,
+        face: None,
+        lasts: Lasts::Stays,
         later: offer.clone(),
         offer,
     }

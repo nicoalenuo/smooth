@@ -57,6 +57,7 @@ pub struct Bluetooth {
     pub kind: Kind,
     pub connected: bool,
     pub battery: Option<u8>,
+    pub charging: bool,
 }
 impl Bluetooth {
     /// Headphones can be called from here. A mouse, a keyboard or a gamepad comes by itself.
@@ -333,7 +334,7 @@ fn paired() -> Vec<Bluetooth> {
                 }
                 let kind = names.iter().map(|n| Kind::of(&n.to_string())).find(|k| *k != Kind::Other).unwrap_or_default();
                 let id = d.Properties().ok()?.Lookup(CONTAINER).ok().and_then(|v| v.cast::<windows::Foundation::IReference<GUID>>().ok()?.Value().ok()).unwrap_or_default();
-                Some(Bluetooth { id, name: d.Name().ok()?.to_string(), kind, connected: on, battery: None })
+                Some(Bluetooth { id, name: d.Name().ok()?.to_string(), kind, connected: on, battery: None, charging: false })
             })
             .collect())
     };

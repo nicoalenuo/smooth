@@ -819,12 +819,12 @@ impl App {
                 self.after(Tick::Minute, 0);
                 self.later(Tick::Weather, 8000);
                 let _ = self.to.net.send(net::Cmd::Refresh);
-                let _ = self.to.phone.send(phone::Cmd::Call);
+                let _ = self.to.phone.send(phone::Cmd::Look);
             }
             Ev::Visible(on) => {
                 self.visible = on;
                 if on {
-                    let _ = self.to.phone.send(phone::Cmd::Call);
+                    let _ = self.to.phone.send(phone::Cmd::Look);
                 }
                 self.dirty |= topic::CLOCK;
             }
@@ -928,6 +928,7 @@ impl App {
             Msg::Notes(e) => self.notes(e, false),
             Msg::Phone(phone::Heard::Notes(e)) => self.notes(e, true),
             Msg::Phone(phone::Heard::Battery(name, level)) => self.phone_battery(name, level),
+            Msg::Phone(phone::Heard::Found) => self.phone_rings(false),
             Msg::Shown(v) => self.banners_seen(&v),
             Msg::Unheld(key) => self.unheld(key),
             Msg::Unpressed(n) => self.unpressed(&n),
