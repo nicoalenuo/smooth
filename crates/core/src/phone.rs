@@ -59,7 +59,7 @@ pub fn read(line: &str) -> Option<Said> {
     let v: Value = serde_json::from_str(line).ok()?;
     let text = |k: &str| v[k].as_str().map(str::to_string);
     if let Some(name) = text("picture") {
-        return Some(Said::Picture(name, base64(v["png"].as_str()?)?));
+        return Some(Said::Picture(name, base64(v["png"].as_str()?).filter(|p| p.starts_with(b"\x89PNG"))?));
     }
     if let Some(key) = text("gone") {
         return Some(Said::Gone(key));
@@ -127,7 +127,8 @@ fn base64(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// The notifications of the phone. They stay while it is away, and whatever is dismissed then it hears of when it is back.
+/// The notifications of the phone. They go when it does, and come back with it. What was dismissed while it could not hear of
+/// it, it hears then.
 #[derive(Default)]
 pub struct List {
     pub notes: Vec<(u32, Note)>,
@@ -156,6 +157,11 @@ impl List {
             self.seen = self.notes.clone();
         }
         new
+    }
+    /// The phone is gone, with all that is on it.
+    pub fn lost(&mut self) {
+        self.notes.clear();
+        self.back = None;
     }
     /// The phone is there, and is about to tell everything it has.
     pub fn opened(&mut self) {
@@ -257,6 +263,7 @@ mod tests {
         assert_eq!([r#"{"over":true}"#, r#"{"found":true}"#].map(read), [Some(Said::Call(None)), Some(Said::Found)]);
         assert_eq!([call(true), call(false), ring(false)], [r#"{"reject":true}"#, r#"{"silence":true}"#, r#"{"ring":false}"#]);
         assert!(read(r#"{"weather":50}"#).is_none() && read("x").is_none() && read(r#"{"picture":"a","png":"*"}"#).is_none());
+        assert!(read(r#"{"picture":"a","png":"R0lGODlh"}"#).is_none(), "only what the app sends, and nothing else that Windows could open");
         assert_eq!(dismiss("a\"b"), r#"{"dismiss":"a\"b"}"#);
     }
     #[test]
@@ -299,14 +306,17 @@ mod tests {
             l.hear(note(k, t));
         }
         l.hear(Said::Ready);
-        // While the phone is away these are dismissed here, and there it is `c`.
+        // These are dismissed here, but it is gone before it hears of that. There it is `c`.
         let (a, b) = (l.notes[0].0, l.notes[1].0);
         assert_eq!(l.dismiss(&[a, b]), [dismiss("a"), dismiss("b")]);
+        assert!(l.changed());
+        l.lost();
+        assert!(l.changed() && l.notes.is_empty(), "nobody reads them here while it is away");
         l.opened();
         assert_eq!(l.hear(note("a", "1")), (None, Some(dismiss("a"))));
         assert_eq!(l.hear(note("b", "2 and more")), (None, None), "somebody has written since");
         l.hear(note("d", "4"));
         l.hear(Said::Ready);
-        assert_eq!(texts(&l), ["4", "2 and more"]);
+        assert_eq!(texts(&l), ["2 and more", "4"]);
     }
 }

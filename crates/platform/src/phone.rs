@@ -8,12 +8,12 @@ use smooth_core::i18n::tr;
 use smooth_core::phone::{self, read, List, Said, CALL};
 use smooth_core::toast::{Face, Lasts, Offer};
 use std::collections::HashMap;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufRead, BufReader, Read, Write};
 use std::net::{Shutdown, TcpStream};
 use std::os::windows::io::FromRawSocket;
 use std::sync::mpsc::{channel, RecvTimeoutError, Sender};
 use std::sync::{Arc, LazyLock, Mutex};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use windows::core::GUID;
 use windows::Win32::Devices::Bluetooth::*;
 use windows::Win32::Networking::WinSock::*;
@@ -24,6 +24,10 @@ const SERVICE: GUID = GUID::from_u128(0x7b1d6c2e_5a0f_4c53_9a63_0d6f2f5c8e41);
 pub const FROM: &str = "phone:";
 /// How often to call a phone that does not answer. It disturbs other devices for a moment, headphones above all.
 const AGAIN: Duration = Duration::from_secs(120);
+/// One that hangs up sooner than this does not want this PC, or not yet.
+const BRIEF: Duration = Duration::from_secs(5);
+/// The longest line there is room for. A picture takes some 50 KB.
+const LONGEST: u64 = 1 << 20;
 
 pub enum Heard {
     Notes(Event),
@@ -65,6 +69,7 @@ pub fn start(post: Post<Heard>) -> Sender<Cmd> {
         let (mut on, mut calls) = (false, 0);
         let mut peer: Option<Arc<TcpStream>> = None;
         let mut name = String::new();
+        let mut since = Instant::now();
         let mut list = List::default();
         // Who calls, and since when.
         let mut caller: Option<(phone::Call, i64)> = None;
@@ -73,7 +78,11 @@ pub fn start(post: Post<Heard>) -> Sender<Cmd> {
                 Err(RecvTimeoutError::Disconnected) => break,
                 c => c.unwrap_or(Cmd::Look),
             };
-            let calls_now = matches!(cmd, Cmd::On(_) | Cmd::Look | Cmd::Lost(_));
+            let calls_now = match cmd {
+                Cmd::On(_) | Cmd::Look => true,
+                Cmd::Lost(_) => since.elapsed() > BRIEF,
+                _ => false,
+            };
             let before = caller.clone();
             let mut news = None;
             let mut say = vec![];
@@ -82,6 +91,7 @@ pub fn start(post: Post<Heard>) -> Sender<Cmd> {
                 Cmd::On(false) => {
                     (on, caller) = (false, None);
                     list.forget();
+                    PICTURES.lock().unwrap().clear();
                     hang_up(&mut peer);
                     post(Heard::Battery(name.clone(), None));
                 }
@@ -126,6 +136,9 @@ pub fn start(post: Post<Heard>) -> Sender<Cmd> {
                 Cmd::Lost(n) if n == calls && peer.is_some() => {
                     hang_up(&mut peer);
                     caller = None;
+                    // What is on it is not to be read here while it is somewhere else.
+                    list.lost();
+                    PICTURES.lock().unwrap().clear();
                     post(Heard::Battery(name.clone(), None));
                 }
                 Cmd::Line(..) | Cmd::Lost(_) => {}
@@ -142,6 +155,7 @@ pub fn start(post: Post<Heard>) -> Sender<Cmd> {
             if calls_now && on && peer.is_none() {
                 if let Some((s, who)) = phones().into_iter().find_map(|(address, name)| Some((Arc::new(call(address)?), name))) {
                     calls += 1;
+                    since = Instant::now();
                     name = who;
                     PICTURES.lock().unwrap().clear();
                     list.opened();
@@ -191,11 +205,18 @@ fn calls_you(c: &phone::Call, since: i64) -> Note {
 }
 fn listen(phone: Arc<TcpStream>, call: u32, to: Sender<Cmd>) {
     crate::util::thread("phone lines", move || {
-        for line in BufReader::new(&*phone).lines().map_while(Result::ok) {
+        let mut from = BufReader::new(&*phone);
+        while let Some(line) = next(&mut from) {
             let _ = to.send(Cmd::Line(call, line));
         }
         let _ = to.send(Cmd::Lost(call));
     });
+}
+/// The next line, or `None` if it is over or makes no sense.
+fn next(from: &mut impl BufRead) -> Option<String> {
+    let mut line = vec![];
+    from.take(LONGEST).read_until(b'\n', &mut line).ok()?;
+    (line.pop() == Some(b'\n')).then(|| String::from_utf8(line).ok())?
 }
 fn hang_up(phone: &mut Option<Arc<TcpStream>>) {
     if let Some(p) = phone.take() {
@@ -224,13 +245,19 @@ fn phones() -> Vec<(u64, String)> {
     }
     out
 }
-/// Takes some seconds if it is not near.
+/// Only over a connection that is encrypted, with the key from when the two were paired: anybody can say that they have the
+/// address of the phone. Takes some seconds if it is not near.
 fn call(address: u64) -> Option<TcpStream> {
     let to = SOCKADDR_BTH { addressFamily: AF_BTH, btAddr: address, serviceClassId: SERVICE, port: 0 };
     unsafe {
         let s = socket(AF_BTH as i32, SOCK_STREAM, BTHPROTO_RFCOMM as i32).ok()?;
         // This one only reads, writes and closes, which is the same for all of them.
         let s = (s, TcpStream::from_raw_socket(s.0 as _));
+        for what in [SO_BTH_AUTHENTICATE, SO_BTH_ENCRYPT] {
+            if setsockopt(s.0, SOL_RFCOMM as i32, what as i32, Some(&1u32.to_ne_bytes())) != 0 {
+                return None;
+            }
+        }
         (connect(s.0, &to as *const _ as _, size_of_val(&to) as i32) == 0).then_some(s.1)
     }
 }
@@ -238,6 +265,13 @@ fn call(address: u64) -> Option<TcpStream> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn lines_have_an_end() {
+        let mut from = "{}\nñ\nhalf".as_bytes();
+        assert_eq!([next(&mut from), next(&mut from), next(&mut from)], [Some("{}".into()), Some("ñ".into()), None]);
+        assert_eq!(next(&mut BufReader::new(std::io::repeat(b'x'))), None, "however much there is");
+        assert_eq!(next(&mut &b"\xff\n"[..]), None);
+    }
     #[test]
     #[ignore = "needs a phone"]
     fn phone_answers() {
