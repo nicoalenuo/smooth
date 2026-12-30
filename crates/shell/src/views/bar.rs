@@ -451,17 +451,6 @@ fn tray(f: &mut Flow, st: &State, ctx: Ctx) {
     }
 }
 
-/// How many there are of something, round with one digit, longer with more.
-fn bubble(f: &mut Flow, n: usize) {
-    let c = f.c;
-    let n = if n > 99 { "99+".into() } else { n.to_string() };
-    let w = (f.sh.measure(&n, font::TINY, 600, None).0 + 10.0).max(BUBBLE).ceil();
-    f.add(w, |ui, r| {
-        let r = r.center(w, BUBBLE);
-        ui.p.fill(r, BUBBLE / 2.0, c.track);
-        ui.p.middle(&n, r, Ui::style(font::TINY, 600, c.text, Align::Center));
-    });
-}
 fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
     let c = f.c;
     if circle(ctx, i) {
@@ -533,22 +522,6 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                     f.sized(&format!("{}%", b.percent), "88%", font::SMALL, 400, c.dim);
                 }
             });
-            if st.has_phone() {
-                let (name, n) = (super::home::phone_name(st), st.notes_of(true).count());
-                let full = st.phone.as_ref().map(|p| format!("{}%", p.1 .0));
-                let says = full.as_ref().map_or(name.to_string(), |b| format!("{name}: {b}"));
-                chunk(f, tr("Phone"), says.clone(), vec![(says, Menu::bluetooth())], Act::Toggle(What::Phone), &mut |f, _| {
-                    f.icon(g::PHONE, SIGN, if full.is_some() { c.text } else { c.dim });
-                    if let Some(b) = &full {
-                        f.gap(5.0);
-                        f.sized(b, "88%", font::SMALL, 400, c.dim);
-                    }
-                    if n > 0 {
-                        f.gap(7.0);
-                        bubble(f, n);
-                    }
-                });
-            }
             let now = smooth_core::i18n::long_date(day) + ", " + &st.clock(minutes(st.now));
             // Only for what the panel behind it shows.
             let kept = Some(st.stash.items.len()).filter(|n| st.cfg.home.stash && *n > 0);
@@ -561,8 +534,15 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(7.0);
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), font::BODY, 400, c.dim);
                 if let Some(n) = kept {
+                    let n = if n > 99 { "99+".into() } else { n.to_string() };
                     between(f, cuts, 7.0);
-                    bubble(f, n);
+                    // Round with one digit, longer with more.
+                    let w = (f.sh.measure(&n, font::TINY, 600, None).0 + 10.0).max(BUBBLE).ceil();
+                    f.add(w, |ui, r| {
+                        let r = r.center(w, BUBBLE);
+                        ui.p.fill(r, BUBBLE / 2.0, c.track);
+                        ui.p.middle(&n, r, Ui::style(font::TINY, 600, c.text, Align::Center));
+                    });
                 }
             });
             if st.cfg.bar.show_desktop {
@@ -785,7 +765,7 @@ fn round(ui: &mut Ui, r: Rect, i: Island) {
 }
 /// Who the newest notification is from, and how many there are. The number is above, as the app may be in the corner below.
 fn newest(ui: &mut Ui, r: Rect) {
-    let (c, Some(n)) = (ui.c, ui.st.notes_of(false).next()) else { return };
+    let (c, Some(n)) = (ui.c, ui.st.notes.first()) else { return };
     ui.sender(n, r.center(22.0, 22.0).offset(-3.0, 2.0));
     let count = ui.st.unread().min(99).to_string();
     let w = (ui.p.measure(&count, font::TINY, 600).ceil() + 7.0).max(COUNT);
@@ -859,6 +839,7 @@ fn batteries(f: &mut Flow, st: &State, full: bool) {
             _ if full => space::AFTER,
             _ => 7.0,
         });
+        let from = f.x;
         let col = match b {
             0..=15 => c.bad,
             16..=30 => c.warn,
@@ -871,6 +852,13 @@ fn batteries(f: &mut Flow, st: &State, full: bool) {
         if full {
             f.gap(7.0);
             f.sized(&format!("{b}%"), "88%", font::BODY, 600, c.text);
+        }
+        // Behind that of the phone is more than how full it is.
+        if st.phone.as_ref().is_some_and(|p| p.0 == d.name) {
+            let r = rect(from, 0.0, f.x - from, f.h).inset(-3.0, 3.0);
+            if let Some(ui) = &mut f.ui {
+                ui.spot(r, &d.name, r.h / 2.0, Act::Toggle(What::Phone)).tip = Some(format!("{} {b}%", d.name));
+            }
         }
     }
     if full {
@@ -925,7 +913,7 @@ fn drives(f: &mut Flow, st: &State) {
 }
 /// What waits in the list: the newest if it is alone, or else how many there are.
 fn notes(f: &mut Flow, st: &State) {
-    let (c, Some(n)) = (f.c, st.notes_of(false).next()) else { return };
+    let (c, Some(n)) = (f.c, st.notes.first()) else { return };
     f.gap(space::GAP);
     f.add(26.0, |ui, r| ui.sender(n, r.center(26.0, 26.0)));
     f.gap(space::GAP);

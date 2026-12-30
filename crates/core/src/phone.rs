@@ -133,11 +133,26 @@ pub struct List {
     /// What it has told of since it is back, until that is all.
     back: Option<HashSet<String>>,
     given: u32,
+    /// What was there when somebody last asked.
+    seen: Vec<(u32, Note)>,
 }
 impl List {
     /// Is there nothing left of what it tells at first?
-    pub fn settled(&self) -> bool {
+    fn settled(&self) -> bool {
         self.back.is_none()
+    }
+    /// Nothing is to be shown any more.
+    pub fn forget(&mut self) {
+        *self = List { seen: std::mem::take(&mut self.seen), ..Default::default() };
+    }
+    /// Is there anything to show that was not there the last time? While it still tells what it has there is not: better all
+    /// at once.
+    pub fn changed(&mut self) -> bool {
+        let new = self.settled() && self.notes != self.seen;
+        if new {
+            self.seen = self.notes.clone();
+        }
+        new
     }
     /// The phone is there, and is about to tell everything it has.
     pub fn opened(&mut self) {
@@ -244,7 +259,14 @@ mod tests {
         let mut l = List::default();
         l.opened();
         assert_eq!(l.hear(note("a", "one")), (None, None));
+        assert!(!l.changed());
         l.hear(Said::Ready);
+        assert!(l.changed() && !l.changed(), "what it had at first is shown too");
+        let mut off = List::default();
+        off.hear(note("a", "one"));
+        assert!(off.changed());
+        off.forget();
+        assert!(off.changed() && off.notes.is_empty());
         assert_eq!(l.hear(note("a", "one")), (None, None), "nothing new in it");
         let first = l.notes[0].0;
         let news = l.hear(note("a", "two")).0.unwrap();

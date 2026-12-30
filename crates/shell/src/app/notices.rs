@@ -54,7 +54,7 @@ impl App {
         // With the list open, that is where it appears.
         let listed = match self.panel() {
             Some(What::Phone) => n.from_phone(),
-            Some(What::Home) => n.in_windows() && crate::views::home::tab(&self.st) == Some(Tab::Notes),
+            Some(What::Home) => n.id != 0 && crate::views::home::tab(&self.st) == Some(Tab::Notes),
             _ => false,
         };
         if again || listed || self.told_by_shot(&n.aumid) {
@@ -260,15 +260,14 @@ impl App {
         }
         self.dirty |= topic::NOTES;
     }
-    /// All those of the phone, or of this PC.
+    /// All of them, or only those of the `phone`.
     pub(super) fn clear_notes(&mut self, phone: bool) {
-        if phone {
-            let _ = self.to.phone.send(phone::Cmd::Clear);
-        } else {
+        let _ = self.to.phone.send(phone::Cmd::Clear);
+        if !phone {
             let _ = self.to.notes.send(notify::Cmd::Clear);
         }
-        self.st.notes.retain(|n| n.from_phone() != phone);
-        self.st.toasts.retain(|t| t.note.from_phone() != phone);
+        self.st.notes.retain(|n| phone && !n.from_phone());
+        self.st.toasts.retain(|t| phone && !t.note.from_phone());
         self.forget_answers();
         self.dirty |= topic::NOTES;
     }

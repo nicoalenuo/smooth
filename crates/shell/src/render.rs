@@ -253,7 +253,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             return Some(vec![]);
         }
         "phone-bar" => {
+            batteries(st);
             st.notes[0].id = smooth_core::phone::FIRST;
+            (st.net.devices[0].name, st.net.devices[0].kind) = ("Galaxy".into(), os::net::Kind::Phone);
             st.phone = Some(("Galaxy".into(), (64, false)));
             return Some(vec![]);
         }

@@ -501,9 +501,12 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let r = Ui::next_row(&mut a);
                 let busy = st.net.linking == Some(d.id);
                 let sounds = d.sounds();
+                let phone = st.phone.as_ref().is_some_and(|p| p.0 == d.name);
                 if sounds && !busy {
                     let s = ui.spot(r, &d.name, space::ROUND, Act::Link(d.id, !d.connected));
                     (s.role, s.alt) = (Role::Radio(d.connected), Act::Open(What::Menu(Menu::bluetooth())));
+                } else if phone {
+                    ui.spot(r, &d.name, space::ROUND, Act::Open(What::Phone)).alt = Act::Open(What::Menu(Menu::bluetooth()));
                 } else {
                     ui.ground(r, &d.name, Menu::bluetooth());
                 }
@@ -514,13 +517,8 @@ pub fn body(ui: &mut Ui, q: Quick) {
                     // Its name stands out if it is connected.
                     _ => ("", c.dim),
                 };
-                let phone = st.phone.as_ref().is_some_and(|p| p.0 == d.name);
-                let wide = [(d.battery.is_some(), 36.0), (d.charging, space::MINOR), (phone, space::BUTTON)].iter().filter(|w| w.0).map(|w| w.1).sum();
+                let wide = [(d.battery.is_some(), 36.0), (d.charging, space::MINOR)].iter().filter(|w| w.0).map(|w| w.1).sum();
                 let mut end = item(ui, r, Some(device_glyph(d)), &d.name, (sub, col), d.connected, wide);
-                if phone {
-                    let (glyph, says) = if st.phone_rings { (g::STOP, tr("Stop the ringing")) } else { (g::BELL, tr("Make it ring")) };
-                    ui.icon_button(end.cut_right(space::BUTTON).center(space::BUTTON, space::BUTTON), glyph, says, Act::RingPhone(!st.phone_rings));
-                }
                 if let Some(b) = d.battery {
                     ui.right(&format!("{b}%"), end, font::SMALL, 400, c.dim);
                 }

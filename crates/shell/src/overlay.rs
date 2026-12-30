@@ -70,7 +70,8 @@ pub fn panel_owner(w: &What) -> Option<Island> {
         What::Music => Some(Island::Music),
         What::Shot => Some(Island::Pill),
         What::Start => Some(Island::Apps),
-        What::Home | What::Phone | What::Weather | What::Quick(_) => Some(Island::Status),
+        What::Home | What::Weather | What::Quick(_) => Some(Island::Status),
+        What::Phone => Some(Island::Batteries),
         What::Widget(i) => Some(*i),
         _ => None,
     }

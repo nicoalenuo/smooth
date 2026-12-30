@@ -74,13 +74,14 @@ pub fn start(post: Post<Heard>) -> Sender<Cmd> {
                 c => c.unwrap_or(Cmd::Look),
             };
             let calls_now = matches!(cmd, Cmd::On(_) | Cmd::Look | Cmd::Lost(_));
-            let before = (list.notes.clone(), caller.clone());
+            let before = caller.clone();
             let mut news = None;
             let mut say = vec![];
             match cmd {
                 Cmd::On(true) => on = true,
                 Cmd::On(false) => {
-                    (on, list, caller) = (false, List::default(), None);
+                    (on, caller) = (false, None);
+                    list.forget();
                     hang_up(&mut peer);
                     post(Heard::Battery(name.clone(), None));
                 }
@@ -133,8 +134,7 @@ pub fn start(post: Post<Heard>) -> Sender<Cmd> {
                 // If it does not get there, the phone hears of it the next time.
                 let _ = peer.as_deref().map(|p| tell(p, &line));
             }
-            // It tells everything it has at first. Better all at once.
-            if list.settled() && list.notes != before.0 || caller != before.1 || news.is_some() {
+            if list.changed() || caller != before || news.is_some() {
                 let mut all: Vec<Note> = list.notes.iter().map(|(id, n)| note(*id, n)).chain(caller.iter().map(|(c, since)| calls_you(c, *since))).collect();
                 all.sort_by_key(|n| std::cmp::Reverse(n.at));
                 post(Heard::Notes(Event::All(all, news.into_iter().collect())));
