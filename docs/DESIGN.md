@@ -235,6 +235,10 @@ something is being downloaded, twice a minute while Steam is open, and not at al
 The end of a copy or the like is told as well. Neither Explorer nor other programs say whether it was called off, but then they stop somewhere on the way, while what is
 done gets to the end first (`Progress::done`). A browser gives a file its real name when it has all of it, so the *Downloads* folder tells of downloads, with the name.
 
+Notifications of the phone come over Bluetooth from an app there, [smooth-phone](https://github.com/nicoalenuo/smooth-phone).
+The phone waits and the PC calls, as waiting costs no battery. `smooth_core::phone` keeps both lists the same, also after
+a while apart.
+
 A drive counts as one that can be unplugged by the way it is connected (`smooth_platform::drives`), as large ones say of themselves that they are built in. Ejecting it is
 asked of the device on the port, which needs no rights.
 

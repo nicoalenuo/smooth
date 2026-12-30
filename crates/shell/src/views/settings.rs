@@ -357,6 +357,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Alerts => {
             l.toggle(tr("Show in Smooth"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
+            l.toggle(tr("From your phone"), tr("Over Bluetooth, with the Smooth app on it"), cfg.alerts.phone, |c| c.alerts.phone ^= true);
             if st.notes_denied || !cfg.alerts.muted.is_empty() {
                 l.section(tr("From other programs"));
             }

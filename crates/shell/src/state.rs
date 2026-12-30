@@ -704,6 +704,9 @@ impl State {
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
     }
     pub fn app_name(&self, id: &str) -> String {
+        if let Some(name) = id.strip_prefix(os::phone::FROM) {
+            return name.into();
+        }
         if let Some(a) = self.app(id) {
             return a.name.clone();
         }

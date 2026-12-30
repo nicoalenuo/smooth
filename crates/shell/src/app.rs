@@ -30,7 +30,7 @@ use smooth_core::usage::{self, Turn};
 use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed};
 use smooth_platform as os;
-use smooth_platform::{audio, band, keys, media, net, notify, power, taskbar, tray, util, wins};
+use smooth_platform::{audio, band, keys, media, net, notify, phone, power, taskbar, tray, util, wins};
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::rc::Rc;
@@ -144,6 +144,7 @@ pub struct Services {
     pub media: Sender<media::Cmd>,
     pub net: Sender<net::Cmd>,
     pub notes: Sender<notify::Cmd>,
+    pub phone: Sender<phone::Cmd>,
     pub light: Sender<power::Cmd>,
     pub stats: Sender<Option<bool>>,
     pub shots: Sender<()>,
@@ -278,6 +279,7 @@ impl App {
             media: media::start(link.post(Msg::Track), link.post(Msg::Players)),
             net: net::start(link.post(Msg::Net)),
             notes: notify::start(link.post(Msg::Notes)),
+            phone: phone::start(link.post(Msg::Phone)),
             light: power::brightness(link.post(Msg::Screens)),
             stats: jobs::stats(&link),
             shots: jobs::shots(&link),
@@ -360,6 +362,9 @@ impl App {
         os::downloads::watch(a.link.post(Msg::Activity));
         os::downloads::files(a.link.post(Msg::Arrived));
         os::apps::watch(a.link.post(|()| Msg::AppsChanged));
+        if a.st.cfg.alerts.phone {
+            let _ = a.to.phone.send(phone::Cmd::On(true));
+        }
         a.refresh_apps();
         a.drives_look();
         a.wallpaper();
@@ -814,9 +819,13 @@ impl App {
                 self.after(Tick::Minute, 0);
                 self.later(Tick::Weather, 8000);
                 let _ = self.to.net.send(net::Cmd::Refresh);
+                let _ = self.to.phone.send(phone::Cmd::Call);
             }
             Ev::Visible(on) => {
                 self.visible = on;
+                if on {
+                    let _ = self.to.phone.send(phone::Cmd::Call);
+                }
                 self.dirty |= topic::CLOCK;
             }
             Ev::Power => self.power(),
@@ -916,7 +925,8 @@ impl App {
             Msg::Activity(n) => self.activity(&n),
             Msg::Arrived(path) => self.file_arrived(path),
             Msg::Quiet(on) => self.quiet_heard(on),
-            Msg::Notes(e) => self.notes(e),
+            Msg::Notes(e) => self.notes(e, false),
+            Msg::Phone(e) => self.notes(e, true),
             Msg::Shown(v) => self.banners_seen(&v),
             Msg::Unheld(key) => self.unheld(key),
             Msg::Unpressed(n) => self.unpressed(&n),
@@ -1568,6 +1578,9 @@ impl App {
         if g(&was) != g(&now) {
             self.take_over();
             self.look_around();
+        }
+        if was.alerts.phone != now.alerts.phone {
+            let _ = self.to.phone.send(phone::Cmd::On(now.alerts.phone));
         }
         if !now.alerts.shots {
             self.drop_shot();

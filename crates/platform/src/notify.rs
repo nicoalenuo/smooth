@@ -29,6 +29,15 @@ pub struct Note {
     pub offer: Offer,
     pub later: Offer,
 }
+impl Note {
+    pub fn from_phone(&self) -> bool {
+        self.id >= smooth_core::phone::FIRST
+    }
+    /// Is it in the list of Windows? Our own messages are not, nor are those of the phone.
+    pub fn in_windows(&self) -> bool {
+        self.id != 0 && !self.from_phone()
+    }
+}
 #[derive(Clone, Debug, PartialEq)]
 pub enum Event {
     /// Windows does not let us read them.

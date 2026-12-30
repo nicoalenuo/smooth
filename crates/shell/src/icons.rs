@@ -1,6 +1,6 @@
 //! Where pictures come from. A key is an app id, a path, or one of these prefixes.
 use smooth_platform::image::Pixels;
-use smooth_platform::{apps, image, wins};
+use smooth_platform::{apps, image, phone, wins};
 use std::sync::atomic::{AtomicI32, Ordering::Relaxed};
 
 /// Pixels of an app icon; depends on how fine the screens are.
@@ -19,6 +19,10 @@ pub fn load(key: &str, window: Option<isize>) -> Option<Pixels> {
     }
     if let Some(p) = key.strip_prefix(BIG) {
         return image::load(p, crate::jobs::BIG).ok().or_else(|| apps::preview(p, 256));
+    }
+    let name = key.strip_prefix(FACE).unwrap_or(key);
+    if name.starts_with(phone::FROM) {
+        return phone::picture(name);
     }
     if let Some(p) = key.strip_prefix(FACE) {
         return image::load(p, 128).ok();

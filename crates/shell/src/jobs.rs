@@ -37,6 +37,8 @@ pub enum Msg {
     /// Do not disturb was turned on or off.
     Quiet(bool),
     Notes(os::notify::Event),
+    /// Those of the phone.
+    Phone(os::notify::Event),
     /// The notifications Windows has on show at the moment.
     Shown(Vec<os::banner::Shown>),
     /// What was done with this one could not be told to its program.

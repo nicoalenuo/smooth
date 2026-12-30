@@ -1,14 +1,17 @@
-//! Notifications: those of Windows, our own, and the answers to them.
+//! Notifications: those of Windows and of the phone, our own, and the answers to them.
 use super::*;
 use smooth_core::toast::{Answer, Lasts};
 use smooth_platform::banner;
 impl App {
-    pub(super) fn notes(&mut self, e: notify::Event) {
+    /// All that Windows has, or all that the `phone` has.
+    pub(super) fn notes(&mut self, e: notify::Event, phone: bool) {
         match e {
             notify::Event::Denied => self.st.notes_denied = true,
             notify::Event::All(v, new) => {
-                self.st.notes_denied = false;
-                self.st.notes = v;
+                self.st.notes_denied &= phone;
+                self.st.notes.retain(|n| n.from_phone() != phone);
+                self.st.notes.extend(v);
+                self.st.notes.sort_by_key(|n| std::cmp::Reverse(n.at));
                 // Answered elsewhere, or taken back by whoever sent it.
                 let left = &self.st.notes.iter().map(|n| n.id).collect::<Vec<_>>();
                 self.st.keep_toasts(|t| t.note.id == 0 || left.contains(&t.note.id));
@@ -46,7 +49,7 @@ impl App {
         }
         let secs = Duration::from_secs(self.st.look.seconds as u64);
         if self.st.cfg.alerts.in_pill && !self.st.quiet && !self.full() {
-            let windows = n.id != 0;
+            let windows = n.in_windows();
             self.st.toast(n, secs);
             self.dirty |= topic::NOTES;
             if windows {
@@ -160,6 +163,10 @@ impl App {
     }
     pub(super) fn dismiss(&mut self, mut ids: Vec<u32>) {
         self.put_away(&ids);
+        let phone: Vec<u32> = ids.extract_if(.., |id| *id >= smooth_core::phone::FIRST).collect();
+        if !phone.is_empty() {
+            let _ = self.to.phone.send(phone::Cmd::Remove(phone));
+        }
         // Our own messages are not in the list of Windows.
         ids.retain(|id| *id != 0);
         if !ids.is_empty() {
@@ -178,6 +185,13 @@ impl App {
     /// program is told what Windows would tell it.
     pub(super) fn answer_note(&mut self, id: u32, button: Option<&str>, at: At) {
         let Some(note) = self.st.notes.iter().chain(self.st.toasts.iter().map(|t| &t.note)).find(|n| n.id == id).cloned() else { return };
+        if note.from_phone() {
+            // The same app may be on this PC as well.
+            if self.st.app(&self.st.sender(&note)).is_some() {
+                self.unpressed(&note);
+            }
+            return;
+        }
         self.end_reply();
         // It can only be read as long as it is there.
         match notify::answer(id, button, self.st.draft(Field::Answer(id))) {
@@ -218,6 +232,7 @@ impl App {
     }
     pub(super) fn clear_notes(&mut self) {
         let _ = self.to.notes.send(notify::Cmd::Clear);
+        let _ = self.to.phone.send(phone::Cmd::Clear);
         self.st.notes.clear();
         self.st.toasts.clear();
         self.forget_answers();
@@ -226,7 +241,7 @@ impl App {
     /// What Windows has on show at the moment.
     pub(super) fn banners_seen(&mut self, v: &[banner::Shown]) {
         let st = &mut self.st;
-        for t in st.toasts.iter_mut().filter(|t| t.note.id != 0) {
+        for t in st.toasts.iter_mut().filter(|t| t.note.in_windows()) {
             let offer = match v.iter().find(|s| s.is(&t.note)) {
                 Some(s) => {
                     t.up.get_or_insert_with(Instant::now);
@@ -241,7 +256,7 @@ impl App {
                 self.dirty |= topic::NOTES;
             }
         }
-        let waits = st.toasts.iter().any(|t| t.note.id != 0 && t.up.is_none());
+        let waits = st.toasts.iter().any(|t| t.note.in_windows() && t.up.is_none());
         let first = st.toasts.iter().find(|t| waits && t.note.offer == Default::default() && v.iter().any(|s| s.is(&t.note)));
         if let Some(note) = first.map(|t| t.note.clone()) {
             util::thread("pass", move || banner::pass(&note));

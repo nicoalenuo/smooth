@@ -264,6 +264,8 @@ pub struct Alerts {
     pub in_pill: bool,
     /// Screenshots wait in the pill for a moment, to be dragged somewhere.
     pub shots: bool,
+    /// Those of the phone too, if the app for it is there.
+    pub phone: bool,
     pub muted: Vec<String>,
 }
 
@@ -330,7 +332,7 @@ impl Default for SearchCfg {
 }
 impl Default for Alerts {
     fn default() -> Self {
-        Self { in_pill: true, shots: true, muted: vec![] }
+        Self { in_pill: true, shots: true, phone: false, muted: vec![] }
     }
 }
 

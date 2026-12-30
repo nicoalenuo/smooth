@@ -132,7 +132,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::Told(id) => {
             let Some(n) = st.notes.iter().chain(st.toasts.iter().map(|t| &t.note)).find(|n| n.id == *id) else { return vec![] };
             let mut v = vec![];
-            if !n.aumid.is_empty() {
+            if !n.aumid.is_empty() && (!n.from_phone() || st.app(&st.sender(n)).is_some()) {
                 v.push(i(g::WINDOW, tr("Open"), Act::NoteOpen(*id)));
             }
             if !v.is_empty() {

@@ -10,6 +10,7 @@ pub mod edit;
 pub mod feeds;
 pub mod i18n;
 pub mod layout;
+pub mod phone;
 pub mod quickadd;
 pub mod removal;
 pub mod search;
