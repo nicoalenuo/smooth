@@ -183,7 +183,8 @@ reaches it), whether the pointer called it back, whether something of it is open
   feels it (`Overlay::catcher`) always has the same size, whatever is there: the pill must not lose it by getting narrower.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.
 - The input window keeps a thread of two pixels along the edge. 30 ms after it is touched the bar comes out
-  from there. It leaves once the pointer is 80 units away.
+  from there. It leaves once the pointer is at nothing of it any more. What closes or
+  gets smaller under the pointer still counts for two and a half seconds (`App::stand`), so there is time to go on to something else.
 - What is full screen has the edge to itself, without the thread. A video has buttons down there, and in many games the pointer wanders about
   unseen while the mouse turns the view.
 - The space between an island and the edge belongs to the island. The pointer that called the bar is right there, so it already points at something,

@@ -118,6 +118,8 @@ struct TrayMenu {
     focus: MenuFocus,
 }
 
+/// How long a place counts as part of the bar after what was there has closed or got smaller under the pointer.
+const LINGERS: Duration = Duration::from_millis(2500);
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
 
@@ -209,6 +211,8 @@ pub struct App {
     reached: Vec<isize>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    /// Where the pointer was last at something of the bar: the screen, what there was of it, and when.
+    stood: Option<(isize, Vec<Rect>, Instant)>,
 
     /// What Claude Code said last about its limits.
     claude: Option<usage::Plan>,
@@ -329,6 +333,7 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
+            stood: None,
             claude: None,
             held: false,
             dropped: false,
@@ -1198,6 +1203,7 @@ impl App {
 
     /// Step aside on screens where something covers everything.
     pub fn look_around(&mut self) {
+        self.stand();
         let front = wins::foreground();
         let mut covered: Vec<isize> = vec![];
         self.reached.clear();
@@ -1265,6 +1271,7 @@ impl App {
     }
     /// Show as much of the bar on each screen as is wanted there.
     pub fn aside(&mut self) {
+        self.stand();
         for n in 0..self.screens.len() {
             let id = self.screens[n].m.id;
             let full = self.covered.contains(&id);
@@ -1338,7 +1345,20 @@ impl App {
     }
     /// Is the pointer where it keeps the bar on show: at something of it, or still at the edge that has called it?
     fn near(&self, s: &Overlay) -> bool {
-        self.at_edge(s) || self.depth(s).is_some() && s.among(&self.st, util::cursor())
+        let at = util::cursor();
+        // What gets smaller or closes under the pointer leaves it time to go on to something else.
+        let stood = || self.stood.as_ref().is_some_and(|(id, all, when)| *id == s.m.id && when.elapsed() < LINGERS && s.within(all, at));
+        self.at_edge(s) || self.depth(s).is_some() && (s.among(&self.st, at) || stood())
+    }
+    /// Remember what the pointer is at, before that changes.
+    fn stand(&mut self) {
+        let at = util::cursor();
+        let Some(s) = self.screens.iter().find(|s| s.side == Side::Here && self.depth(s).is_some()) else { return };
+        // The menu of a tray icon belongs to another program, which does not say where it is.
+        let theirs = || (self.revealed == Some(s.m.id) && self.tray_open()).then(|| vec![s.around(at)]);
+        if let Some(all) = s.ground(&self.st, at).or_else(theirs) {
+            self.stood = Some((s.m.id, all, Instant::now()));
+        }
     }
 
     /// Is the pointer still as high up as the bar, after it has folded a panel there? See `fold`.

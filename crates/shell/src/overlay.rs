@@ -1029,9 +1029,31 @@ impl Overlay {
     /// Is this place on the desktop at something that is shown, or on the way from there to the edge or to what is next to it?
     pub fn among(&self, st: &State, (x, y): (i32, i32)) -> bool {
         let (x, y) = self.point(x - self.m.x, y - self.m.y);
-        let islands = self.bar.iter().filter(|b| self.side.shows(b.0)).flat_map(|b| [b.1.rect, self.to_the_edge(st, &b.1)]);
+        self.islands(st).any(|r| r.contains(x, y)) || layout::among(self.notes.iter().map(|n| n.1.rect), x, y)
+    }
+    fn islands<'a>(&'a self, st: &'a State) -> impl Iterator<Item = Rect> + 'a {
+        let all = self.bar.iter().filter(|b| self.side.shows(b.0)).flat_map(|b| [b.1.rect, self.to_the_edge(st, &b.1)]);
         // Icons grow a little out of theirs.
-        islands.map(|r| r.inset(-layout::GAP, -2.0 * layout::GAP)).any(|r| r.contains(x, y)) || layout::among(self.notes.iter().map(|n| n.1.rect), x, y)
+        all.map(|r| r.inset(-layout::GAP, -2.0 * layout::GAP))
+    }
+    /// All that is shown, if this place on the desktop is at some of it: what the pointer has not left when that closes or gets
+    /// smaller.
+    pub fn ground(&self, st: &State, at: (i32, i32)) -> Option<Vec<Rect>> {
+        let (x, y) = self.point(at.0 - self.m.x, at.1 - self.m.y);
+        let float = |s: &Surface| s.rect.inset(-layout::GAP, -layout::GAP);
+        let floats: Vec<Rect> = [&self.menu, &self.sheet, &self.pop].into_iter().flatten().map(float).collect();
+        let on = self.among(st, at) || floats.iter().any(|r| r.contains(x, y));
+        on.then(|| self.islands(st).chain(self.notes.iter().map(|n| float(&n.1))).chain(floats).collect())
+    }
+    /// A little room about a place on the desktop.
+    pub fn around(&self, at: (i32, i32)) -> Rect {
+        let (x, y) = self.point(at.0 - self.m.x, at.1 - self.m.y);
+        rect(x, y, 0.0, 0.0).inset(-REACH / 2.0, -REACH / 2.0)
+    }
+    /// Is it in one of these places?
+    pub fn within(&self, all: &[Rect], at: (i32, i32)) -> bool {
+        let (x, y) = self.point(at.0 - self.m.x, at.1 - self.m.y);
+        all.iter().any(|r| r.contains(x, y))
     }
     /// Where windows go when they are minimised: to the icon of their app. The flag: they are on this screen.
     pub fn homes<'a>(&'a self, st: &'a State) -> impl Iterator<Item = (bool, isize, win::Home)> + 'a {
