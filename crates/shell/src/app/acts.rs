@@ -124,7 +124,7 @@ impl App {
             Act::NoteDismiss(id) => self.dismiss(vec![id]),
             Act::NotesDismiss(from) => self.dismiss_from(&from),
             Act::NotesFold(from) => self.fold_notes(from),
-            Act::NotesClear => self.clear_notes(),
+            Act::NotesClear(phone) => self.clear_notes(phone),
 
             Act::Day(d) => (self.st.day, self.dirty) = (d, self.dirty | topic::VIEW),
             Act::Month => (self.st.month, self.dirty) = (!self.st.month, self.dirty | topic::VIEW),

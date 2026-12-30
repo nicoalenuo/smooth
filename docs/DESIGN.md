@@ -238,6 +238,7 @@ done gets to the end first (`Progress::done`). A browser gives a file its real n
 Notifications of the phone come over Bluetooth from an app there, [smooth-phone](https://github.com/nicoalenuo/smooth-phone).
 The phone waits and the PC calls, as waiting costs no battery. `smooth_core::phone` keeps both lists the same, also after
 a while apart. A call is one of them, with a number of its own (`CALL`), that stays until the phone says that it is over.
+They have a panel of their own, behind a button beside the clock that is there while the phone is, or while some are left.
 
 A drive counts as one that can be unplugged by the way it is connected (`smooth_platform::drives`), as large ones say of themselves that they are built in. Ejecting it is
 asked of the device on the port, which needs no rights.

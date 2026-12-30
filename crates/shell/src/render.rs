@@ -86,6 +86,7 @@ pub fn run(args: &[String]) -> Result<()> {
 /// Every view worth looking at after a change, besides the pages of the settings.
 const VIEWS: &[&str] = &[
     "bar",
+    "phone-bar",
     "busy",
     "stack",
     "stack-volume",
@@ -251,6 +252,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.timers = vec![Timer { id: 1, total: 600, ends: Instant::now() + Duration::from_secs(95), paused: None, focus: false }];
             return Some(vec![]);
         }
+        "phone-bar" => {
+            st.notes[0].id = smooth_core::phone::FIRST;
+            st.phone = Some(("Galaxy".into(), (64, false)));
+            return Some(vec![]);
+        }
         "signs" => {
             (st.sound.input_muted, st.quiet) = (true, true);
             return Some(vec![]);
@@ -316,9 +322,9 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "notes-phone" => {
-            st.tab = Tab::Notes;
             st.notes[0].id = smooth_core::phone::FIRST;
-            What::Home
+            st.phone = Some(("Galaxy".into(), (64, true)));
+            What::Phone
         }
         "notes" | "notes-open" => {
             st.tab = Tab::Notes;

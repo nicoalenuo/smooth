@@ -241,6 +241,7 @@ Type a sum to calculate it, or “timer 10” to start a timer. = Al escribir un
 Do not disturb = No molestar
 Show in Smooth = Mostrar en Smooth
 From your phone = Del celular
+Phone = Celular
 Incoming call = Llamada entrante
 Unknown number = Número desconocido
 Silence = Silenciar

@@ -27,6 +27,8 @@ pub type Cover = (Arc<Pixels>, Rc<Bitmap>, Option<Color>);
 pub enum What {
     Island(Island),
     Home,
+    /// The phone: how full it is, making it ring, and its notifications.
+    Phone,
     /// Everything that is playing, and nothing else.
     Music,
     Start,
@@ -219,7 +221,8 @@ pub enum Act {
     NotesDismiss(Chat),
     /// Show all of that, or only the newest again.
     NotesFold(Chat),
-    NotesClear,
+    /// Those of the phone, or those of this PC.
+    NotesClear(bool),
     Day(Date),
     Month,
     Field(Field),
@@ -910,8 +913,17 @@ impl State {
     pub fn alert(&self, t: &Task) -> bool {
         t.windows.iter().any(|w| self.attention.contains(w))
     }
+    /// The notifications of the phone, or those of this PC, the newest first.
+    pub fn notes_of(&self, phone: bool) -> impl Iterator<Item = &os::notify::Note> {
+        self.notes.iter().filter(move |n| n.from_phone() == phone)
+    }
+    /// How many there are of this PC. Those of the phone have a panel of their own.
     pub fn unread(&self) -> usize {
-        self.notes.len()
+        self.notes_of(false).count()
+    }
+    /// The phone is there, or has left something to read.
+    pub fn has_phone(&self) -> bool {
+        self.phone.is_some() || self.notes_of(true).next().is_some()
     }
     /// What the middle of the bar is for right now: what the user has turned to, or else the most urgent, and then the others in
     /// their order. The pill is there while it has something to say, and comes before all of them.
@@ -968,10 +980,10 @@ impl State {
     pub fn charged(&self) -> impl Iterator<Item = (&os::net::Bluetooth, u8)> {
         self.net.devices.iter().filter(|d| d.connected).filter_map(|d| Some((d, d.battery?)))
     }
-    /// The list of notifications: what is in each row, the newest first.
-    pub fn note_rows(&self) -> Vec<Vec<&os::notify::Note>> {
+    /// The list of notifications of the phone, or of this PC: what is in each row, the newest first.
+    pub fn note_rows(&self, phone: bool) -> Vec<Vec<&os::notify::Note>> {
         let mut out: Vec<(Chat, Vec<_>)> = vec![];
-        for n in &self.notes {
+        for n in self.notes_of(phone) {
             let from = chat(n);
             match out.iter_mut().find(|r| r.0 == from) {
                 Some(r) => r.1.push(n),
@@ -1161,7 +1173,11 @@ mod tests {
             later: Default::default(),
         };
         st.notes = vec![note(5, "Chat", "chat", "Ann"), note(4, "Mail", "", "Ann"), note(3, "Chat", "chat", "Bob"), note(2, "Chat", "chat", "Ann"), note(1, "Other", "", "")];
-        let rows: Vec<Vec<u32>> = st.note_rows().iter().map(|r| r.iter().map(|n| n.id).collect()).collect();
+        let mut theirs = note(smooth_core::phone::FIRST + 1, "Chat", "phone:Chat", "Ann");
+        theirs.at += 1;
+        st.notes.insert(0, theirs);
+        assert!(st.unread() == 5 && st.has_phone() && st.note_rows(true).len() == 1, "the phone has a list of its own");
+        let rows: Vec<Vec<u32>> = st.note_rows(false).iter().map(|r| r.iter().map(|n| n.id).collect()).collect();
         assert_eq!(rows, [vec![5, 2], vec![4], vec![3], vec![1]]);
     }
     #[test]

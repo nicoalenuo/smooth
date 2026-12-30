@@ -45,6 +45,7 @@ pub fn title(st: &State, w: &What) -> String {
     use smooth_core::i18n::tr;
     match w {
         What::Home => tr("Home").into(),
+        What::Phone => home::phone_name(st).into(),
         What::Music => tr("Music").into(),
         What::Start => tr("Start").into(),
         What::Shot => tr("Screenshot").into(),
@@ -85,6 +86,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Widget(_) => VIEW,
         What::Home => TRAY | NOTES | ICONS | CLOCK | LISTS | EDIT | VIEW | PRIVACY | APPS,
+        What::Phone => NOTES | NET | ICONS | CLOCK | EDIT | VIEW,
         What::Music => PLAYERS | MEDIA | ICONS | APPS | VIEW,
         What::Start => SEARCH | NET | ICONS | APPS | EDIT | VIEW,
         What::Shot => PILL | LISTS | ICONS | VIEW,
@@ -158,6 +160,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Note(k) => st.told_by(*k).map_or((0.0, 0.0), |t| bar::note_size(st, sh, t)),
         What::Home => home::size(st, sh, ctx),
+        What::Phone => home::phone_size(st, sh, ctx),
         What::Music => music::size(st, ctx),
         What::Start => start::size(st, ctx),
         What::Shot => clips::shot_size(st),
@@ -183,6 +186,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Island(i) => bar::draw(ui, *i),
         What::Note(k) => bar::draw_note(ui, *k),
         What::Home => home::draw(ui),
+        What::Phone => home::draw_phone(ui),
         What::Music => music::draw(ui),
         What::Start => start::draw(ui),
         What::Shot => clips::shot(ui),
@@ -200,11 +204,12 @@ pub fn draw(ui: &mut Ui, w: &What) {
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
         What::Home => home::body(ui),
+        What::Phone => home::notes(ui, true),
         What::Music => music::body(ui),
         What::Start => start::body(ui),
         What::Quick(q) => quick::body(ui, *q),
         What::Settings(p) => settings::body(ui, *p),
-        What::Widget(smooth_core::config::Island::Notes) => home::notes(ui),
+        What::Widget(smooth_core::config::Island::Notes) => home::notes(ui, false),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::body(ui, w),
         _ => {}
     }
