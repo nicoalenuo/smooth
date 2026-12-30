@@ -121,7 +121,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         Menu::Program(exe) => {
             let mut v = vec![i(g::SPEED, tr("Task Manager"), Act::Url(TASKS.into()))];
             if exe.contains(":\\") {
-                v.push(i(g::FOLDER, tr("Open file location"), Act::Reveal(exe.clone())));
+                v.push(i(g::FOLDER, tr("Show in folder"), Act::Reveal(exe.clone())));
             }
             // Only what has a window: the others may be parts of Windows.
             let app = st.wins.iter().find(|w| w.exe.eq_ignore_ascii_case(exe)).and_then(|w| st.owner.get(&w.hwnd));
@@ -200,7 +200,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if search::runs(path) {
                 v.push(i(g::SHIELD, tr("Run as administrator"), Act::Admin(path.clone())));
             }
-            v.extend([i(g::FOLDER, tr("Open file location"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]);
+            v.extend([i(g::FOLDER, tr("Show in folder"), Act::Reveal(path.clone())), i(g::COPY, tr("Copy the path"), Act::Copy(path.clone()))]);
             v
         }
         Menu::Bar => {
@@ -226,7 +226,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
-            let (glyph, label) = if x.pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Keep")) };
+            let (glyph, label) = if x.pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Pin")) };
             let mut v = vec![i(g::COPY, tr("Copy"), Act::StashCopy(*id)), i(glyph, label, Act::StashPin(*id)), None];
             match &x.kind {
                 StashKind::Files(f) => {

@@ -102,7 +102,7 @@ pub fn shot(ui: &mut Ui) {
     s.take = Some(Take::Kept(i.id));
     // Light over it would only dull the picture.
     s.glow = None;
-    let keep = if i.pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Keep")) };
+    let keep = if i.pinned { (g::UNPIN, tr("Unpin")) } else { (g::PIN, tr("Pin")) };
     for (glyph, label, act) in [
         (g::DELETE, tr("Delete"), Act::StashDelete(i.id)),
         (keep.0, keep.1, Act::StashPin(i.id)),

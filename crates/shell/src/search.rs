@@ -63,7 +63,7 @@ pub fn place(st: &State, id: &str) -> Option<(char, &'static str, Act)> {
         Some(a) if !a.place.is_empty() => Act::Url(a.place.clone()),
         _ => return None,
     };
-    Some((g::FOLDER, tr("Open file location"), act))
+    Some((g::FOLDER, tr("Show in folder"), act))
 }
 /// What else can be done with an app: to run it, to have it at hand, to be rid of it.
 pub fn with_app(st: &State, id: &str) -> [Vec<(char, &'static str, Act)>; 3] {
@@ -343,7 +343,7 @@ mod tests {
     fn an_app_can_be_found_and_removed() {
         let mut st = state();
         let what = |st: &State, id: &str| with_app(st, id).concat().iter().map(|m| m.1).collect::<Vec<_>>();
-        let (at, off) = ("Open file location", "Uninstall…");
+        let (at, off) = ("Show in folder", "Uninstall…");
         assert!(![at, off].iter().any(|t| what(&st, "notepad").contains(t)));
         (st.apps[0].target, st.apps[0].remove) = (r"C:\Notes\n.exe".into(), Remove::Entry(Default::default()));
         assert!([at, off].iter().all(|t| what(&st, "notepad").contains(t)));

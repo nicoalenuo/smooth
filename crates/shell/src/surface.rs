@@ -733,6 +733,13 @@ impl Page {
             Place::Body(i) => self.body.as_ref()?.out.spots.get(i),
         }
     }
+    /// What the cross does that is on the thing at `p`, or is that itself.
+    pub fn cross(&self, p: Place) -> Option<Act> {
+        match p {
+            Place::Chrome(i) => cross(&self.out.spots, i),
+            Place::Body(i) => cross(&self.body.as_ref()?.out.spots, i),
+        }
+    }
     /// Where a spot is on the page, scrolling included.
     pub fn place(&self, p: Place) -> Option<Rect> {
         let r = self.spot(p)?.r;
@@ -1056,4 +1063,35 @@ fn a_list_goes_along_with_the_end_of_its_glass() {
     assert!(b.limit() > 0.0 && b.whole - b.area.bottom() <= PAD, "{:?} of {}", b.area, b.whole);
     s.update(&cx, &what, rect(100.0, 100.0, 880.0, 420.0), 0, cx.motion.panel()).unwrap();
     assert_eq!(s.page.body.as_ref().unwrap().whole, 420.0);
+}
+
+fn cross(spots: &[Spot], i: usize) -> Option<Act> {
+    let r = spots.get(i)?.r;
+    let away = |a: &Act| matches!(a, Act::CloseWindow(_) | Act::NoteDismiss(_) | Act::NotesDismiss(_) | Act::StashDelete(_) | Act::ActivityEnd(_) | Act::TimerStop(_));
+    spots.iter().find(|s| away(&s.act) && r.contains(s.r.cx(), s.r.cy())).map(|s| s.act.clone())
+}
+
+#[test]
+fn a_cross_is_for_the_row_it_is_on() {
+    let spot = |r: Rect, act: Act| Spot {
+        r,
+        act,
+        alt: Act::None,
+        label: String::new(),
+        detail: String::new(),
+        role: crate::ui::Role::Button,
+        glow: None,
+        value: 0.0,
+        tip: None,
+        parts: vec![],
+        drag: None,
+        tile: None,
+        take: None,
+        pic: None,
+    };
+    let row = |y: f32, id: u64| [spot(rect(0.0, y, 400.0, 44.0), Act::StashCopy(id)), spot(rect(300.0, y + 6.0, 32.0, 32.0), Act::None), spot(rect(368.0, y + 6.0, 32.0, 32.0), Act::StashDelete(id))];
+    let spots: Vec<_> = row(0.0, 1).into_iter().chain(row(48.0, 2)).collect();
+    let gone = |i: usize| if let Some(Act::StashDelete(id)) = cross(&spots, i) { Some(id) } else { None };
+    // Another button on the row is not the row.
+    assert_eq!([0, 1, 2, 3, 4, 5, 6].map(gone), [Some(1), None, Some(1), Some(2), None, Some(2), None]);
 }

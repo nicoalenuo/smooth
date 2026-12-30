@@ -311,6 +311,8 @@ pub(super) fn timers_height(st: &State) -> f32 {
 }
 fn timer(ui: &mut Ui, r: Rect, t: &Timer) {
     let c = ui.c;
+    // Nothing to click on but its buttons, and yet a row with a cross.
+    ui.spot(r.inset(0.0, space::APART), &format!("{}: {}", tr("Timer"), exact(t.total)), 0.0, Act::None).glow = None;
     let mut a = r.inset(ROW, 0.0);
     let left = t.left().as_secs_f32();
     let ring = a.cut_left(34.0);

@@ -661,8 +661,11 @@ impl App {
                         self.act(act, at);
                     }
                     Button::Middle => {
-                        let about = self.screens[n].surface(slot).map(|s| &s.what);
-                        if let Some(act) = middle(&self.st, about, &spot.act, &spot.alt) {
+                        let act = match spot.act {
+                            Act::App(id) => Some(Act::NewWindow(id)),
+                            _ => self.screens[n].surface(slot).and_then(|s| s.page.cross(place)),
+                        };
+                        if let Some(act) = act {
                             self.act(act, at);
                         }
                     }
@@ -1128,6 +1131,7 @@ impl App {
                 return self.press_focus(false);
             }
             VK_APPS | VK_F10 if (k == VK_APPS || shift) && !menu => return self.press_focus(true),
+            VK_DELETE if self.focus.is_some() => return self.cross_focus(),
             _ => {}
         }
         if let (Some(f), None) = (self.st.field, self.focus) {
@@ -1244,6 +1248,14 @@ impl App {
         let act = if menu { self.menu_at(n, slot, Some((&s, r)), r.cx()) } else { s.act };
         let (x, y) = if matches!(act, Act::Tray(_) | Act::TrayMenu(_)) { r.center_point() } else { (r.x, r.bottom()) };
         self.act(act, At { monitor: self.screens[n].m.id, slot, from: r, x, y });
+    }
+    /// Away with what has the focus, if it has a cross.
+    fn cross_focus(&mut self) {
+        let Some((w, slot, p)) = self.focus else { return };
+        let Some(n) = self.index(w) else { return };
+        if let Some(act) = self.screens[n].surface(slot).and_then(|s| s.page.cross(p)) {
+            self.act(act, self.keyboard());
+        }
     }
     /// Arrow keys on a slider change it.
     fn nudge(&mut self, by: f32) -> bool {
@@ -1538,23 +1550,6 @@ fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<P
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
 
-/// What the middle button does with what is there: another window of an app, or away with it. `about`: whose piece of glass
-/// it is on.
-fn middle(st: &State, about: Option<&What>, act: &Act, alt: &Act) -> Option<Act> {
-    match (act, alt) {
-        (Act::App(id), _) => Some(Act::NewWindow(id.clone())),
-        (Act::Window(w), _) => Some(Act::CloseWindow(*w)),
-        (Act::StashCopy(id), Act::Open(What::Menu(Menu::Stash(_)))) => Some(Act::StashDelete(*id)),
-        // The same as its cross: in the list all of the chat.
-        (Act::NoteOpen(_) | Act::None, Act::Open(What::Menu(Menu::Told(id)))) => st.notes.iter().find(|n| n.id == *id).map(|n| Act::NotesDismiss(chat(n))),
-        (Act::NoteOpen(_) | Act::None, _) => match about {
-            Some(What::Note(key)) => st.told_by(*key).map(|t| Act::NoteDismiss(t.note.id)),
-            _ => None,
-        },
-        _ => None,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1565,31 +1560,6 @@ mod tests {
         assert_eq!((closeness(r, 140.0, 20.0), closeness(r, 195.0, 20.0)), (1.0, 1.0));
         assert_eq!((closeness(r, 140.0, 48.0 + REACH), closeness(r, 900.0, 20.0)), (0.0, 0.0));
         assert!(closeness(r, 140.0, 80.0) > closeness(r, 140.0, 110.0));
-    }
-
-    #[test]
-    fn the_middle_button_only_takes_away_what_it_is_on() {
-        let mut st = State::new(Default::default(), util::SystemLook::default());
-        st.notes = vec![smooth_platform::notify::Note {
-            id: 7,
-            app: "Chat".into(),
-            aumid: "chat".into(),
-            title: "Ana".into(),
-            body: String::new(),
-            at: 0,
-            face: None,
-            lasts: Default::default(),
-            later: Default::default(),
-            said: vec![],
-            offer: Default::default(),
-        }];
-        let (told, kept) = (Act::Open(What::Menu(Menu::Told(7))), Act::Open(What::Menu(Menu::Stash(3))));
-        assert!(matches!(middle(&st, None, &Act::NoteOpen(7), &told), Some(Act::NotesDismiss(_))));
-        assert!(matches!(middle(&st, None, &Act::StashCopy(3), &kept), Some(Act::StashDelete(3))));
-        // Neither a button of theirs, nor the same words in a menu, nor the bar.
-        assert!(middle(&st, None, &Act::NoteAnswer(7, "Yes".into()), &told).is_none());
-        assert!(middle(&st, None, &Act::StashCopy(3), &Act::None).is_none());
-        assert!(middle(&st, Some(&What::Island(Island::Notes)), &Act::None, &Act::None).is_none());
     }
 
     #[test]

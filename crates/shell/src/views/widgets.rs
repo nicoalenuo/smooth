@@ -111,7 +111,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         Island::System => {
             let mut h = ui.head(&mut a, tr("System"), None);
-            ui.gear(&mut h, tr("Free up space"), Act::Url("ms-settings:storagesense".into()));
+            ui.gear(&mut h, tr("Storage"), Act::Url("ms-settings:storagesense".into()));
             ui.out.body = Some((a, system_height(st)));
         }
         Island::Network => {

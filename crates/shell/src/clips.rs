@@ -128,11 +128,11 @@ impl App {
         }
     }
     pub fn copy_item(&mut self, id: u64) {
-        let Some(k) = self.st.stash.get(id).map(|i| i.kind.clone()) else { return };
+        let Some((k, what)) = self.st.stash.get(id).map(|i| (i.kind.clone(), crate::views::clips::title(i))) else { return };
         if self.put(&k) {
             self.keep(k);
             self.close(true);
-            self.say(tr("Copied"), "");
+            self.say(tr("Copied"), &what);
         }
     }
 
