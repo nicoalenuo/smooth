@@ -27,8 +27,6 @@ pub type Cover = (Arc<Pixels>, Rc<Bitmap>, Option<Color>);
 pub enum What {
     Island(Island),
     Home,
-    /// The phone: how full it is, making it ring, and its notifications.
-    Phone,
     /// Everything that is playing, and nothing else.
     Music,
     Start,

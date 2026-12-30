@@ -56,7 +56,7 @@ choice!(
 );
 choice!(
     /// The lists that share one of them.
-    Tab { Notes, Stash }
+    Tab { Notes, Stash, Phone }
 );
 choice!(
     /// The tiles of the quick settings.
@@ -474,8 +474,8 @@ mod tests {
     fn every_tile_has_exactly_one_place() {
         let c = Config::parse("[home]\ncards = [\"calendar\", \"calendar\"]\nlists = [\"stash\"]\ntabs = [\"stash\", \"notes\"]\n[quick]\nwide = [\"sound\"]\ntiles = [\"cast\", \"night-light\"]\n");
         assert_eq!(c.home.cards, [Card::Calendar, Card::Lists]);
-        assert_eq!(c.home.tabs, [Tab::Stash, Tab::Notes]);
-        assert_eq!(Config::parse("[home]\ntabs = [\"stash\", \"notes\"]\n").home.tabs, [Tab::Notes, Tab::Stash], "the old order is gone");
+        assert_eq!(c.home.tabs, [Tab::Stash, Tab::Notes, Tab::Phone]);
+        assert_eq!(Config::parse("[home]\ntabs = [\"stash\", \"notes\"]\n").home.tabs, Tab::ALL, "the old order is gone");
         assert_eq!((c.quick.tiles[0], c.quick.tiles[1], c.quick.tiles.len()), (Switch::Cast, Switch::Network, Switch::ALL.len()));
         assert_eq!(Config::parse(&toml::to_string_pretty(&c).unwrap()), c);
     }

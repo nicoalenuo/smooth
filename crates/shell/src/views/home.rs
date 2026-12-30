@@ -21,6 +21,8 @@ const NAMES: f32 = space::BUTTON + 6.0;
 const MONTH: f32 = 34.0;
 /// Someone who uses the microphone or the camera.
 const USE: f32 = space::LINE;
+/// How full the phone is, above its notifications.
+const CHARGE: f32 = 64.0;
 /// A week of the calendar, and the light on one of its days.
 const DAY: f32 = 40.0;
 const DAY_LIT: f32 = 36.0;
@@ -30,6 +32,7 @@ fn tabs(st: &State) -> Vec<Tab> {
     let on = |t: &Tab| match t {
         Tab::Stash => h.stash,
         Tab::Notes => h.notifications,
+        Tab::Phone => st.phone.is_some(),
     };
     h.tabs.iter().copied().filter(on).collect()
 }
@@ -53,6 +56,7 @@ fn whole_list(st: &State, sh: &Shared, t: Tab) -> f32 {
         _ if rows(st, t) == 0 => EMPTY,
         Tab::Stash => rows(st, t) as f32 * space::LINE,
         Tab::Notes => notes_height(st, sh, false),
+        Tab::Phone => notes_height(st, sh, true),
     }
 }
 fn notes_height(st: &State, sh: &Shared, phone: bool) -> f32 {
@@ -68,7 +72,8 @@ fn cards(st: &State, sh: &Shared) -> Vec<(Card, f32)> {
     let tall = |c: Card| match c {
         Card::Lists => {
             let used = uses(st).len() as f32 * USE;
-            tab(st).map(|t| NAMES + whole_list(st, sh, t).min(LIST) + used).or((used > 0.0).then_some(used))
+            let charge = if tab(st) == Some(Tab::Phone) { CHARGE } else { 0.0 };
+            tab(st).map(|t| NAMES + charge + whole_list(st, sh, t).min(LIST) + used).or((used > 0.0).then_some(used))
         }
         Card::Calendar => h.calendar.then(|| MONTH + 22.0 + weeks(st) as f32 * DAY),
     };
@@ -148,6 +153,21 @@ fn in_use(ui: &mut Ui, a: &mut Rect) {
     }
 }
 
+/// How full the phone is, and what makes it ring.
+fn charge(ui: &mut Ui, r: Rect) {
+    let (st, c, mut r) = (ui.st, ui.c, r.inset(ROW, 0.0));
+    let Some((name, (full, charging))) = &st.phone else { return };
+    let ring = r.cut_left(44.0);
+    let col = if *full <= 15 && !charging { c.bad } else { c.good };
+    ui.p.ring(ring.cx(), ring.cy(), 18.0, 4.5, *full as f32 / 100.0, col, c.track);
+    r.cut_left(space::AFTER);
+    let (glyph, says) = if st.phone_rings { (g::STOP, tr("Stop the ringing")) } else { (g::BELL, tr("Make it ring")) };
+    let wide = ui.p.measure(says, font::BODY, 400).ceil() + 50.0;
+    ui.button(r.cut_right(wide).center(wide, space::BUTTON), Some(glyph), says, Kind::Normal, Act::RingPhone(!st.phone_rings));
+    let says = if *charging { format!("{full}% · {}", tr("Charging")) } else { format!("{full}%") };
+    ui.text(name, rect(r.x, r.cy() - 20.0, r.w, 20.0), font::BODY, 600, c.text);
+    ui.text(&says, rect(r.x, r.cy() + 1.0, r.w, 18.0), font::SMALL, 400, c.dim);
+}
 fn lists(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(on) = tab(st) else { return in_use(ui, &mut a) };
@@ -155,6 +175,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
         let (name, n) = match t {
             Tab::Stash => (tr("Stash"), st.stash.items.len()),
             Tab::Notes => (tr("Notifications"), st.unread()),
+            Tab::Phone => (tr("Phone"), st.notes_of(true).count()),
         };
         if n > 0 {
             format!("{name}  {n}")
@@ -166,7 +187,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     head.h = space::BUTTON;
     let rows = rows(st, on);
     if rows > 0 {
-        clear(ui, &mut head, if on == Tab::Stash { Act::StashClear } else { Act::NotesClear(false) });
+        clear(ui, &mut head, if on == Tab::Stash { Act::StashClear } else { Act::NotesClear(on == Tab::Phone) });
     }
     let all = tabs(st);
     if all.len() > 1 {
@@ -184,6 +205,9 @@ fn lists(ui: &mut Ui, mut a: Rect) {
         ui.text(&name(on), head, font::TITLE, 600, c.text);
     }
     in_use(ui, &mut a);
+    if on == Tab::Phone {
+        charge(ui, a.cut_top(CHARGE));
+    }
     let list = a;
     if rows == 0 {
         // As far from what comes next as from the names, whatever is empty there.
@@ -197,7 +221,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
                 let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, space::BUTTON);
                 ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
             }
-            Tab::Notes => ui.empty(list, g::BELL, tr("No notifications"), ""),
+            Tab::Notes | Tab::Phone => ui.empty(list, g::BELL, tr("No notifications"), ""),
         }
     } else {
         ui.out.body = Some((list, whole_list(st, ui.p.shared(), on)));
@@ -231,47 +255,6 @@ pub fn draw_notes(ui: &mut Ui) {
     clear(ui, &mut head, Act::NotesClear(false));
     ui.closes(0.0, head.right());
     ui.out.body = Some((a, whole_list(st, ui.p.shared(), Tab::Notes)));
-}
-
-/// How full the phone is, above its notifications.
-const CHARGE: f32 = 64.0;
-pub(super) fn phone_name(st: &State) -> &str {
-    st.phone.as_ref().map_or(tr("Phone"), |p| &p.0)
-}
-fn phone_slack(st: &State) -> (f32, f32) {
-    (space::HEAD_SLACK, if st.notes_of(true).next().is_none() { 0.0 } else { space::UNDER })
-}
-pub fn phone_size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
-    let (above, below) = phone_slack(st);
-    let list = notes_height(st, sh, true);
-    let list = if list > 0.0 { list.min(2.0 * LIST) } else { EMPTY };
-    (W, (2.0 * PAD + space::HEAD + CHARGE + 2.0 * space::GAP + list - above - below).min(ctx.h - 90.0))
-}
-pub fn draw_phone(ui: &mut Ui) {
-    let (st, c) = (ui.st, ui.c);
-    let mut a = ui.panel_in(phone_slack(st));
-    let mut head = ui.head(&mut a, phone_name(st), None);
-    let mut r = a.cut_top(CHARGE).inset(ROW, 0.0);
-    a.cut_top(space::GAP);
-    if let Some((_, (full, charging))) = &st.phone {
-        let ring = r.cut_left(44.0);
-        let col = if *full <= 15 && !charging { c.bad } else { c.good };
-        ui.p.ring(ring.cx(), ring.cy(), 18.0, 4.5, *full as f32 / 100.0, col, c.track);
-        r.cut_left(space::AFTER);
-        let (glyph, says) = if st.phone_rings { (g::STOP, tr("Stop the ringing")) } else { (g::BELL, tr("Make it ring")) };
-        let wide = ui.p.measure(says, font::BODY, 400).ceil() + 50.0;
-        ui.button(r.cut_right(wide).center(wide, space::BUTTON), Some(glyph), says, Kind::Normal, Act::RingPhone(!st.phone_rings));
-        ui.text(&format!("{full}%"), rect(r.x, r.cy() - 21.0, r.w, 22.0), font::TITLE, 600, c.text);
-        ui.text(tr(if *charging { "Charging" } else { "On battery" }), rect(r.x, r.cy() + 2.0, r.w, 18.0), font::SMALL, 400, c.dim);
-    } else {
-        ui.text(tr("Not connected"), r, font::BODY, 400, c.dim);
-    }
-    if st.notes_of(true).next().is_none() {
-        return ui.empty(a, g::BELL, tr("No notifications"), "");
-    }
-    clear(ui, &mut head, Act::NotesClear(true));
-    ui.closes(0.0, head.right());
-    ui.out.body = Some((a, notes_height(st, ui.p.shared(), true)));
 }
 
 /// One line for each timer, and one to start another.
@@ -329,6 +312,7 @@ fn rows(st: &State, t: Tab) -> usize {
     match t {
         Tab::Stash => st.stash.items.len(),
         Tab::Notes => st.note_rows(false).len(),
+        Tab::Phone => st.note_rows(true).len(),
     }
 }
 /// Who sent a notification, and how many more there are.
@@ -412,6 +396,7 @@ pub fn body(ui: &mut Ui) {
             }
         }
         Tab::Notes => notes(ui, false),
+        Tab::Phone => notes(ui, true),
     }
 }
 /// The rows of the notifications, all or only those of the `phone`.

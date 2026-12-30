@@ -34,7 +34,7 @@ impl Menu {
             What::Island(Island::Notes) | What::Widget(Island::Notes) => Menu::notifications(),
             What::Island(Island::System) | What::Widget(Island::System) => Menu::System,
             What::Island(Island::Network) | What::Widget(Island::Network) | What::Quick(Quick::Wifi) => Menu::network(st),
-            What::Island(Island::Batteries) | What::Quick(Quick::Bluetooth) | What::Phone => Menu::bluetooth(),
+            What::Island(Island::Batteries) | What::Quick(Quick::Bluetooth) => Menu::bluetooth(),
             What::Island(_) => Menu::Bar,
             What::Quick(Quick::Sound) => Menu::sound(),
             What::Quick(Quick::Power) => Menu::power(),

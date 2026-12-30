@@ -839,7 +839,6 @@ fn batteries(f: &mut Flow, st: &State, full: bool) {
             _ if full => space::AFTER,
             _ => 7.0,
         });
-        let from = f.x;
         let col = match b {
             0..=15 => c.bad,
             16..=30 => c.warn,
@@ -852,13 +851,6 @@ fn batteries(f: &mut Flow, st: &State, full: bool) {
         if full {
             f.gap(7.0);
             f.sized(&format!("{b}%"), "88%", font::BODY, 600, c.text);
-        }
-        // Behind that of the phone is more than how full it is.
-        if st.phone.as_ref().is_some_and(|p| p.0 == d.name) {
-            let r = rect(from, 0.0, f.x - from, f.h).inset(-3.0, 3.0);
-            if let Some(ui) = &mut f.ui {
-                ui.spot(r, &d.name, r.h / 2.0, Act::Toggle(What::Phone)).tip = Some(format!("{} {b}%", d.name));
-            }
         }
     }
     if full {

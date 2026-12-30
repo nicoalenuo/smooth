@@ -52,9 +52,10 @@ impl App {
         let again = self.said.0 == text && self.said.1.elapsed() < Duration::from_secs(4);
         self.said = (text, Instant::now());
         // With the list open, that is where it appears.
-        let listed = match self.panel() {
-            Some(What::Phone) => n.from_phone(),
-            Some(What::Home) => n.id != 0 && crate::views::home::tab(&self.st) == Some(Tab::Notes),
+        let list = Some(&What::Home).filter(|w| self.panel() == Some(w)).and_then(|_| crate::views::home::tab(&self.st));
+        let listed = match list {
+            Some(Tab::Notes) => n.id != 0,
+            Some(Tab::Phone) => n.from_phone(),
             _ => false,
         };
         if again || listed || self.told_by_shot(&n.aumid) {

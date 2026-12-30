@@ -501,12 +501,9 @@ pub fn body(ui: &mut Ui, q: Quick) {
                 let r = Ui::next_row(&mut a);
                 let busy = st.net.linking == Some(d.id);
                 let sounds = d.sounds();
-                let phone = st.phone.as_ref().is_some_and(|p| p.0 == d.name);
                 if sounds && !busy {
                     let s = ui.spot(r, &d.name, space::ROUND, Act::Link(d.id, !d.connected));
                     (s.role, s.alt) = (Role::Radio(d.connected), Act::Open(What::Menu(Menu::bluetooth())));
-                } else if phone {
-                    ui.spot(r, &d.name, space::ROUND, Act::Open(What::Phone)).alt = Act::Open(What::Menu(Menu::bluetooth()));
                 } else {
                     ui.ground(r, &d.name, Menu::bluetooth());
                 }
