@@ -352,31 +352,39 @@ const TEXT: f32 = 19.0;
 const FOLD: f32 = space::SMALL + 6.0;
 /// How many messages of a chat are in the list at once.
 const LAST: usize = 3;
-/// What a row of the list says below its title: a single message in one line or two, those of a chat in one each, the
-/// newest at the end as in the chat itself. What can be done with it comes below.
+/// What a row of the list says below its title, each with how tall it is: a single message in one line or two, those of a chat
+/// in one each, the newest at the end as in the chat itself. Unfolded, all of them and in full. What can be done with it comes
+/// below.
 struct Message {
-    lines: Vec<String>,
-    /// A single one takes two.
-    two: bool,
+    lines: Vec<(String, f32)>,
     /// How many there are beyond those that are in the list at once.
     more: usize,
+    /// Is there anything to unfold?
+    folds: bool,
     tall: f32,
 }
 fn message(st: &State, sh: &Shared, row: &[&smooth_platform::notify::Note]) -> Message {
-    let says = |n: &smooth_platform::notify::Note| if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-    let mut lines: Vec<String> = vec![];
+    let mut lines: Vec<&str> = vec![];
     for n in row.iter().rev() {
         match n.said.len() {
-            0 => lines.push(says(n)),
-            _ => lines.extend(n.said.iter().map(|s| s.replace('\n', " "))),
+            0 => lines.push(if n.body.is_empty() { &n.app } else { &n.body }),
+            _ => lines.extend(n.said.iter().map(String::as_str)),
         }
     }
+    let high = |s: &str| sh.measure(s, font::BODY, 400, Some(INNER - 2.0 * ROW - FACE - space::AFTER)).1.ceil().max(TEXT);
     let more = lines.len().saturating_sub(LAST);
-    if !st.unfolded.contains(&chat(row[0])) {
-        lines.drain(..more);
-    }
-    let two = lines.len() == 1 && sh.measure(&lines[0], font::BODY, 400, Some(INNER - 2.0 * ROW - FACE - space::AFTER)).1 > 22.0;
-    Message { tall: NOTE + (lines.len() - 1 + two as usize) as f32 * TEXT + if more > 0 { FOLD } else { 0.0 }, lines, two, more }
+    let most = if lines.len() == 1 { 2.0 * TEXT } else { TEXT };
+    let folds = more > 0 || lines.iter().any(|s| high(s) > most + 3.0);
+    let lines: Vec<_> = if st.unfolded.contains(&chat(row[0])) {
+        // Where one ends could not be seen without anything between them.
+        let apart = if lines.len() > 1 { 6.0 } else { 0.0 };
+        lines.into_iter().map(|s| (s.to_string(), high(s) + apart)).collect()
+    } else {
+        let one = |s: &str| s.replace('\n', " ");
+        lines[more..].iter().map(|s| (one(s), if high(&one(s)) > TEXT + 3.0 { most } else { TEXT })).collect()
+    };
+    let tall = NOTE - TEXT + lines.iter().map(|l| l.1).sum::<f32>() + if folds { FOLD } else { 0.0 };
+    Message { lines, more, folds, tall }
 }
 /// When something came, or how to get rid of it while the pointer is on its row. That is always there for whoever cannot
 /// point. Cuts its place off the end of `r`.
@@ -444,7 +452,7 @@ pub(super) fn notes(ui: &mut Ui, whose: Whose) {
         let (n, m) = (row[0], message(st, ui.p.shared(), &row));
         let mut q = a.cut_top(m.tall + doing(n)).inset(0.0, space::APART);
         let first = ui.out.spots.len();
-        super::bar::note_spot(ui, q, n, &m.lines.join(". "), space::ROUND);
+        super::bar::note_spot(ui, q, n, &m.lines.iter().map(|l| l.0.as_str()).collect::<Vec<_>>().join(". "), space::ROUND);
         let mut r = q.cut_top(m.tall - 2.0 * space::APART).inset(ROW, 0.0);
         q.cut_top(space::SIDE);
         super::bar::offer(ui, q.inset(ROW, 0.0), &n.later, Field::Answer(n.id), |b| Act::NoteAnswer(n.id, b));
@@ -461,18 +469,23 @@ pub(super) fn notes(ui: &mut Ui, whose: Whose) {
             top.cut_right(NEXT);
         }
         ui.text(&n.title, top, font::BODY, 600, c.text);
-        if m.more > 0 {
+        if m.folds {
             let open = st.unfolded.contains(&from);
-            let says = if open { tr("Show less").to_string() } else { format!("{} {}", m.more, tr("more")) };
+            let says = match m.more {
+                _ if open => tr("Show less").to_string(),
+                0 => tr("Show more").to_string(),
+                n => format!("{n} {}", tr("more")),
+            };
             let b = ui.button(r.cut_bottom(FOLD).cut_bottom(space::SMALL), None, &says, Kind::Normal, Act::NotesFold(from));
             (b.label, b.role) = (format!("{}: {says}", n.title), Role::Toggle(open));
         }
         ui.about(first, menu);
-        for line in &m.lines {
-            if m.two {
+        for (line, tall) in &m.lines {
+            let r = r.cut_top(*tall);
+            if *tall > TEXT {
                 ui.para(line, r, font::BODY, c.dim);
             } else {
-                ui.text(line, r.cut_top(TEXT), font::BODY, 400, c.dim);
+                ui.text(line, r, font::BODY, 400, c.dim);
             }
         }
     }
@@ -530,6 +543,36 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     }
 }
 
+#[test]
+fn unfolded_messages_are_there_in_full() {
+    let mut st = State::new(Default::default(), smooth_platform::util::SystemLook::default());
+    let sh = smooth_compose::Gfx::fonts().unwrap();
+    let mut n = smooth_platform::notify::Note {
+        id: 1,
+        app: "Chat".into(),
+        aumid: "chat".into(),
+        title: "Ana".into(),
+        body: "Hi".into(),
+        at: 0,
+        face: None,
+        lasts: Default::default(),
+        later: Default::default(),
+        said: vec![],
+        offer: Default::default(),
+    };
+    let short = message(&st, &sh, &[&n]);
+    assert!(!short.folds && short.tall == NOTE);
+    n.body = "A lot to say. ".repeat(40);
+    let folded = message(&st, &sh, &[&n]);
+    assert!(folded.folds && folded.more == 0 && folded.tall == NOTE + TEXT + FOLD, "two lines of it");
+    st.unfolded.insert(chat(&n));
+    assert!(message(&st, &sh, &[&n]).tall > folded.tall + 5.0 * TEXT);
+    n.said = (0..40).map(|k| format!("{k}")).collect();
+    assert_eq!(message(&st, &sh, &[&n]).lines.len(), 40);
+    st.unfolded.clear();
+    let m = message(&st, &sh, &[&n]);
+    assert_eq!((m.lines.len(), m.more, m.lines[2].0.as_str()), (LAST, 40 - LAST, "39"));
+}
 #[test]
 fn everyone_who_listens_is_named() {
     let look = smooth_platform::util::SystemLook::default();
