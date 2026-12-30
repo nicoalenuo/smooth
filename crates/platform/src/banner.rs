@@ -80,6 +80,7 @@ fn bare(s: &str) -> String {
 #[derive(Default)]
 struct View {
     shown: Shown,
+    body: Option<IUIAutomationElement>,
     field: Option<IUIAutomationElement>,
     buttons: Vec<(String, IUIAutomationElement)>,
     close: Option<IUIAutomationElement>,
@@ -105,7 +106,7 @@ fn views() -> Result<Vec<View>> {
             let e = all.GetElement(i)?;
             // They come in the order of the tree: what follows a notification belongs to it.
             if e.CurrentClassName()? == "FlexibleToastView" {
-                out.push(View::default());
+                out.push(View { body: Some(e), ..Default::default() });
                 continue;
             }
             let Some(v) = out.last_mut() else { continue };
@@ -201,6 +202,11 @@ pub fn press(w: &Wanted, button: &str, text: Option<&str>) -> bool {
         unsafe { old(b)?.DoDefaultAction() }
     })
 }
+/// Click the notification itself. The only way to one of a program that Windows cannot call, such as its own that asks what
+/// to do with a device.
+pub fn click(w: &Wanted) -> bool {
+    bring(w, |v| unsafe { old(v.body.as_ref().ok_or_else(Error::empty)?)?.DoDefaultAction() })
+}
 /// Somebody is writing an answer. Windows keeps a notification for as long as there is something in its field.
 pub fn hold(w: &Wanted) -> bool {
     bring(w, |v| unsafe { old(v.field.as_ref().ok_or_else(Error::empty)?)?.SetValue(w!(" ")) })
@@ -214,4 +220,46 @@ pub fn pass(n: &Note) {
 /// Nobody is any more: it goes to the list, where it would have been long ago.
 pub fn release(n: &Note) {
     views().unwrap_or_default().iter().filter(|v| v.shown.is(n)).for_each(View::send_away);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Data::Xml::Dom::XmlDocument;
+    use windows::Foundation::TypedEventHandler;
+    use windows::Win32::System::Com::{CoInitializeEx, COINIT_MULTITHREADED};
+    use windows::UI::Notifications::*;
+
+    #[test]
+    #[ignore = "shows a notification"]
+    fn a_click_reaches_a_program_that_windows_cannot_call() {
+        let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
+        let xml = XmlDocument::new().unwrap();
+        xml.LoadXml(h!(r#"<toast><visual><binding template="ToastText02"><text id="1">Smooth</text><text id="2">click</text></binding></visual></toast>"#)).unwrap();
+        let toast = ToastNotification::CreateToastNotification(&xml).unwrap();
+        let (say, heard) = std::sync::mpsc::channel();
+        toast
+            .Activated(&TypedEventHandler::new(move |_, _| {
+                let _ = say.send(());
+                Ok(())
+            }))
+            .unwrap();
+        let from = h!(r"{1AC14E77-02E7-4E5D-B744-2EB1AE5198B7}\WindowsPowerShell\v1.0\powershell.exe");
+        ToastNotificationManager::CreateToastNotifierWithId(from).unwrap().Show(&toast).unwrap();
+        sleep(Duration::from_millis(1500));
+        let note = Note {
+            id: 0,
+            app: String::new(),
+            aumid: String::new(),
+            title: "Smooth".into(),
+            body: "click".into(),
+            at: 0,
+            face: None,
+            lasts: Default::default(),
+            offer: Default::default(),
+            later: Default::default(),
+        };
+        assert!(click(&Wanted { note, wait: COMING, keep: vec![] }));
+        assert!(heard.recv_timeout(Duration::from_secs(3)).is_ok());
+    }
 }

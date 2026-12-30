@@ -223,6 +223,7 @@ impl App {
             }
             return;
         }
+        let up = self.st.toasts.iter().find(|t| button.is_none() && t.note.id == id).and_then(|t| self.wanted(t.key));
         self.end_reply();
         // It can only be read as long as it is there.
         match notify::answer(id, button, self.st.draft(Field::Answer(id))) {
@@ -238,7 +239,7 @@ impl App {
                 }
                 let (failed, notes) = (self.link.post(crate::jobs::Msg::Unpressed), self.to.notes.clone());
                 util::thread("answer", move || {
-                    let told = notify::tell(&note.aumid, &to, &with);
+                    let told = notify::tell(&note.aumid, &to, &with) || up.is_some_and(|w| banner::click(&w));
                     // Only now: a program may take one that goes for one that was dismissed, and not listen any more.
                     let _ = notes.send(notify::Cmd::Remove(vec![id]));
                     if !told {
@@ -305,7 +306,10 @@ impl App {
     }
     /// Nobody could be told. The program itself is the next best thing.
     pub(super) fn unpressed(&mut self, n: &notify::Note) {
-        if !n.aumid.is_empty() {
+        if n.aumid == "Windows.SystemToast.AutoPlay" {
+            // Windows asks only while its notification is up. The device is among those of this PC.
+            self.away(Duration::ZERO, || util::open("shell:MyComputerFolder"));
+        } else if !n.aumid.is_empty() {
             self.show(&self.st.sender(n));
         }
     }
