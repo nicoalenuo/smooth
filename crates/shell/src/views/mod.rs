@@ -219,7 +219,7 @@ mod tests {
     fn only_the_list_changes_under_the_same_chrome() {
         let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
-        let key = |st: &State, w: &What| key(st, Ctx { apps: 0, main: None, monitor: 0, w: 1920.0, h: 1080.0 }, w);
+        let key = |st: &State, w: &What| key(st, Ctx { apps: 0, main: None, alone: false, monitor: 0, w: 1920.0, h: 1080.0 }, w);
         let home = key(&st, &What::Home);
         st.tab = Tab::Stash;
         let notes = key(&st, &What::Home);

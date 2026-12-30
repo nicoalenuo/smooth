@@ -36,13 +36,11 @@ impl App {
             }
             Some(_) => {
                 self.close(false);
-                self.poke(id, Poke::Hop(STEP));
                 // The one at the very back comes next, so clicking again goes through all of them.
                 wins::activate(*w.last().unwrap());
             }
             None => {
                 self.close(false);
-                self.poke(id, Poke::Hop(STEP));
                 wins::activate(first);
             }
         }

@@ -186,9 +186,9 @@ impl Motion {
         self.time(140.0)
     }
     /// Coming over the edge of the screen. `near` is 1 at the pointer and falls to 0 far from it:
-    /// what is close swings the most, so the bar looks fullest where the pointer is.
+    /// what is close swings the most, but only just: a hidden bar comes many times a day.
     pub fn emerge(&self, near: f32) -> Option<Spring> {
-        self.spring(23.0 + 4.0 * near, 0.78 - 0.24 * near)
+        self.spring(23.0 + 4.0 * near, 0.88 - 0.06 * near)
     }
     /// Going back over it: the same way at the same pace, only without the swing.
     pub fn sink(&self) -> Option<Spring> {

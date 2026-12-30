@@ -564,7 +564,7 @@ mod tests {
     #[test]
     fn preview_reserves_one_row_per_app_and_respects_screen_height() {
         let mut st = example();
-        let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1, main: None };
+        let mut ctx = Ctx { w: 1366.0, h: 768.0, monitor: 1, apps: 1, main: None, alone: false };
         let what = What::Windows("Player".into());
         let height = size(&st, ctx, &what).1;
         let players = std::mem::take(&mut st.players);

@@ -249,7 +249,7 @@ impl Overlay {
             root.Children()?.InsertAtBottom(&g.visual)?;
         }
         let o = Overlay {
-            ctx: Ctx { apps: 0, main: None, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
+            ctx: Ctx { apps: 0, main: None, alone: false, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
             scale,
             show,
@@ -380,6 +380,7 @@ impl Overlay {
         if dirty == 0 {
             return Ok(());
         }
+        self.ctx.alone = self.side != Side::Here;
         let places = layout::islands(st, &self.gfx.shared, &mut self.ctx, None);
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for (i, s) in &mut self.bar {
@@ -404,6 +405,7 @@ impl Overlay {
     /// Bring everything on this screen in line with the state.
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
         let sh = self.gfx.shared.clone();
+        self.ctx.alone = self.side != Side::Here;
         self.behind = None;
         let dirty = dirty | std::mem::take(&mut self.missed);
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);

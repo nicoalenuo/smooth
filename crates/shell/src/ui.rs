@@ -290,6 +290,8 @@ pub struct Ctx {
     pub apps: usize,
     /// What the middle of the bar shows in full. The others there are circles.
     pub main: Option<Island>,
+    /// The rest of the bar is hidden, whatever the pill says.
+    pub alone: bool,
     pub monitor: isize,
     pub w: f32,
     pub h: f32,

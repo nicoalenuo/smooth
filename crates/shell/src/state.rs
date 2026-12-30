@@ -1010,8 +1010,13 @@ impl State {
     }
     /// What waits in circles next to the one that is there in full. What the pill says for a moment takes it in, and so does a notification
     /// on its way there: all of it goes into one piece.
-    pub fn circles(&self, main: Option<Island>) -> Vec<Island> {
-        if main == Some(Island::Pill) && self.news() || self.sinking.is_some() {
+    pub fn circles(&self, main: Option<Island>, alone: bool) -> Vec<Island> {
+        let said = main == Some(Island::Pill) && self.news();
+        if said && !alone && self.pill() == Pill::Volume && self.sinking.is_none() {
+            // It changes often and says little, so they stay where they are, without the one that has made room for it.
+            return self.ongoing().into_iter().skip(2).collect();
+        }
+        if said || self.sinking.is_some() {
             return vec![];
         }
         self.ongoing().into_iter().filter(|i| Some(*i) != main).collect()
@@ -1146,9 +1151,13 @@ mod tests {
         let mut st = State::new(Config::default(), os::util::SystemLook::default());
         st.in_use.camera = vec!["x".into()];
         st.timers = vec![Timer { id: 1, total: 60, ends: Instant::now() + HOUR, paused: None, focus: false }];
-        assert_eq!(st.circles(Some(Island::InUse)), [Island::Timer]);
+        assert_eq!(st.circles(Some(Island::InUse), false), [Island::Timer]);
+        st.say_volume(None, Instant::now() + HOUR);
+        assert_eq!(st.circles(Some(Island::Pill), false), [Island::Timer], "the volume leaves them alone");
+        assert!(st.circles(Some(Island::Pill), true).is_empty(), "but does not bring them along");
+        st.volume_until = None;
         st.sinking = Some(Instant::now() + HOUR);
-        assert!(st.circles(Some(Island::InUse)).is_empty());
+        assert!(st.circles(Some(Island::InUse), false).is_empty());
     }
     #[test]
     fn a_notification_without_a_place_waits_for_one() {

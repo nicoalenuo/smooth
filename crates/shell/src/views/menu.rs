@@ -98,7 +98,7 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
         }
         Menu::Waiting(all) => {
             let on = st.ongoing();
-            let ctx = Ctx { apps: 0, main: None, monitor, w: 0.0, h: 0.0 };
+            let ctx = Ctx { apps: 0, main: None, alone: false, monitor, w: 0.0, h: 0.0 };
             let row = |n: &Island| super::bar::waiting(st, ctx, *n).map(|(glyph, label, act)| i(glyph, &label, act));
             all.iter().filter(|n| on.contains(n)).filter_map(row).collect()
         }

@@ -1055,7 +1055,7 @@ fn a_list_goes_along_with_the_end_of_its_glass() {
     let gfx = Gfx::new().unwrap();
     let st = State::new(Default::default(), smooth_platform::util::SystemLook::default());
     let (style, lens) = (GlassStyle::new(&gfx, smooth_compose::Backdrop::Solid, 1.0, 1.0).unwrap(), Lens::new(&gfx).unwrap());
-    let cx = Cx { gfx: &gfx, st: &st, motion: Motion::default(), ctx: Ctx { apps: 0, main: None, monitor: 0, w: 1920.0, h: 1080.0 }, scale: 1.5, lens: &lens };
+    let cx = Cx { gfx: &gfx, st: &st, motion: Motion::default(), ctx: Ctx { apps: 0, main: None, alone: false, monitor: 0, w: 1920.0, h: 1080.0 }, scale: 1.5, lens: &lens };
     // Windows refuses a formula it does not understand, and then the panel would not open.
     let what = What::Settings(crate::state::Page::Look);
     let mut s = Surface::new(&cx, &style, (2880.0, 1620.0), &what, rect(100.0, 100.0, 880.0, 300.0), (0.5, 0.0)).unwrap();
