@@ -28,11 +28,16 @@ jobs:
             target
           key: check-${{ hashFiles('Cargo.lock') }}
       - run: cargo fmt --all --check
-      # What it finds is next to the result too, where one can read it without an account.
+      # What it finds is next to the result too, where one can read it without an account. As mere warnings, or it would stop
+      # at the first crate that has any.
       - shell: bash
+        env:
+          RUSTFLAGS: ""
         run: |
-          cargo clippy --workspace --all-targets --locked --keep-going --message-format short 2>&1 | tee clippy.txt && exit
-          echo "::error::$(grep -E "^[^ ]+:[0-9]+:[0-9]+: " clippy.txt | sort -u | head -60 | sed "s/%/%25/g" | sed ":a;N;\$!ba;s/\n/%0A/g")"
+          cargo clippy --workspace --all-targets --locked --message-format short 2>&1 | tee clippy.txt || true
+          found=$(grep -E "^[^ ]+:[0-9]+:[0-9]+: |^error" clippy.txt | sort -u | head -60 || true)
+          test -z "$found" && exit
+          echo "::error::$(echo "$found" | sed "s/%/%25/g" | sed ":a;N;\$!ba;s/\n/%0A/g")"
           exit 1
       - run: cargo test --workspace --locked
 

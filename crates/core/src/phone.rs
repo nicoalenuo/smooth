@@ -152,7 +152,7 @@ impl List {
                     Some(old) => {
                         let same = old.1.says(&new);
                         old.1 = new;
-                        Some(old.0).filter(|_| !same)
+                        (!same).then_some(old.0)
                     }
                     None => Some(self.add(new)),
                 };
