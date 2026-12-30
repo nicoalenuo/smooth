@@ -194,9 +194,6 @@ pub fn draw_notes(ui: &mut Ui) {
         Tab::Stash => tr("Stash"),
     };
     let mut head = ui.head(&mut a, title, None);
-    if whose.is_some() {
-        ui.gear(&mut head, tr("Notifications"), Act::Url("ms-settings:notifications".into()));
-    }
     if st.waiting(on) > 0 {
         ui.head_key(&mut head, g::DELETE, if whose.is_some() { tr("Clear everything") } else { tr("Delete everything") }, whose.map_or(Act::StashClear, Act::NotesClear));
     }
