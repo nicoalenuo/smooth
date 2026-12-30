@@ -377,7 +377,7 @@ pub(super) fn notes(ui: &mut Ui) {
         let (n, m) = (row[0], message(st, ui.p.shared(), &row));
         let mut q = a.cut_top(m.tall + doing(n)).inset(0.0, space::APART);
         let first = ui.out.spots.len();
-        ui.spot(q, &format!("{}: {}. {}", n.app, n.title, m.lines.join(". ")), space::ROUND, Act::NoteOpen(n.id));
+        super::bar::note_spot(ui, q, n, &m.lines.join(". "), space::ROUND);
         let mut r = q.cut_top(m.tall - 2.0 * space::APART).inset(ROW, 0.0);
         q.cut_top(space::SIDE);
         super::bar::offer(ui, q.inset(ROW, 0.0), &n.later, Field::Answer(n.id), |b| Act::NoteAnswer(n.id, b));

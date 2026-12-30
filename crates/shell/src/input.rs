@@ -584,7 +584,7 @@ impl App {
                     // The ground of a card is as good as an empty place.
                     self.set_field(self.home_field());
                 }
-                if button == Button::Left && matches!(slot, Slot::Bar(_) | Slot::Note(_)) {
+                if button == Button::Left && (matches!(slot, Slot::Bar(_)) || matches!(slot, Slot::Note(_)) && !matches!(spot.act, Act::None)) {
                     self.squeeze(n, slot, true);
                 }
                 self.feel(n, slot, place, Some((x, y)));

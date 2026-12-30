@@ -157,13 +157,18 @@ pub fn note_size(st: &State, sh: &Shared, t: &Toast) -> (f32, f32) {
 /// A notification, below the bar.
 pub fn draw_note(ui: &mut Ui, key: u32) {
     let Some(t) = ui.st.told_by(key) else { return };
-    let (a, c, (label, act)) = (ui.p.area(), ui.c, note_opens(t));
-    ui.spot(a, &label, super::radius(&What::Note(key), a.h), act);
+    let (a, c) = (ui.p.area(), ui.c);
+    note_spot(ui, a, &t.note, &t.note.body, super::radius(&What::Note(key), a.h));
     let sh = ui.p.shared();
     note(&mut Flow { ui: Some(ui), sh, c, x: 0.0, h: TOAST }, t);
 }
-fn note_opens(t: &Toast) -> (String, Act) {
-    (format!("{}: {}. {}", t.note.app, t.note.title, t.note.body), Act::NoteOpen(t.note.id))
+/// All of a notification can be clicked, if that leads anywhere.
+pub(super) fn note_spot(ui: &mut Ui, r: Rect, n: &smooth_platform::notify::Note, says: &str, round: f32) {
+    let opens = ui.st.opens(n);
+    let s = ui.spot(r, &format!("{}: {}. {says}", n.app, n.title), round, if opens { Act::NoteOpen(n.id) } else { Act::None });
+    if !opens {
+        s.glow = None;
+    }
 }
 pub fn draw(ui: &mut Ui, i: Island) {
     let (st, ctx, c, h) = (ui.st, ui.ctx, ui.c, ui.p.area().h);

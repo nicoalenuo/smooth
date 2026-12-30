@@ -213,8 +213,7 @@ impl App {
                 let text = note.later.field.is_some().then(|| self.st.draft(Field::Answer(id)).to_string());
                 return self.answer_on_phone(id, button, text);
             }
-            // The same app may be on this PC as well.
-            if self.st.app(&self.st.sender(&note)).is_some() {
+            if self.st.opens(&note) {
                 self.unpressed(&note);
             }
             return;

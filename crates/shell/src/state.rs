@@ -711,6 +711,10 @@ impl State {
         let app = self.apps.iter().find(|a| a.id == *id).or_else(|| self.apps.iter().filter(|a| under(&a.id)).max_by_key(|a| a.id.len()));
         app.or_else(|| self.apps.iter().find(|a| !name.is_empty() && a.name == *name)).map_or(id, |a| &a.id).clone()
     }
+    /// Does a click on it lead anywhere? One of the phone only opens an app that is on this PC as well.
+    pub fn opens(&self, n: &os::notify::Note) -> bool {
+        !n.from_phone() || self.app(&self.sender(n)).is_some()
+    }
     pub fn app_name(&self, id: &str) -> String {
         if let Some(name) = id.strip_prefix(os::phone::FROM) {
             return name.into();
@@ -1006,6 +1010,25 @@ mod tests {
         }
         assert_eq!(st.works().iter().map(|w| w.name.as_str()).collect::<Vec<_>>(), ["Build", "Upload", "x", "x", "x", "Backup"]);
         assert_eq!(st.ongoing(), [Island::Work]);
+    }
+    #[test]
+    fn one_of_the_phone_only_opens_what_is_here_too() {
+        let mut st = State::new(Config::default(), os::util::SystemLook::default());
+        st.apps = vec![os::apps::App { id: "chat".into(), name: "Chat".into(), ..Default::default() }];
+        let from = |id, app: &str| os::notify::Note {
+            id,
+            app: app.into(),
+            aumid: format!("{}{app}", os::phone::FROM),
+            title: "x".into(),
+            body: String::new(),
+            at: 0,
+            face: None,
+            lasts: Default::default(),
+            offer: Default::default(),
+            later: Default::default(),
+        };
+        let phone = smooth_core::phone::FIRST + 1;
+        assert_eq!([(phone, "Chat"), (phone, "Bank"), (7, "Bank")].map(|(id, app)| st.opens(&from(id, app))), [true, false, true]);
     }
     #[test]
     fn only_notifications_wait_until_nothing_is_full_screen() {
