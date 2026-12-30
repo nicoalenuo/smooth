@@ -55,12 +55,12 @@ fn whole_list(st: &State, sh: &Shared, t: Tab) -> f32 {
         Tab::Notes if st.notes_denied => 108.0,
         _ if rows(st, t) == 0 => EMPTY,
         Tab::Stash => rows(st, t) as f32 * space::LINE,
-        Tab::Notes => notes_height(st, sh, false),
-        Tab::Phone => notes_height(st, sh, true),
+        Tab::Notes => notes_height(st, sh, Whose::All),
+        Tab::Phone => notes_height(st, sh, Whose::Phone),
     }
 }
-fn notes_height(st: &State, sh: &Shared, phone: bool) -> f32 {
-    st.note_rows(phone).iter().map(|r| message(st, sh, r).tall + doing(r[0])).sum()
+fn notes_height(st: &State, sh: &Shared, whose: Whose) -> f32 {
+    st.note_rows(whose).iter().map(|r| message(st, sh, r).tall + doing(r[0])).sum()
 }
 
 /// How tall a list is that has nothing in it, with the words that say so.
@@ -174,8 +174,8 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     let name = |t: Tab| {
         let (name, n) = match t {
             Tab::Stash => (tr("Stash"), st.stash.items.len()),
-            Tab::Notes => (tr("Notifications"), st.unread()),
-            Tab::Phone => (tr("Phone"), st.notes_of(true).count()),
+            Tab::Notes => (tr("Notifications"), st.unread(Whose::All)),
+            Tab::Phone => (tr("Phone"), st.unread(Whose::Phone)),
         };
         if n > 0 {
             format!("{name}  {n}")
@@ -187,7 +187,15 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     head.h = space::BUTTON;
     let rows = rows(st, on);
     if rows > 0 {
-        clear(ui, &mut head, if on == Tab::Stash { Act::StashClear } else { Act::NotesClear(on == Tab::Phone) });
+        clear(
+            ui,
+            &mut head,
+            match on {
+                Tab::Stash => Act::StashClear,
+                Tab::Notes => Act::NotesClear(Whose::All),
+                Tab::Phone => Act::NotesClear(Whose::Phone),
+            },
+        );
     }
     let all = tabs(st);
     if all.len() > 1 {
@@ -237,24 +245,32 @@ fn clear(ui: &mut Ui, head: &mut Rect, act: Act) {
     head.cut_right(2.0 * NEXT);
 }
 
+/// How tall they are, or what is said when there are none.
+fn list_of(st: &State, sh: &Shared, whose: Whose) -> f32 {
+    if st.unread(whose) == 0 {
+        EMPTY
+    } else {
+        notes_height(st, sh, whose)
+    }
+}
 /// The notifications by themselves, as they open from the middle of the bar.
-fn notes_slack(st: &State) -> (f32, f32) {
-    (space::HEAD_SLACK, if st.unread() == 0 { 0.0 } else { space::UNDER })
+fn notes_slack(st: &State, whose: Whose) -> (f32, f32) {
+    (space::HEAD_SLACK, if st.unread(whose) == 0 { 0.0 } else { space::UNDER })
 }
-pub fn notes_size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
-    let (above, below) = notes_slack(st);
-    (W, (2.0 * PAD + space::HEAD + space::GAP + whole_list(st, sh, Tab::Notes).min(2.0 * LIST) - above - below).min(ctx.h - 90.0))
+pub fn notes_size(st: &State, sh: &Shared, ctx: Ctx, whose: Whose) -> (f32, f32) {
+    let (above, below) = notes_slack(st, whose);
+    (W, (2.0 * PAD + space::HEAD + space::GAP + list_of(st, sh, whose).min(2.0 * LIST) - above - below).min(ctx.h - 90.0))
 }
-pub fn draw_notes(ui: &mut Ui) {
+pub fn draw_notes(ui: &mut Ui, whose: Whose) {
     let st = ui.st;
-    let mut a = ui.panel_in(notes_slack(st));
-    let mut head = ui.head(&mut a, tr("Notifications"), None);
-    if st.unread() == 0 {
+    let mut a = ui.panel_in(notes_slack(st, whose));
+    let mut head = ui.head(&mut a, if whose == Whose::Phone { tr("Phone") } else { tr("Notifications") }, None);
+    if st.unread(whose) == 0 {
         return ui.empty(a, g::BELL, tr("No notifications"), "");
     }
-    clear(ui, &mut head, Act::NotesClear(false));
+    clear(ui, &mut head, Act::NotesClear(whose));
     ui.closes(0.0, head.right());
-    ui.out.body = Some((a, whole_list(st, ui.p.shared(), Tab::Notes)));
+    ui.out.body = Some((a, list_of(st, ui.p.shared(), whose)));
 }
 
 /// One line for each timer, and one to start another.
@@ -311,8 +327,8 @@ pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
 fn rows(st: &State, t: Tab) -> usize {
     match t {
         Tab::Stash => st.stash.items.len(),
-        Tab::Notes => st.note_rows(false).len(),
-        Tab::Phone => st.note_rows(true).len(),
+        Tab::Notes => st.note_rows(Whose::All).len(),
+        Tab::Phone => st.note_rows(Whose::Phone).len(),
     }
 }
 /// Who sent a notification, and how many more there are.
@@ -403,14 +419,14 @@ pub fn body(ui: &mut Ui) {
                 }
             }
         }
-        Tab::Notes => notes(ui, false),
-        Tab::Phone => notes(ui, true),
+        Tab::Notes => notes(ui, Whose::All),
+        Tab::Phone => notes(ui, Whose::Phone),
     }
 }
-/// The rows of the notifications, all or only those of the `phone`.
-pub(super) fn notes(ui: &mut Ui, phone: bool) {
+/// The rows of the notifications.
+pub(super) fn notes(ui: &mut Ui, whose: Whose) {
     let (st, c, mut a) = (ui.st, ui.c, ui.p.area());
-    for row in st.note_rows(phone) {
+    for row in st.note_rows(whose) {
         let (n, m) = (row[0], message(st, ui.p.shared(), &row));
         let mut q = a.cut_top(m.tall + doing(n)).inset(0.0, space::APART);
         let first = ui.out.spots.len();
@@ -426,7 +442,7 @@ pub(super) fn notes(ui: &mut Ui, phone: bool) {
         // Its cross is for all of the chat.
         let (label, act) = if row.len() > 1 { (tr("Dismiss all"), Act::NotesDismiss(from.clone())) } else { (tr("Dismiss"), Act::NoteDismiss(n.id)) };
         since(ui, &mut top, n.at, st.pointed.as_ref() == Some(&menu), label, act);
-        if n.from_phone() && !phone {
+        if n.from_phone() && whose != Whose::Phone {
             ui.glyph(g::PHONE, top.cut_right(space::MINOR), space::MINOR, c.dim);
             top.cut_right(NEXT);
         }

@@ -89,6 +89,7 @@ const VIEWS: &[&str] = &[
     "busy",
     "stack",
     "stack-volume",
+    "stack-notes",
     "home",
     "home-empty",
     "month",
@@ -169,6 +170,7 @@ const VIEWS: &[&str] = &[
     "pill-use",
     "pill-used",
     "pill-notes",
+    "pill-phone",
     "pill-note",
     "batteries",
     "crowd",
@@ -268,6 +270,14 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             note(st, 1, None, &["Snooze", "Dismiss"]);
             note(st, 0, None, &[]);
             st.volume_until = (name == "stack-volume").then(|| Instant::now() + Duration::from_secs(60));
+            return Some(vec![]);
+        }
+        "stack-notes" => {
+            // One digit, and two of them.
+            let of = |from: u32, n: u32| (0..n).map(|k| os::notify::Note { id: from + k, ..st.notes[0].clone() }).collect::<Vec<_>>();
+            st.notes = [of(1, 20), of(smooth_core::phone::FIRST, 4)].concat();
+            st.progress.clear();
+            st.activities.clear();
             return Some(vec![]);
         }
         "home" => {
@@ -512,6 +522,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     }
                     _ => {}
                 }
+                if mode == "phone" {
+                    st.notes[0].id = smooth_core::phone::FIRST;
+                }
+
                 if mode == "note" {
                     st.notes.truncate(1);
                 }
@@ -529,6 +543,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "drives" => Island::Drives,
                     "music" | "players" => Island::Music,
                     "note" | "notes" => Island::Notes,
+                    "phone" => Island::Phone,
                     _ => Island::Pill,
                 })
             }

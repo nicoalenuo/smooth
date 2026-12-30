@@ -119,6 +119,7 @@ pub(super) fn waiting(st: &State, ctx: Ctx, i: Island) -> Option<(char, String, 
         Island::Timer => g::TIMER,
         Island::Drives => g::USB,
         Island::Notes => g::BELL,
+        Island::Phone => g::PHONE,
         _ => g::SPEED,
     };
     Some((glyph, says, act))
@@ -306,6 +307,7 @@ fn whole(st: &State, ctx: Ctx, i: Island) -> Option<(String, Act)> {
         Island::Work => w("In progress"),
         Island::Drives => w("USB drives"),
         Island::Notes => w("Notifications"),
+        Island::Phone => w("Phone"),
         Island::System => w("System"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -468,7 +470,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Timer => return timer(f, st),
         Island::Work => return work(f, st),
         Island::Drives => return drives(f, st),
-        Island::Notes => return notes(f, st),
+        Island::Notes => return notes(f, st, Whose::Pc),
+        Island::Phone => return notes(f, st, Whose::Phone),
         Island::Batteries => return batteries(f, st, ctx.main == Some(i)),
         Island::Status => {
             f.gap(END);
@@ -536,11 +539,12 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 if let Some(n) = kept {
                     let n = if n > 99 { "99+".into() } else { n.to_string() };
                     between(f, cuts, 7.0);
-                    // Round with one digit, longer with more.
-                    let w = (f.sh.measure(&n, font::TINY, 600, None).0 + 10.0).max(BUBBLE).ceil();
+                    // Always round, only longer with more than two digits.
+                    let w = (f.sh.measure(&n, font::TINY, 600, None).0 + 6.0).max(BUBBLE).ceil();
+                    let h = if n.len() > 2 { BUBBLE } else { w };
                     f.add(w, |ui, r| {
-                        let r = r.center(w, BUBBLE);
-                        ui.p.fill(r, BUBBLE / 2.0, c.track);
+                        let r = r.center(w, h);
+                        ui.p.fill(r, h / 2.0, c.track);
                         ui.p.middle(&n, r, Ui::style(font::TINY, 600, c.text, Align::Center));
                     });
                 }
@@ -759,21 +763,29 @@ fn round(ui: &mut Ui, r: Rect, i: Island) {
             }
         }
         Island::Drives => ui.glyph(g::USB, r, space::GLYPH, c.text),
-        Island::Notes => newest(ui, r),
+        Island::Notes => newest(ui, r, Whose::Pc),
+        Island::Phone => newest(ui, r, Whose::Phone),
         _ => ui.glyph(volume_glyph(st), r, SIGN, c.text),
     }
 }
 /// Who the newest notification is from, and how many there are. The number is above, as the app may be in the corner below.
-fn newest(ui: &mut Ui, r: Rect) {
-    let (c, Some(n)) = (ui.c, ui.st.notes.first()) else { return };
-    ui.sender(n, r.center(22.0, 22.0).offset(-3.0, 2.0));
-    let count = ui.st.unread().min(99).to_string();
-    let w = (ui.p.measure(&count, font::TINY, 600).ceil() + 7.0).max(COUNT);
-    // Its round end follows that of the circle, and it grows to the other side.
-    let at = rect(r.cx() + 16.0 - w, r.cy() - 16.0, w, COUNT);
+/// The phone stands for its own, so that the two are not mixed up.
+fn newest(ui: &mut Ui, r: Rect, whose: Whose) {
+    let (st, c) = (ui.st, ui.c);
+    let Some(n) = st.notes_of(whose).next() else { return };
+    let picture = r.center(22.0, 22.0).offset(-3.0, 2.0);
+    if whose == Whose::Phone {
+        ui.glyph(g::PHONE, picture, space::GLYPH, c.text);
+    } else {
+        ui.sender(n, picture);
+    }
+    let count = st.unread(whose).min(99).to_string();
+    // Always round, also with two digits.
+    let d = (ui.p.measure(&count, font::TINY, 600).ceil() + 4.0).max(COUNT);
+    let at = rect(r.cx() + 16.0 - d, r.cy() - 16.0, d, d);
     let edge = at.inset(-1.0, -1.0);
     ui.p.fill(edge, edge.h / 2.0, c.solid);
-    ui.p.fill(at, COUNT / 2.0, c.accent);
+    ui.p.fill(at, d / 2.0, c.accent);
     ui.p.middle(&count, at, Ui::style(font::TINY, 600, c.on_accent, Align::Center));
 }
 /// How tall that number is.
@@ -904,13 +916,17 @@ fn drives(f: &mut Flow, st: &State) {
     f.gap(EDGE);
 }
 /// What waits in the list: the newest if it is alone, or else how many there are.
-fn notes(f: &mut Flow, st: &State) {
-    let (c, Some(n)) = (f.c, st.notes.first()) else { return };
+fn notes(f: &mut Flow, st: &State, whose: Whose) {
+    let (c, Some(n)) = (f.c, st.notes_of(whose).next()) else { return };
     f.gap(space::GAP);
+    if whose == Whose::Phone {
+        f.icon(g::PHONE, space::MINOR, c.dim);
+        f.gap(space::NEXT);
+    }
     f.add(26.0, |ui, r| ui.sender(n, r.center(26.0, 26.0)));
     f.gap(space::GAP);
-    let count = plural(st.unread() as u64, "notification", "notifications", ["notificación", "notificaciones"]);
-    let alone = st.unread() == 1 && !n.title.is_empty();
+    let count = plural(st.unread(whose) as u64, "notification", "notifications", ["notificación", "notificaciones"]);
+    let alone = st.unread(whose) == 1 && !n.title.is_empty();
     let title = if alone { &n.title } else { &count };
     let w = f.sh.measure(title, font::BODY, 600, None).0.min(140.0).ceil() + 1.0;
     f.add(w, |ui, r| ui.text(title, r, font::BODY, 600, c.text));

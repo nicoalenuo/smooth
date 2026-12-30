@@ -31,7 +31,7 @@ impl Menu {
         Some(match w {
             What::Island(Island::Pill) if st.pill() == Pill::Volume => Menu::sound(),
             What::Island(Island::Music) => super::music::on_bar(st).map_or(Menu::Bar, |p| Menu::Track(p.key)),
-            What::Island(Island::Notes) | What::Widget(Island::Notes) => Menu::notifications(),
+            What::Island(Island::Notes | Island::Phone) | What::Widget(Island::Notes | Island::Phone) => Menu::notifications(),
             What::Island(Island::System) | What::Widget(Island::System) => Menu::System,
             What::Island(Island::Network) | What::Widget(Island::Network) | What::Quick(Quick::Wifi) => Menu::network(st),
             What::Island(Island::Batteries) | What::Quick(Quick::Bluetooth) => Menu::bluetooth(),

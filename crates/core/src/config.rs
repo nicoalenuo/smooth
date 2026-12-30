@@ -92,6 +92,8 @@ pub enum Island {
     Drives,
     /// Only there while some are in the list.
     Notes,
+    /// The same of those of the phone.
+    Phone,
     Apps,
     /// Processor, memory and disks, which used to have an island each.
     #[serde(alias = "memory", alias = "cpu", alias = "disk")]
@@ -112,6 +114,7 @@ impl Island {
         Island::Work,
         Island::Drives,
         Island::Notes,
+        Island::Phone,
         Island::Apps,
         Island::System,
         Island::Network,
@@ -119,7 +122,7 @@ impl Island {
         Island::Batteries,
     ];
     /// What shares the middle of the bar, the most urgent first. In the order of the bar the pill stands for all of them.
-    pub const MIDDLE: [Island; 8] = [Island::Pill, Island::Music, Island::InUse, Island::Timer, Island::Work, Island::Drives, Island::Notes, Island::Batteries];
+    pub const MIDDLE: [Island; 9] = [Island::Pill, Island::Music, Island::InUse, Island::Timer, Island::Work, Island::Drives, Island::Notes, Island::Phone, Island::Batteries];
     pub fn central(self) -> bool {
         Island::MIDDLE.contains(&self)
     }

@@ -263,14 +263,15 @@ impl App {
         }
         self.dirty |= topic::NOTES;
     }
-    /// All of them, or only those of the `phone`.
-    pub(super) fn clear_notes(&mut self, phone: bool) {
-        let _ = self.to.phone.send(phone::Cmd::Clear);
-        if !phone {
+    pub(super) fn clear_notes(&mut self, whose: Whose) {
+        if whose != Whose::Pc {
+            let _ = self.to.phone.send(phone::Cmd::Clear);
+        }
+        if whose != Whose::Phone {
             let _ = self.to.notes.send(notify::Cmd::Clear);
         }
-        self.st.notes.retain(|n| phone && !n.from_phone());
-        self.st.toasts.retain(|t| phone && !t.note.from_phone());
+        self.st.notes.retain(|n| !whose.has(n));
+        self.st.toasts.retain(|t| !whose.has(&t.note));
         self.forget_answers();
         self.dirty |= topic::NOTES;
     }

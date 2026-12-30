@@ -220,7 +220,7 @@ pub enum Act {
     /// Show all of that, or only the newest again.
     NotesFold(Chat),
     /// Those of the phone, or all of them.
-    NotesClear(bool),
+    NotesClear(Whose),
     Day(Date),
     Month,
     Field(Field),
@@ -364,6 +364,19 @@ impl Shows {
 impl From<char> for Shows {
     fn from(glyph: char) -> Shows {
         Shows::Glyph(glyph)
+    }
+}
+
+/// Which notifications: those of this PC, those of the phone, or both.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Whose {
+    All,
+    Pc,
+    Phone,
+}
+impl Whose {
+    pub fn has(self, n: &os::notify::Note) -> bool {
+        self == Whose::All || (self == Whose::Phone) == n.from_phone()
     }
 }
 
@@ -912,11 +925,11 @@ impl State {
         t.windows.iter().any(|w| self.attention.contains(w))
     }
     /// The notifications of the `phone`, or all of them, the newest first.
-    pub fn notes_of(&self, phone: bool) -> impl Iterator<Item = &os::notify::Note> {
-        self.notes.iter().filter(move |n| !phone || n.from_phone())
+    pub fn notes_of(&self, whose: Whose) -> impl Iterator<Item = &os::notify::Note> {
+        self.notes.iter().filter(move |n| whose.has(n))
     }
-    pub fn unread(&self) -> usize {
-        self.notes.len()
+    pub fn unread(&self, whose: Whose) -> usize {
+        self.notes_of(whose).count()
     }
     /// What the middle of the bar is for right now: what the user has turned to, or else the most urgent, and then the others in
     /// their order. The pill is there while it has something to say, and comes before all of them.
@@ -928,7 +941,8 @@ impl State {
             Island::Timer => !self.timers.is_empty(),
             Island::Work => !self.activities.is_empty() || self.working().next().is_some(),
             Island::Drives => !self.drives.is_empty(),
-            Island::Notes => self.cfg.home.notifications && self.unread() > 0,
+            Island::Notes => self.cfg.home.notifications && self.unread(Whose::Pc) > 0,
+            Island::Phone => self.cfg.home.notifications && self.unread(Whose::Phone) > 0,
             Island::Batteries => self.cfg.bar.batteries && self.charged().next().is_some(),
             _ => false,
         };
@@ -973,10 +987,10 @@ impl State {
     pub fn charged(&self) -> impl Iterator<Item = (&os::net::Bluetooth, u8)> {
         self.net.devices.iter().filter(|d| d.connected).filter_map(|d| Some((d, d.battery?)))
     }
-    /// The list of notifications, all or only those of the `phone`: what is in each row, the newest first.
-    pub fn note_rows(&self, phone: bool) -> Vec<Vec<&os::notify::Note>> {
+    /// The list of notifications: what is in each row, the newest first.
+    pub fn note_rows(&self, whose: Whose) -> Vec<Vec<&os::notify::Note>> {
         let mut out: Vec<(Chat, Vec<_>)> = vec![];
-        for n in self.notes_of(phone) {
+        for n in self.notes_of(whose) {
             let from = chat(n);
             match out.iter_mut().find(|r| r.0 == from) {
                 Some(r) => r.1.push(n),
@@ -1172,9 +1186,9 @@ mod tests {
         st.notes = vec![note(5, "Chat", "chat", "Ann"), note(4, "Mail", "", "Ann"), note(3, "Chat", "chat", "Bob"), note(2, "Chat", "chat", "Ann"), note(1, "Other", "", "")];
         let mut theirs = note(smooth_core::phone::FIRST + 1, "Chat", "phone:Chat", "Ann");
         theirs.at += 1;
-        let rows: Vec<Vec<u32>> = st.note_rows(false).iter().map(|r| r.iter().map(|n| n.id).collect()).collect();
+        let rows: Vec<Vec<u32>> = st.note_rows(Whose::All).iter().map(|r| r.iter().map(|n| n.id).collect()).collect();
         st.notes.push(theirs);
-        assert_eq!((st.note_rows(true).len(), st.note_rows(false).len()), (1, rows.len() + 1), "the phone has a list of its own as well");
+        assert_eq!([Whose::Phone, Whose::All, Whose::Pc].map(|w| st.note_rows(w).len()), [1, rows.len() + 1, rows.len()], "the phone has a list of its own as well");
         assert_eq!(rows, [vec![5, 2], vec![4], vec![3], vec![1]]);
     }
     #[test]
