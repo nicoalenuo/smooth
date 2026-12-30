@@ -29,7 +29,7 @@ impl App {
         match a {
             Act::None | Act::Slide(_) => {}
             Act::Open(w) => self.open_at(w, at),
-            Act::Toggle(w) if self.is_open(&w, at.monitor) && !self.soft => self.close(true),
+            Act::Toggle(w) if self.is_open(&w, at.monitor) && !self.soft => self.fold(),
             Act::Toggle(w) => {
                 let from = panel_owner(&w).is_none().then_some(at.from);
                 self.open(w, Some(at.monitor), from);
@@ -38,7 +38,7 @@ impl App {
                     p.island = p.island.map(|_| i);
                 }
             }
-            Act::Close => self.close(true),
+            Act::Close => self.fold(),
 
             Act::App(id) => self.pick_app(id, at),
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),

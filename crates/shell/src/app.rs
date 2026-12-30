@@ -120,9 +120,7 @@ struct TrayMenu {
 
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
-/// How long the bar stays over a game for a pointer that has closed a panel next to it. Whoever plays without a mouse never
-/// moves it away.
-const STAYS: Duration = Duration::from_secs(5);
+
 /// How many pictures are kept. With more than that, it starts over.
 const MOST_ICONS: usize = 500;
 
@@ -211,10 +209,7 @@ pub struct App {
     reached: Vec<isize>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
-    /// The window that got the keyboard back when a panel was closed. That it is full screen is nothing new then.
-    given: isize,
-    /// When that was. Its name was not above the bar, so the pointer needs a moment to get there.
-    closed: Option<Instant>,
+
     /// What Claude Code said last about its limits.
     claude: Option<usage::Plan>,
     /// Someone is dragging a window of another program.
@@ -334,8 +329,6 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
-            given: 0,
-            closed: None,
             claude: None,
             held: false,
             dropped: false,
@@ -1221,11 +1214,12 @@ impl App {
         }
         if let Some(m) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere, or something has just gone full screen.
-            let fresh = covered.contains(&m) && !self.covered.contains(&m) && front != self.given;
-            let near = !fresh && self.screens.iter().any(|s| s.m.id == m && (self.near(s) || self.was_closed(s)));
+            let fresh = covered.contains(&m) && !self.covered.contains(&m);
+            let near = !fresh && self.screens.iter().any(|s| s.m.id == m && (self.near(s) || self.folded(s)));
             let busy = self.panel_in_use() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.tray_shows();
             if !near && !busy {
-                (self.revealed, self.given) = (None, 0);
+                self.revealed = None;
+                self.give_back();
             } else {
                 self.after(Tick::Look, 400);
             }
@@ -1347,9 +1341,9 @@ impl App {
         self.at_edge(s) || self.depth(s).is_some() && s.among(&self.st, util::cursor())
     }
 
-    /// Is the pointer still as high up as the bar, after it has just closed a panel there?
-    fn was_closed(&self, s: &Overlay) -> bool {
-        self.closed.is_some_and(|t| t.elapsed() < STAYS) && self.depth(s).is_some_and(|d| d as f32 <= crate::layout::STRIP * s.scale)
+    /// Is the pointer still as high up as the bar, after it has folded a panel there? See `fold`.
+    fn folded(&self, s: &Overlay) -> bool {
+        self.before != 0 && self.panel().is_none() && wins::foreground() == s.input && self.depth(s).is_some_and(|d| d as f32 <= crate::layout::STRIP * s.scale)
     }
 
     /// Is the bar or a panel on show? Nothing needs the time otherwise, and `demand` starts the clock again.
@@ -1515,11 +1509,15 @@ impl App {
         self.clear_tray_menu();
         self.close_menu();
         self.shown.tip = None;
-        let Some(p) = self.shown.panel.take() else { return };
+        let Some(p) = self.shown.panel.take() else {
+            if back {
+                self.give_back();
+            }
+            return;
+        };
         // Over something full screen a panel brings the bar with it. That stays as long as the pointer is there, as elsewhere.
-        // A game may not count as full screen until it has the keyboard back.
-        if (back || self.covered.contains(&p.monitor)) && self.screen(p.monitor).is_some_and(|s| s.side == Side::Here && self.near(s)) {
-            (self.revealed, self.closed) = (Some(p.monitor), Some(Instant::now()));
+        if self.covered.contains(&p.monitor) && self.screen(p.monitor).is_some_and(|s| s.side == Side::Here && self.near(s)) {
+            self.revealed = Some(p.monitor);
             self.after(Tick::Look, 400);
         }
         self.commit_field();
@@ -1538,11 +1536,28 @@ impl App {
             // The window that was in front may be the one that was just closed.
             let next = || self.st.wins.iter().filter(|w| !w.minimized).map(|w| w.hwnd).find(|w| wins::exists(*w));
             if let Some(w) = Some(self.before).filter(|w| wins::exists(*w)).or_else(next) {
-                self.given = w;
                 wins::activate(w);
             }
         }
         self.before = 0;
+    }
+    /// Close a panel by its name or its button, with the bar still under the pointer. A game that gets the keyboard back takes
+    /// the pointer to the middle of the screen, and the bar would go with it. So it waits until the pointer leaves the bar.
+    pub fn fold(&mut self) {
+        let over = |m: &isize| self.covered.contains(m) && self.screen(*m).is_some_and(|s| s.side == Side::Here && self.near(s));
+        if self.shown.panel.as_ref().map(|p| p.monitor).filter(over).is_none() {
+            return self.close(true);
+        }
+        let before = self.before;
+        self.close(false);
+        self.before = before;
+    }
+    /// The keyboard goes back to whoever had it, if it is still with us and nothing here needs it.
+    fn give_back(&mut self) {
+        let front = wins::foreground();
+        if self.shown.panel.is_none() && self.screens.iter().any(|s| s.input == front) && wins::exists(self.before) {
+            wins::activate(std::mem::take(&mut self.before));
+        }
     }
     pub fn forget_password(&mut self) {
         self.st.wifi_ask = None;
