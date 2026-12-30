@@ -959,9 +959,6 @@ impl State {
             Island::InUse => !self.in_use.microphone.is_empty() || !self.in_use.camera.is_empty(),
             Island::Timer => !self.timers.is_empty(),
             Island::Work => !self.activities.is_empty() || self.working().next().is_some(),
-            Island::Drives => !self.drives.is_empty(),
-            Island::Notes => self.cfg.home.notifications && self.unread(Whose::All) > 0,
-            Island::Batteries => self.cfg.bar.batteries && self.charged().next().is_some(),
             _ => false,
         };
         let mut all: Vec<_> = Island::MIDDLE.into_iter().filter(on).collect();
@@ -985,22 +982,13 @@ impl State {
         let all = self.ongoing();
         self.front = self.front.filter(|i| all.contains(i));
     }
-    /// What waits next to the one that is there in full. What the pill says for a moment takes it in, and so does a notification
+    /// What waits in circles next to the one that is there in full. What the pill says for a moment takes it in, and so does a notification
     /// on its way there: all of it goes into one piece.
-    fn waiting(&self, main: Option<Island>) -> Vec<Island> {
+    pub fn circles(&self, main: Option<Island>) -> Vec<Island> {
         if main == Some(Island::Pill) && self.news() || self.sinking.is_some() {
             return vec![];
         }
         self.ongoing().into_iter().filter(|i| Some(*i) != main).collect()
-    }
-    /// What of that is in circles.
-    pub fn circles(&self, main: Option<Island>) -> Vec<Island> {
-        self.waiting(main).into_iter().filter(|i| !i.long()).collect()
-    }
-    /// What of that has a piece as long as it takes. These keep their order, whatever the user has turned to.
-    pub fn pieces(&self, main: Option<Island>) -> Vec<Island> {
-        let all = self.waiting(main);
-        Island::MIDDLE.into_iter().filter(|i| i.long() && all.contains(i)).collect()
     }
     /// The devices in use that tell how full their battery is.
     pub fn charged(&self) -> impl Iterator<Item = (&os::net::Bluetooth, u8)> {

@@ -118,14 +118,10 @@ impl Island {
         Island::Ai,
         Island::Batteries,
     ];
-    /// What shares the middle of the bar, the most urgent first. In the order of the bar the pill stands for all of them.
-    pub const MIDDLE: [Island; 8] = [Island::Pill, Island::Music, Island::InUse, Island::Timer, Island::Work, Island::Drives, Island::Notes, Island::Batteries];
+    /// What shares the middle of the bar, the most urgent first: what is going on, while the others tell what there is. In the order of the bar the pill stands for all of them.
+    pub const MIDDLE: [Island; 5] = [Island::Pill, Island::Music, Island::InUse, Island::Timer, Island::Work];
     pub fn central(self) -> bool {
         Island::MIDDLE.contains(&self)
-    }
-    /// Next to what has the middle these are a short piece, not a circle: there is more than one thing to see of them.
-    pub fn long(self) -> bool {
-        matches!(self, Island::Notes | Island::Batteries)
     }
     /// These are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
@@ -199,8 +195,6 @@ pub struct Bar {
     pub all_tray: bool,
     /// A button after the clock that hides all windows, and brings them back.
     pub show_desktop: bool,
-    /// How full the batteries of the devices are, in the middle with what goes on.
-    pub batteries: bool,
 }
 
 impl Bar {
@@ -209,6 +203,15 @@ impl Bar {
         if [self.order.first(), self.order.last()].contains(&Some(&Island::Pill)) {
             self.order.retain(|i| !matches!(i, Island::Pill | Island::Apps));
             self.order.extend([Island::Pill, Island::Apps]);
+        }
+    }
+    /// Put these next to the clock, the first one nearest, on its far side from the pill: they come and go, and it stays where it is.
+    fn beside_clock(&mut self, new: &[Island]) {
+        self.order.retain(|i| !new.contains(i));
+        let at = |i: Island| self.order.iter().position(|x| *x == i).unwrap_or(0);
+        let (clock, pill) = (at(Island::Status), at(Island::Pill));
+        for (n, i) in new.iter().enumerate() {
+            self.order.insert(if clock > pill { clock + 1 + n } else { clock }, *i);
         }
     }
     pub fn toggle_tray_pin(&mut self, key: &str) {
@@ -301,7 +304,7 @@ impl Default for Bar {
         use Island::*;
         Self {
             edge: Edge::Bottom,
-            order: vec![System, Status, Pill, Apps, Ai],
+            order: vec![System, Drives, Notes, Status, Pill, Apps, Ai],
             all_screens: true,
             apps_on: AppsOn::Everywhere,
             hide: Hide::Never,
@@ -315,7 +318,6 @@ impl Default for Bar {
             tray_pins: vec![],
             all_tray: false,
             show_desktop: false,
-            batteries: false,
         }
     }
 }
@@ -404,8 +406,12 @@ impl Config {
         let had = |name: &str| order.is_some_and(|o| o.iter().any(|i| i.as_str() == Some(name)));
         // They had a place in the order once.
         c.bar.show_desktop |= had("show-desktop");
-        c.bar.batteries |= had("batteries");
         c.repair();
+        // Once these were in the middle, and only the batteries could be switched off.
+        if let Some(on) = t.get("bar").and_then(|b| b.get("batteries")?.as_bool()) {
+            let all = [Island::Batteries, Island::Notes, Island::Drives];
+            c.bar.beside_clock(&all[usize::from(!on)..]);
+        }
         if had("music") {
             c.bar.part();
         }
@@ -493,12 +499,12 @@ mod tests {
             "[bar]\norder = [\"github\", \"cpu\", \"notes\", \"apps\", \"pill\", \"tray\", \"status\"]\nall_tray = true\n[alerts]\nagents = \"all\"\nseconds = 9\n[feeds]\ngithub = \"ada\"\n",
         );
         assert!(c.bar.all_tray);
-        assert_eq!(c.bar.order, [Island::System, Island::Apps, Island::Pill, Island::Status]);
+        assert_eq!(c.bar.order, [Island::System, Island::Notes, Island::Apps, Island::Pill, Island::Status]);
     }
     #[test]
     fn the_pill_gets_the_middle_once() {
         let order = |s: &str| Config::parse(&format!("[bar]\norder = [{s}]\n")).bar.order;
-        let one_side = r#""music", "apps", "status", "timer", "batteries", "pill""#;
+        let one_side = r#""music", "apps", "status", "timer", "pill""#;
         assert_eq!(order(one_side), [Island::Status, Island::Pill, Island::Apps]);
         assert_eq!(order(r#""apps", "music", "pill", "timer", "status""#), [Island::Apps, Island::Pill, Island::Status], "somebody has parted them");
         assert_eq!(order(r#""status", "apps", "pill""#), [Island::Status, Island::Apps, Island::Pill], "it was put there since");
@@ -506,9 +512,18 @@ mod tests {
     #[test]
     fn what_had_a_place_in_the_order_is_still_there() {
         let c = Config::parse("[bar]\norder = [\"status\", \"show-desktop\", \"batteries\"]\n").bar;
-        assert!(c.show_desktop && c.batteries && !c.order.contains(&Island::Batteries));
+        assert!(c.show_desktop && c.order.contains(&Island::Batteries));
         let c = Config::parse("[bar]\norder = [\"status\"]\n").bar;
-        assert!(!c.show_desktop && !c.batteries);
+        assert!(!c.show_desktop && !c.order.contains(&Island::Batteries));
+    }
+    #[test]
+    fn what_was_in_the_middle_goes_next_to_the_clock() {
+        use Island::*;
+        let order = |s: &str| Config::parse(&format!("[bar]\n{s}\n")).bar.order;
+        assert_eq!(order("order = [\"apps\", \"pill\", \"status\"]\nbatteries = true"), [Apps, Pill, Status, Batteries, Notes, Drives]);
+        assert_eq!(order("order = [\"system\", \"status\", \"pill\", \"apps\"]\nbatteries = false"), [System, Drives, Notes, Status, Pill, Apps]);
+        // Only once: whoever takes them off the bar since then is left alone.
+        assert_eq!(order("order = [\"apps\", \"pill\", \"status\"]"), [Apps, Pill, Status]);
     }
     #[test]
     fn three_islands_became_one() {

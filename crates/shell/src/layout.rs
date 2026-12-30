@@ -19,8 +19,7 @@ pub fn calling(w: i32) -> (i32, i32) {
 }
 
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in what `ctx` says about the bar. In the
-/// middle is the most urgent of what goes on, in full, with the next two in circles, and the notifications and batteries behind them; the other
-/// islands are next to that.
+/// middle is the most urgent of what goes on, in full, with the next two in circles; the other islands are next to that.
 /// `grown`: an island that has turned into a panel of that size.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
     let open = |i: Island| grown.filter(|g| g.0 == i).map(|g| g.1);
@@ -28,11 +27,10 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // What opens takes them in.
     let opens = grown.is_some_and(|g| g.0.central());
     let circles = if opens { vec![] } else { st.circles(ctx.main) };
-    let pieces: Vec<_> = if opens { vec![] } else { st.pieces(ctx.main) }.into_iter().map(|i| (i, bar::size(st, sh, *ctx, i))).collect();
     let main = ctx.main.map(|i| (i, open(i).unwrap_or_else(|| bar::size(st, sh, *ctx, i))));
     // How far the middle reaches to either side. With nothing there the others are next to each other.
     let reach = |n: usize| main.map_or(-GAP / 2.0, |m| m.1 .0 / 2.0 + if circles.len() > n { GAP + bar::H } else { 0.0 });
-    let (before, behind) = (reach(0), reach(1) + pieces.iter().map(|p| GAP + p.1 .0).sum::<f32>());
+    let (before, behind) = (reach(0), reach(1));
 
     let (mut left, mut right, mut after) = (vec![], vec![], false);
     for i in &st.cfg.bar.order {
@@ -77,11 +75,6 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         out.extend(circles.first().map(|c| (*c, from - GAP - bar::H, (bar::H, bar::H))));
         out.push((i, from, s));
         out.extend(circles.get(1).map(|c| (*c, to + GAP, (bar::H, bar::H))));
-        let mut x = mid + reach(1);
-        for (i, s) in pieces {
-            out.push((i, x + GAP, s));
-            x += GAP + s.0;
-        }
     }
     let mut x = mid + behind + GAP;
     for (i, s) in right {
@@ -331,42 +324,23 @@ mod tests {
         assert_eq!(middle(&v).iter().map(|p| p.0).collect::<Vec<_>>(), [Island::Timer]);
     }
     #[test]
-    fn all_batteries_are_in_sight_and_leave_the_pill_where_it_is() {
+    fn what_there_is_comes_and_goes_and_leaves_the_others_where_they_are() {
+        use Island::*;
         let sh = shared();
         let (mut ctx, mut st) = screen(1920.0, 1080.0);
-        let device = |b| smooth_platform::net::Bluetooth { connected: true, battery: b, ..Default::default() };
-        st.net.devices = [Some(80), None, Some(20), Some(55)].map(device).into();
-        let mut middle = |st: &State| islands(st, &sh, &mut ctx, None).into_iter().filter(|p| p.0.central()).collect::<Vec<_>>();
-        assert!(middle(&st).is_empty(), "nobody has asked for them");
-        st.cfg.bar.batteries = true;
-        let alone = middle(&st);
-        assert_eq!((alone.len(), alone[0].0), (1, Island::Batteries));
+        st.cfg.bar.order = vec![Apps, Pill, Status, Batteries, Notes, Drives];
         st.track = Some(song("A name", "Someone"));
-        st.in_use.microphone = vec!["chat".into()];
-        for more in [false, true] {
-            if more {
-                st.owner.insert(1, "x".into());
-                st.progress.insert(1, smooth_core::tasks::Progress::Going(0.5));
-            }
-            let v = middle(&st);
-            let (last, main) = (v.last().unwrap(), v.iter().find(|p| p.0 == Island::Music).unwrap());
-            assert!(last.0 == Island::Batteries && last.1.w > 2.0 * bar::H && last.1.w < alone[0].1.w, "{v:?}");
-            assert!((main.1.cx() - 960.0).abs() <= 1.0 && v.len() == 3 + more as usize, "{v:?}");
-            assert!(v.windows(2).all(|p| (p[1].1.x - p[0].1.right() - GAP).abs() <= 1.0), "{v:?}");
-        }
-        st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
-        assert_eq!(middle(&st).len(), 1, "what has just happened takes them in");
-    }
-    #[test]
-    fn notifications_are_short_next_to_something_else() {
-        let sh = shared();
-        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let mut row = |st: &State| islands(st, &sh, &mut ctx, None);
+        let before = row(&st);
+        assert_eq!(before.iter().map(|p| p.0).collect::<Vec<_>>(), [Apps, Music, Status], "there is nothing of the rest");
+        let device = |b| smooth_platform::net::Bluetooth { connected: true, battery: b, ..Default::default() };
+        st.net.devices = [Some(80), None, Some(20)].map(device).into();
         let note = |id| smooth_platform::notify::Note {
             id,
             app: "x".into(),
             aumid: "x".into(),
-            title: "Someone with a long name ".repeat(4),
-            body: "And a lot to say ".repeat(9),
+            title: "Someone".into(),
+            body: String::new(),
             at: 0,
             face: None,
             lasts: Default::default(),
@@ -374,16 +348,12 @@ mod tests {
             said: vec![],
             offer: Default::default(),
         };
-        let mut middle = |st: &State| islands(st, &sh, &mut ctx, None).into_iter().filter(|p| p.0.central()).collect::<Vec<_>>();
         st.notes = vec![note(1), note(smooth_core::phone::FIRST)];
-        let alone = middle(&st);
-        assert!(alone.len() == 1 && alone[0].1.w <= bar::LONGEST && alone[0].1.w > 200.0, "{alone:?}");
-        st.track = Some(song("A name", "Someone"));
-        st.cfg.bar.batteries = true;
-        st.net.devices = vec![smooth_platform::net::Bluetooth { connected: true, battery: Some(80), ..Default::default() }];
-        let v = middle(&st);
-        assert_eq!(v.iter().map(|p| p.0).collect::<Vec<_>>(), [Island::Music, Island::Notes, Island::Batteries]);
-        assert!(v[1].1.w > bar::H && v[1].1.w < 130.0, "{v:?}");
+        st.drives = vec![smooth_platform::stats::Disk { letter: 'F', label: "Backup".into(), free: 1, total: 2, busy: 0.0 }];
+        let v = row(&st);
+        assert_eq!(v.iter().map(|p| p.0).collect::<Vec<_>>(), [Apps, Music, Status, Batteries, Notes, Drives]);
+        assert_eq!(v[..3], before[..]);
+        assert!(v[3..].iter().all(|p| p.1.w >= bar::H && p.1.w < 130.0), "{v:?}");
         assert!(v.windows(2).all(|p| (p[1].1.x - p[0].1.right() - GAP).abs() <= 1.0), "{v:?}");
     }
     #[test]

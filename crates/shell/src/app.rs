@@ -589,7 +589,7 @@ impl App {
             self.after(Tick::Minute, 0);
         }
         // Windows does not say when a battery changes. This comes by every minute at the least.
-        let batteries = bar && self.st.cfg.bar.batteries;
+        let batteries = bar && self.st.cfg.bar.order.contains(&Island::Batteries);
         if batteries && self.batteries_at.is_none_or(|t| t.elapsed().as_secs() >= 55) {
             self.batteries_at = Some(Instant::now());
             let _ = self.to.net.send(net::Cmd::Devices);

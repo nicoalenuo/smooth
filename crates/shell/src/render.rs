@@ -177,7 +177,6 @@ const VIEWS: &[&str] = &[
     "pill-notes",
     "pill-phone",
     "pill-shared",
-    "pill-note",
     "batteries",
     "crowd",
     "pill-shot",
@@ -256,6 +255,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "crowd" => {
             batteries(st);
+            drives(st);
             st.in_use.microphone = vec![r"C:\Chat\Chat.exe".into()];
             st.timers = vec![Timer { id: 1, total: 600, ends: Instant::now() + Duration::from_secs(95), paused: None, focus: false }];
             return Some(vec![]);
@@ -465,7 +465,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "menu-network" => What::Menu(Menu::network(st)),
         "menu-waiting" => {
             st.timers = vec![Timer { id: 1, total: 600, ends: Instant::now() + Duration::from_secs(95), paused: None, focus: false }];
-            What::Menu(Menu::Waiting(vec![Island::Timer, Island::Notes]))
+            What::Menu(Menu::Waiting(vec![Island::Timer, Island::Music]))
         }
         "menu-player" => {
             players(st)?;
@@ -555,9 +555,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     st.notes[0].id = smooth_core::phone::FIRST;
                 }
 
-                if mode == "note" {
-                    st.notes.truncate(1);
-                }
                 if matches!(mode, "use" | "used") {
                     st.in_use.microphone = vec![r"C:\Chat\Chat.exe".into()];
                     st.sound.input_muted = mode == "used";
@@ -571,7 +568,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "use" | "used" => Island::InUse,
                     "drives" => Island::Drives,
                     "music" | "players" => Island::Music,
-                    "note" | "notes" | "phone" | "shared" => Island::Notes,
+                    "notes" | "phone" | "shared" => Island::Notes,
                     _ => Island::Pill,
                 })
             }
@@ -588,7 +585,6 @@ fn drives(st: &mut State) {
 /// Three devices that say how full they are.
 fn batteries(st: &mut State) {
     use os::net::{Bluetooth, Kind};
-    st.cfg.bar.batteries = true;
     st.net.devices = [("Keyboard", Kind::Keyboard, 64), ("Mouse", Kind::Mouse, 22), ("WH-1000XM5", Kind::Headphones, 80)]
         .map(|(name, kind, b)| Bluetooth { name: name.into(), kind, connected: true, battery: Some(b), ..Default::default() })
         .into();
@@ -811,7 +807,7 @@ fn paint(gfx: &Rc<Gfx>, st: &State, list: &[What], scale: f32) -> Result<(u32, u
 fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
     let mut cfg = Config::default();
     cfg.general.name = "Ada".into();
-    cfg.bar.order = vec![Island::System, Island::Status, Island::Pill, Island::Apps, Island::Ai];
+    cfg.bar.order = vec![Island::System, Island::Drives, Island::Notes, Island::Batteries, Island::Status, Island::Pill, Island::Apps, Island::Ai];
     cfg.bar.show_desktop = true;
     cfg.weather.town = Some(Town { name: "Kraków".into(), region: "Małopolskie, Polska".into(), lat: 50.0, lon: 20.0 });
     let mut st = State::new(cfg, os::util::SystemLook { dark, ..Default::default() });

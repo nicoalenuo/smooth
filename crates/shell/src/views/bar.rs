@@ -103,13 +103,9 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
 fn opens(st: &State, i: Island) -> f32 {
     st.catching.filter(|_| i == Island::Pill).map_or(0.0, |c| c.open)
 }
-/// Something else has the middle, so this one is only a circle, if it is not a short piece.
+/// Something else has the middle, so this one is only a circle.
 pub fn circle(ctx: Ctx, i: Island) -> bool {
-    i.central() && !i.long() && beside(ctx, i)
-}
-/// Is something else in the middle in full?
-pub fn beside(ctx: Ctx, i: Island) -> bool {
-    ctx.main.is_some_and(|m| m != i)
+    i.central() && ctx.main.is_some_and(|m| m != i)
 }
 /// The second circle stands for all that is left, if there is more: what that is.
 pub fn more(st: &State, ctx: Ctx, i: Island) -> Option<Vec<Island>> {
@@ -123,7 +119,6 @@ pub(super) fn waiting(st: &State, ctx: Ctx, i: Island) -> Option<(char, String, 
         Island::Music => g::MUSIC,
         Island::InUse => super::home::uses(st).first()?.0,
         Island::Timer => g::TIMER,
-        Island::Drives => g::USB,
         _ => g::SPEED,
     };
     Some((glyph, says, act))
@@ -190,7 +185,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, or without all of them, it says them when pointed at.
         s.tip = match i {
             Island::Work | Island::Drives => Some(s.detail.clone()),
-            Island::Notes if beside(ctx, i) => Some(s.label.clone()),
+            Island::Notes => Some(s.label.clone()),
             _ if circle(ctx, i) || i == Island::InUse => Some(s.label.clone()),
             Island::System | Island::Batteries => Some(s.detail.clone()),
             Island::Ai if st.cfg.ai.detail != Detail::Names => Some(s.detail.clone()),
@@ -469,8 +464,8 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Timer => return timer(f, st),
         Island::Work => return work(f, st),
         Island::Drives => return drives(f, st),
-        Island::Notes => return notes(f, st, !beside(ctx, i)),
-        Island::Batteries => return batteries(f, st, ctx.main == Some(i)),
+        Island::Notes => return notes(f, st),
+        Island::Batteries => return batteries(f, st),
         Island::Status => {
             f.gap(END);
             // What comes and goes is at the end, and what is always there stays together.
@@ -755,7 +750,6 @@ fn round(ui: &mut Ui, r: Rect, i: Island) {
                 gauge(ui, r, w);
             }
         }
-        Island::Drives => ui.glyph(g::USB, r, space::GLYPH, c.text),
         _ => ui.glyph(volume_glyph(st), r, SIGN, c.text),
     }
 }
@@ -810,16 +804,15 @@ fn in_use(f: &mut Flow, st: &State) {
     f.add(w, |ui, r| ui.text(&names, r, font::BODY, 600, c.text));
     f.gap(EDGE);
 }
-/// Every device with a ring that says how full it is, and in `full` with the number as well.
-fn batteries(f: &mut Flow, st: &State, full: bool) {
+/// Every device with a ring that says how full it is.
+fn batteries(f: &mut Flow, st: &State) {
     let c = f.c;
-    f.lead(28.0);
     for (n, (d, b)) in st.charged().enumerate() {
-        f.gap(match n {
-            0 => 0.0,
-            _ if full => space::AFTER,
-            _ => 7.0,
-        });
+        if n == 0 {
+            f.lead(28.0);
+        } else {
+            f.gap(NUMBER);
+        }
         let col = match b {
             0..=15 => c.bad,
             16..=30 => c.warn,
@@ -829,14 +822,8 @@ fn batteries(f: &mut Flow, st: &State, full: bool) {
             ui.p.ring(r.cx(), r.cy(), 12.0, space::RING, b as f32 / 100.0, col, c.track);
             ui.glyph(device_glyph(d), r, space::MINOR, c.text);
         });
-        if full {
-            f.gap(NUMBER);
-            f.sized(&format!("{b}%"), "88%", font::BODY, 600, c.text);
-        }
     }
-    if full {
-        f.gap(EDGE);
-    } else {
+    if f.x > 0.0 {
         f.lead(28.0);
     }
 }
@@ -869,44 +856,34 @@ fn work(f: &mut Flow, st: &State) {
     }
     f.gap(EDGE);
 }
-/// The drives that can be unplugged: the name of the first, and how many more there are.
+/// The drives that can be unplugged: only their sign, and how many when there is more than one.
 fn drives(f: &mut Flow, st: &State) {
-    let (c, Some(d)) = (f.c, st.drives.first()) else { return };
-    f.gap(EDGE);
-    f.icon(g::USB, space::GLYPH, c.text);
-    f.gap(space::GAP);
-    let name = drive_name(d.letter, &d.label);
-    let w = f.sh.measure(&name, font::BODY, 600, None).0.min(170.0).ceil() + 1.0;
-    f.add(w, |ui, r| ui.text(&name, r, font::BODY, 600, c.text));
-    if st.drives.len() > 1 {
-        f.gap(MORE);
-        f.text(&format!("+{}", st.drives.len() - 1), font::SMALL, 600, c.dim);
+    let (c, n) = (f.c, st.drives.len());
+    match n {
+        0 => {}
+        // The sign alone is a circle, like those next to the pill.
+        1 => f.add(H, |ui, r| ui.glyph(g::USB, r, space::GLYPH, c.text)),
+        _ => {
+            f.gap(EDGE);
+            f.icon(g::USB, space::GLYPH, c.text);
+            f.gap(NUMBER);
+            f.text(&n.to_string(), font::BODY, 600, c.text);
+            f.gap(EDGE);
+        }
+    }
+}
+/// How many notifications wait on the PC and on the phone.
+fn notes(f: &mut Flow, st: &State) {
+    let (c, all) = (f.c, [(g::COMPUTER, Whose::Pc), (g::PHONE, Whose::Phone)].map(|(glyph, w)| (glyph, st.unread(w))));
+    if st.notes.is_empty() {
+        return;
     }
     f.gap(EDGE);
-}
-/// How many notifications wait on the PC and on the phone, and in `full` also who the newest is from and what it says.
-fn notes(f: &mut Flow, st: &State, full: bool) {
-    let (c, Some(n)) = (f.c, st.notes.first()) else { return };
-    f.gap(EDGE);
-    let all = [(g::COMPUTER, Whose::Pc), (g::PHONE, Whose::Phone)].map(|(glyph, w)| (glyph, st.unread(w)));
     for (k, (glyph, n)) in all.into_iter().filter(|a| a.1 > 0).enumerate() {
         f.gap(if k > 0 { space::AFTER } else { 0.0 });
         f.icon(glyph, space::GLYPH, c.text);
         f.gap(NUMBER);
         f.text(&n.to_string(), font::BODY, 600, c.text);
-    }
-    if full {
-        f.gap(space::AFTER);
-        f.add(26.0, |ui, r| ui.sender(n, r.center(26.0, 26.0)));
-        f.gap(space::GAP);
-        // One above the other, as with a song.
-        let body = n.body.replace('\n', " ");
-        let whole = f.sh.measure(&n.title, font::BODY, 600, None).0.max(f.sh.measure(&body, font::SMALL, 400, None).0).ceil() + 2.0;
-        f.add(whole.min(LONGEST - f.x - EDGE), |ui, r| {
-            let (top, below) = if body.is_empty() { (r, r) } else { lines(r) };
-            ui.text(&n.title, top, font::BODY, 600, c.text);
-            ui.text(&body, below, font::SMALL, 400, c.dim);
-        });
     }
     f.gap(EDGE);
 }

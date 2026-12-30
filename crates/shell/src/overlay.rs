@@ -1222,7 +1222,8 @@ mod tests {
     #[test]
     fn panels_grow_out_of_their_islands() {
         let look = smooth_platform::util::SystemLook::default();
-        let st = State::new(Default::default(), look);
+        let mut st = State::new(Default::default(), look);
+        st.cfg.bar.order.push(Island::Batteries);
         let from = |w: What| grows_from(&st, &Panel::new(w, 1, Rect::default()));
         for (what, i) in [
             (What::Start, Island::Apps),
