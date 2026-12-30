@@ -120,6 +120,9 @@ struct TrayMenu {
 
 /// After this many failures the taskbar comes back while we keep trying.
 const GIVE_BACK: u32 = 3;
+/// How long the bar stays over a game for a pointer that has closed a panel next to it. Whoever plays without a mouse never
+/// moves it away.
+const STAYS: Duration = Duration::from_secs(5);
 /// How many pictures are kept. With more than that, it starts over.
 const MOST_ICONS: usize = 500;
 
@@ -210,6 +213,8 @@ pub struct App {
     pub revealed: Option<isize>,
     /// The window that got the keyboard back when a panel was closed. That it is full screen is nothing new then.
     given: isize,
+    /// When that was. Its name was not above the bar, so the pointer needs a moment to get there.
+    closed: Option<Instant>,
     /// What Claude Code said last about its limits.
     claude: Option<usage::Plan>,
     /// Someone is dragging a window of another program.
@@ -330,6 +335,7 @@ impl App {
             reached: vec![],
             revealed: None,
             given: 0,
+            closed: None,
             claude: None,
             held: false,
             dropped: false,
@@ -1216,7 +1222,7 @@ impl App {
         if let Some(m) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere, or something has just gone full screen.
             let fresh = covered.contains(&m) && !self.covered.contains(&m) && front != self.given;
-            let near = !fresh && self.screens.iter().any(|s| s.m.id == m && self.near(s));
+            let near = !fresh && self.screens.iter().any(|s| s.m.id == m && (self.near(s) || self.was_closed(s)));
             let busy = self.panel_in_use() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.tray_shows();
             if !near && !busy {
                 (self.revealed, self.given) = (None, 0);
@@ -1339,6 +1345,11 @@ impl App {
     /// Is the pointer where it keeps the bar on show: at something of it, or still at the edge that has called it?
     fn near(&self, s: &Overlay) -> bool {
         self.at_edge(s) || self.depth(s).is_some() && s.among(&self.st, util::cursor())
+    }
+
+    /// Is the pointer still as high up as the bar, after it has just closed a panel there?
+    fn was_closed(&self, s: &Overlay) -> bool {
+        self.closed.is_some_and(|t| t.elapsed() < STAYS) && self.depth(s).is_some_and(|d| d as f32 <= crate::layout::STRIP * s.scale)
     }
 
     /// Is the bar or a panel on show? Nothing needs the time otherwise, and `demand` starts the clock again.
@@ -1508,7 +1519,7 @@ impl App {
         // Over something full screen a panel brings the bar with it. That stays as long as the pointer is there, as elsewhere.
         // A game may not count as full screen until it has the keyboard back.
         if (back || self.covered.contains(&p.monitor)) && self.screen(p.monitor).is_some_and(|s| s.side == Side::Here && self.near(s)) {
-            self.revealed = Some(p.monitor);
+            (self.revealed, self.closed) = (Some(p.monitor), Some(Instant::now()));
             self.after(Tick::Look, 400);
         }
         self.commit_field();
