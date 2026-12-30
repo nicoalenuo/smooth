@@ -32,6 +32,7 @@ impl Menu {
             What::Island(Island::Pill) if st.pill() == Pill::Volume => Menu::sound(),
             What::Island(Island::Music) => super::music::on_bar(st).map_or(Menu::Bar, |p| Menu::Track(p.key)),
             What::Island(Island::Notes) | What::Widget(Island::Notes) => Menu::notifications(),
+            What::Island(Island::InUse) | What::Widget(Island::InUse) => super::home::uses(st).first().map_or(Menu::Bar, |u| u.4.clone()),
             What::Island(Island::System) | What::Widget(Island::System) => Menu::System,
             What::Island(Island::Network) | What::Widget(Island::Network) | What::Quick(Quick::Wifi) => Menu::network(st),
             What::Island(Island::Batteries) | What::Quick(Quick::Bluetooth) => Menu::bluetooth(),
@@ -317,7 +318,7 @@ mod tests {
         let waits = |st: &State| items(st, 0, &Menu::Waiting(vec![Island::Timer, Island::InUse])).into_iter().flatten().map(|i| i.act).collect::<Vec<_>>();
         assert!(matches!(waits(&st)[..], [Act::Toggle(What::Widget(Island::Timer))]));
         st.in_use.camera = vec!["chat".into()];
-        assert!(matches!(waits(&st)[..], [Act::Toggle(What::Widget(Island::Timer)), Act::Open(What::Menu(Menu::Page(..)))]));
+        assert!(matches!(waits(&st)[..], [Act::Toggle(What::Widget(Island::Timer)), Act::Toggle(What::Widget(Island::InUse))]));
         // What may be a part of Windows is not ended from here.
         let ends = |st: &State| items(st, 0, &Menu::Program(r"C:\a.exe".into())).iter().flatten().any(|i| matches!(i.act, Act::EndTask(_)));
         assert!(!ends(&st));

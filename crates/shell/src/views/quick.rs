@@ -319,10 +319,13 @@ fn main(ui: &mut Ui, mut a: Rect) {
         }
         a.cut_top(GAP);
     }
-    // The sign of a slider, the slider, and what is behind it.
+    // The sign of a slider, the slider, and what is behind it. They start where the signs and the names of rows do.
     let split = |mut r: Rect| {
-        let (sign, more) = (r.cut_left(SLIDER), r.cut_right(SLIDER));
-        (sign, r.inset(6.0, 0.0), more)
+        r.cut_left(space::ROW);
+        let (sign, more) = (r.cut_left(space::SIGN), r.cut_right(SLIDER));
+        r.cut_left(space::AFTER);
+        r.cut_right(6.0);
+        (sign, r, more)
     };
     if let Some(s) = brightness(st, ui.ctx) {
         let (sign, r, _) = split(a.cut_top(SLIDER));
@@ -588,7 +591,8 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
         let label = format!("{} {name}", if s.muted { tr("Unmute") } else { tr("Mute") });
         let mute = ui.spot(loud.center(LOUD + 2.0 * space::NEXT, space::SMALL), &label, ROUND, Act::MuteApp(s.exe.clone(), !s.muted));
         (mute.role, mute.tip) = (Role::Toggle(s.muted), Some(label));
-        ui.slider(r.inset(space::NEXT, 0.0), if s.muted { 0.0 } else { s.volume }, &name, Slide::App(s.exe.clone()));
+        r.cut_right(space::NEXT);
+        ui.slider(r, if s.muted { 0.0 } else { s.volume }, &name, Slide::App(s.exe.clone()));
         ui.about(from, page.clone());
     }
 }

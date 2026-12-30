@@ -932,9 +932,16 @@ impl State {
     pub fn notes_of(&self, whose: Whose) -> impl Iterator<Item = &os::notify::Note> {
         self.notes.iter().filter(move |n| whose.has(n))
     }
-    /// Those that the panel of the notifications shows: the chosen ones, or else the only ones there are.
+    /// The panel of the notifications opens where there are some.
+    pub fn show_notes(&mut self) {
+        if self.unread(self.notes_tab) == 0 {
+            self.notes_tab = if self.unread(Whose::Phone) > 0 { Whose::Phone } else { Whose::Pc };
+        }
+    }
+    /// Those that it shows: the chosen ones, or without the phone the only ones there are.
     pub fn whose(&self) -> Whose {
         match (self.unread(Whose::Pc), self.unread(Whose::Phone)) {
+            _ if self.phone.is_some() => self.notes_tab,
             (_, 0) => Whose::Pc,
             (0, _) => Whose::Phone,
             _ => self.notes_tab,
@@ -1206,6 +1213,10 @@ mod tests {
         assert_eq!(st.whose(), Whose::Phone);
         st.notes.retain(|n| !n.from_phone());
         assert_eq!(st.whose(), Whose::Pc, "there are no others");
+        st.phone = Some(("Galaxy".into(), (64, true)));
+        assert_eq!(st.whose(), Whose::Phone, "its battery is there");
+        st.show_notes();
+        assert_eq!(st.whose(), Whose::Pc, "but it opens where there are some");
         assert_eq!(rows, [vec![5, 2], vec![4], vec![3], vec![1]]);
     }
     #[test]

@@ -39,8 +39,6 @@ const AROUND: f32 = 14.0;
 const REPLY: f32 = 360.0;
 /// How tall a notification is, without its buttons.
 const TOAST: f32 = 62.0;
-/// How tall the number is that says how much is in the stash.
-const BUBBLE: f32 = 18.0;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of what has just happened, such as a screenshot.
@@ -304,12 +302,7 @@ fn whole(st: &State, ctx: Ctx, i: Island) -> Option<(String, Act)> {
         Island::InUse => {
             let all = super::home::uses(st);
             let says = all.iter().map(|u| format!("{}: {}", u.2, u.3)).collect::<Vec<_>>().join(" · ");
-            // Only a microphone can be silenced from here.
-            let act = match all.first()? {
-                u if u.0 == g::MIC && !st.sound.input.is_empty() => Act::MuteMicrophone(!st.sound.input_muted),
-                u => Act::Open(What::Menu(u.4.clone())),
-            };
-            Some((says, act))
+            Some((says, Act::Toggle(What::Widget(i))))
         }
         Island::Work => w("In progress"),
         Island::Drives => w("USB drives"),
@@ -542,16 +535,11 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 f.gap(7.0);
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), font::BODY, 400, c.dim);
                 if let Some(n) = kept {
-                    let n = if n > 99 { "99+".into() } else { n.to_string() };
-                    between(f, cuts, 7.0);
-                    // Always round, only longer with more than two digits.
-                    let w = (f.sh.measure(&n, font::TINY, 600, None).0 + 6.0).max(BUBBLE).ceil();
-                    let h = if n.len() > 2 { BUBBLE } else { w };
-                    f.add(w, |ui, r| {
-                        let r = r.center(w, h);
-                        ui.p.fill(r, h / 2.0, c.track);
-                        ui.p.middle(&n, r, Ui::style(font::TINY, 600, c.text, Align::Center));
-                    });
+                    // With its sign, or it would be taken for that of the notifications.
+                    between(f, cuts, space::AFTER);
+                    f.icon(g::STASH, SIGN, c.text);
+                    f.gap(NUMBER);
+                    f.text(&n.to_string(), font::BODY, 600, c.text);
                 }
             });
             if st.cfg.bar.show_desktop {
@@ -792,7 +780,7 @@ fn gauge(ui: &mut Ui, r: Rect, w: &Work) {
     ui.picture(&w.icon(), r.center(14.0, 14.0));
 }
 /// Does somebody listen without hearing anything?
-fn silenced(st: &State) -> bool {
+pub(super) fn silenced(st: &State) -> bool {
     !st.in_use.microphone.is_empty() && st.sound.input_muted
 }
 /// The signs of the microphone and of the camera, as far as somebody uses them.

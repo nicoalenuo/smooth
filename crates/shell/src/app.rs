@@ -1468,6 +1468,13 @@ impl App {
                 jobs::settings(&self.link);
             }
             What::Widget(Island::Drives) => self.drives_look(),
+            What::Widget(Island::Notes) => {
+                self.st.unfolded.clear();
+                self.st.show_notes();
+                // They are all in the list now.
+                self.st.toasts.clear();
+                self.dirty |= topic::NOTES;
+            }
             What::Home => {
                 let _ = self.to.notes.send(notify::Cmd::Look);
                 self.st.day = self.st.today();

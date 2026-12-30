@@ -36,6 +36,31 @@ fn tabs(st: &State) -> Vec<Tab> {
     };
     h.tabs.iter().copied().filter(on).collect()
 }
+/// The notifications in a tab. Those of the phone have their own while it is there, and nothing is in two of them.
+pub fn whose(st: &State, t: Tab) -> Option<Whose> {
+    match t {
+        Tab::Stash => None,
+        Tab::Notes if st.phone.is_some() => Some(Whose::Pc),
+        Tab::Notes => Some(Whose::All),
+        Tab::Phone => Some(Whose::Phone),
+    }
+}
+/// What such a tab is called, and how many there are.
+fn notes_name(st: &State, whose: Whose) -> String {
+    let name = match whose {
+        Whose::All => tr("Notifications"),
+        Whose::Pc => tr("Computer"),
+        Whose::Phone => tr("Phone"),
+    };
+    counted(name, st.unread(whose))
+}
+fn counted(name: &str, n: usize) -> String {
+    if n > 0 {
+        format!("{name}  {n}")
+    } else {
+        name.to_string()
+    }
+}
 /// The tab on show; the chosen one may have been switched off.
 pub fn tab(st: &State) -> Option<Tab> {
     let t = tabs(st);
@@ -51,12 +76,10 @@ fn weeks(st: &State) -> usize {
 }
 /// How tall all rows of the list are, or what is said when there are none.
 fn whole_list(st: &State, sh: &Shared, t: Tab) -> f32 {
-    match t {
-        Tab::Notes if st.notes_denied => 108.0,
-        _ if rows(st, t) == 0 => EMPTY,
-        Tab::Stash => rows(st, t) as f32 * space::LINE,
-        Tab::Notes => notes_height(st, sh, Whose::All),
-        Tab::Phone => notes_height(st, sh, Whose::Phone),
+    match whose(st, t) {
+        Some(whose) => list_of(st, sh, whose),
+        None if rows(st, t) == 0 => EMPTY,
+        None => rows(st, t) as f32 * space::LINE,
     }
 }
 fn notes_height(st: &State, sh: &Shared, whose: Whose) -> f32 {
@@ -143,13 +166,22 @@ pub(super) fn uses(st: &State) -> Vec<(char, Color, &'static str, String, Menu)>
     let all = [(g::MIC, st.pal.warn, tr("Using the microphone"), &st.in_use.microphone, microphone), (g::CAMERA, st.pal.good, tr("Using the camera"), &st.in_use.camera, camera)];
     all.into_iter().filter_map(row).collect()
 }
-/// They stay above the notifications, which look the same but scroll.
-fn in_use(ui: &mut Ui, a: &mut Rect) {
-    for (glyph, color, what, names, menu) in uses(ui.st) {
+/// A row for each, with signs in a column this wide. The microphone can be muted there.
+pub(super) fn in_use(ui: &mut Ui, a: &mut Rect, room: f32) {
+    let st = ui.st;
+    for (glyph, color, what, names, menu) in uses(st) {
         let r = Ui::next_row(a);
         ui.ground(r, &format!("{what}: {names}"), menu);
-        let sign = ui.row(r, Sign::Room(FACE), &names, ("", ui.c.dim), 0.0).0;
+        let (mutes, muted) = (glyph == g::MIC && !st.sound.input.is_empty(), glyph == g::MIC && super::bar::silenced(st));
+        let says = if muted { tr("Turn on") } else { tr("Mute") };
+        let wide = if mutes { ui.p.measure(says, font::BODY, 400).ceil() + 28.0 } else { 0.0 };
+        let (sign, end) = ui.row(r, Sign::Room(room), &names, ("", ui.c.dim), wide);
+        let (glyph, color) = if muted { (g::MIC_OFF, ui.c.bad) } else { (glyph, color) };
         ui.glyph(glyph, sign, space::GLYPH, color);
+        if mutes {
+            let b = ui.button(end.center(wide, space::SMALL), None, says, Kind::Normal, Act::MuteMicrophone(!muted));
+            (b.label, b.role) = (tr("Mute microphone").into(), Role::Toggle(muted));
+        }
     }
 }
 
@@ -170,32 +202,14 @@ fn charge(ui: &mut Ui, r: Rect) {
 }
 fn lists(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
-    let Some(on) = tab(st) else { return in_use(ui, &mut a) };
-    let name = |t: Tab| {
-        let (name, n) = match t {
-            Tab::Stash => (tr("Stash"), st.stash.items.len()),
-            Tab::Notes => (tr("Notifications"), st.unread(Whose::All)),
-            Tab::Phone => (tr("Phone"), st.unread(Whose::Phone)),
-        };
-        if n > 0 {
-            format!("{name}  {n}")
-        } else {
-            name.to_string()
-        }
-    };
+    // They stay above the notifications, which look the same but scroll.
+    let Some(on) = tab(st) else { return in_use(ui, &mut a, FACE) };
+    let name = |t: Tab| whose(st, t).map_or_else(|| counted(tr("Stash"), st.stash.items.len()), |w| notes_name(st, w));
     let mut head = a.cut_top(NAMES).inset(ROW, 0.0);
     head.h = space::BUTTON;
     let rows = rows(st, on);
     if rows > 0 {
-        clear(
-            ui,
-            &mut head,
-            match on {
-                Tab::Stash => Act::StashClear,
-                Tab::Notes => Act::NotesClear(Whose::All),
-                Tab::Phone => Act::NotesClear(Whose::Phone),
-            },
-        );
+        clear(ui, &mut head, whose(st, on).map_or(Act::StashClear, Act::NotesClear));
     }
     let all = tabs(st);
     if all.len() > 1 {
@@ -212,7 +226,7 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     } else {
         ui.text(&name(on), head, font::TITLE, 600, c.text);
     }
-    in_use(ui, &mut a);
+    in_use(ui, &mut a, FACE);
     if on == Tab::Phone {
         charge(ui, a.cut_top(CHARGE));
     }
@@ -222,14 +236,9 @@ fn lists(ui: &mut Ui, mut a: Rect) {
         let last = cards(st, ui.p.shared()).last().is_some_and(|c| c.0 == Card::Lists) && super::quick::tray_height(st, ui.ctx).is_none();
         let below = if last { PAD } else { PART + space::slack(MONTH, 12.0) };
         let list = list.offset(0.0, (below - (NAMES - space::BUTTON) - space::slack(space::BUTTON, 12.0)) / 2.0);
-        match on {
-            Tab::Stash => ui.empty(list, g::STASH, tr("Nothing here yet"), ""),
-            Tab::Notes if st.notes_denied => {
-                ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), "");
-                let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, space::BUTTON);
-                ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
-            }
-            Tab::Notes | Tab::Phone => ui.empty(list, g::BELL, tr("No notifications"), ""),
+        match whose(st, on) {
+            Some(whose) => no_notes(ui, list, whose),
+            None => ui.empty(list, g::STASH, tr("Nothing here yet"), ""),
         }
     } else {
         ui.out.body = Some((list, whole_list(st, ui.p.shared(), on)));
@@ -247,41 +256,63 @@ fn clear(ui: &mut Ui, head: &mut Rect, act: Act) {
 
 /// How tall they are, or what is said when there are none.
 fn list_of(st: &State, sh: &Shared, whose: Whose) -> f32 {
-    if st.unread(whose) == 0 {
-        EMPTY
-    } else {
-        notes_height(st, sh, whose)
+    match st.unread(whose) {
+        0 if denied(st, whose) => 108.0,
+        0 => EMPTY,
+        _ => notes_height(st, sh, whose),
     }
+}
+/// Are there none because Windows keeps them to itself?
+fn denied(st: &State, whose: Whose) -> bool {
+    st.notes_denied && whose != Whose::Phone
+}
+fn no_notes(ui: &mut Ui, list: Rect, whose: Whose) {
+    if !denied(ui.st, whose) {
+        return ui.empty(list, g::BELL, tr("No notifications"), "");
+    }
+    ui.empty(rect(list.x, list.y, list.w, list.h - 40.0), g::BELL, tr("Windows is not sharing notifications"), "");
+    let b = rect(list.cx() - 80.0, list.bottom() - 44.0, 160.0, space::BUTTON);
+    ui.button(b, None, tr("Open settings"), Kind::Normal, Act::Url("ms-settings:privacy-notifications".into()));
 }
 /// The notifications by themselves, as they open from the middle of the bar.
 fn notes_slack(st: &State, whose: Whose) -> (f32, f32) {
     (space::HEAD_SLACK, if st.unread(whose) == 0 { 0.0 } else { space::UNDER })
 }
+/// Is the battery of the phone above them, as in the main panel?
+fn charges(st: &State, whose: Whose) -> bool {
+    whose == Whose::Phone && st.phone.is_some()
+}
 pub fn notes_size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
     let whose = st.whose();
     let (above, below) = notes_slack(st, whose);
-    (W, (2.0 * PAD + space::HEAD + space::GAP + list_of(st, sh, whose).min(2.0 * LIST) - above - below).min(ctx.h - 90.0))
+    let charge = if charges(st, whose) { CHARGE } else { 0.0 };
+    (W, (2.0 * PAD + space::HEAD + space::GAP + charge + list_of(st, sh, whose).min(2.0 * LIST) - above - below).min(ctx.h - 90.0))
 }
 pub fn draw_notes(ui: &mut Ui) {
     let st = ui.st;
     let whose = st.whose();
     let mut a = ui.panel_in(notes_slack(st, whose));
-    let both = [(tr("Computer"), Whose::Pc), (tr("Phone"), Whose::Phone)].map(|(name, w)| (name, st.unread(w), w));
-    let shared = both.iter().all(|b| b.1 > 0);
+    let both = [Whose::Pc, Whose::Phone];
+    let shared = st.phone.is_some() || both.iter().all(|w| st.unread(*w) > 0);
     let title = match whose {
         _ if shared => "",
         Whose::Phone => tr("Phone"),
         _ => tr("Notifications"),
     };
     let mut head = ui.head(&mut a, title, None);
-    if st.unread(whose) == 0 {
-        return ui.empty(a, g::BELL, tr("No notifications"), "");
+    if st.unread(whose) > 0 {
+        clear(ui, &mut head, Act::NotesClear(whose));
     }
-    clear(ui, &mut head, Act::NotesClear(whose));
     if shared {
-        ui.tabs(head, &both.map(|(name, n, w)| (format!("{name}  {n}"), w == whose, Act::NotesTab(w))));
+        ui.tabs(head, &both.map(|w| (notes_name(st, w), w == whose, Act::NotesTab(w))));
     }
     ui.closes(0.0, head.right());
+    if charges(st, whose) {
+        charge(ui, a.cut_top(CHARGE));
+    }
+    if st.unread(whose) == 0 {
+        return no_notes(ui, a, whose);
+    }
     ui.out.body = Some((a, list_of(st, ui.p.shared(), whose)));
 }
 
@@ -337,11 +368,7 @@ pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
 }
 
 fn rows(st: &State, t: Tab) -> usize {
-    match t {
-        Tab::Stash => st.stash.items.len(),
-        Tab::Notes => st.note_rows(Whose::All).len(),
-        Tab::Phone => st.note_rows(Whose::Phone).len(),
-    }
+    whose(st, t).map_or(st.stash.items.len(), |w| st.note_rows(w).len())
 }
 /// Who sent a notification, and how many more there are.
 const FACE: f32 = 32.0;
@@ -441,8 +468,7 @@ pub fn body(ui: &mut Ui) {
                 }
             }
         }
-        Tab::Notes => notes(ui, Whose::All),
-        Tab::Phone => notes(ui, Whose::Phone),
+        Tab::Notes | Tab::Phone => notes(ui, whose(st, t).unwrap_or(Whose::All)),
     }
 }
 /// The rows of the notifications.

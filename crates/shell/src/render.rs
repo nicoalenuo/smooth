@@ -139,6 +139,10 @@ const VIEWS: &[&str] = &[
     "widget-work",
     "widget-notes",
     "widget-shared",
+    "widget-phone",
+    "widget-use",
+    "widget-used",
+    "widget-unused",
     "widget-batteries",
     "widget-ai",
     "pill-music",
@@ -336,6 +340,21 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "widget-shared" => {
             st.notes[0].id = smooth_core::phone::FIRST;
             What::Widget(Island::Notes)
+        }
+        "widget-phone" => {
+            st.notes[0].id = smooth_core::phone::FIRST;
+            (st.phone, st.notes_tab) = (Some(("Galaxy".into(), (64, true))), Whose::Phone);
+            What::Widget(Island::Notes)
+        }
+        "widget-use" | "widget-used" | "widget-unused" => {
+            if name != "widget-unused" {
+                st.in_use.microphone = vec![r"C:\Chat\Chat.exe".into()];
+            }
+            if name == "widget-used" {
+                st.in_use.camera = st.in_use.microphone.clone();
+                st.sound.input_muted = true;
+            }
+            What::Widget(Island::InUse)
         }
         "notes-both" => {
             st.notes[0].id = smooth_core::phone::FIRST;

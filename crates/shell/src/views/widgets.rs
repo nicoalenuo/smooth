@@ -30,8 +30,10 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
         }
         What::Widget(i) => match i {
             Island::Timer => (space::WIDE, (PAD * 2.0 + NAME + super::home::timers_height(st)).min(max)),
-            Island::Work => (space::WIDE, (PAD * 2.0 + NAME + works_height(st) - works_slack(st)).min(max)),
-            Island::Drives => (space::WIDE, (PAD * 2.0 + NAME + drives_height(st) - drives_slack(st)).min(max)),
+            Island::Work | Island::Drives | Island::InUse => {
+                let n = listed(st, *i);
+                (space::WIDE, (PAD * 2.0 + NAME + rows_height(n) - rows_slack(n)).min(max))
+            }
             Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st) - space::UNDER).min(max)),
             Island::Network => (space::WIDE, PAD * 2.0 + NAME + TRAFFIC + GAP + 39.0),
             Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) } - limits_slack(st)).min(max).min(620.0)),
@@ -68,8 +70,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Weather => WEATHER_SLACK,
         What::Widget(Island::Ai) => limits_slack(st),
         What::Widget(Island::System) => space::UNDER,
-        What::Widget(Island::Work) => works_slack(st),
-        What::Widget(Island::Drives) => drives_slack(st),
+        What::Widget(i @ (Island::Work | Island::Drives | Island::InUse)) => rows_slack(listed(st, *i)),
         _ => 0.0,
     };
     let mut a = ui.panel_in((space::HEAD_SLACK, below));
@@ -95,7 +96,14 @@ pub fn draw(ui: &mut Ui, w: &What) {
             if st.works().is_empty() {
                 return ui.empty(a, g::COPY, tr("Nothing in progress"), "");
             }
-            ui.out.body = Some((a, works_height(st)));
+            ui.out.body = Some((a, rows_height(listed(st, i))));
+        }
+        Island::InUse => {
+            ui.head(&mut a, tr("Microphone and camera"), None);
+            if listed(st, i) == 0 {
+                return ui.empty(a, g::MIC, tr("Nothing is using them"), "");
+            }
+            super::home::in_use(ui, &mut a, space::SIGN);
         }
         Island::Drives => {
             ui.head(&mut a, tr("USB drives"), None);
@@ -157,32 +165,26 @@ pub fn draw(ui: &mut Ui, w: &What) {
     }
 }
 
-/// What programs are busy with, one row for each.
-fn works_height(st: &State) -> f32 {
-    match st.works().len() {
+/// How tall a list is with one row for each, or what is said when there are none.
+fn rows_height(n: usize) -> f32 {
+    match n {
         0 => super::home::EMPTY,
         n => n as f32 * space::LINE,
     }
 }
-fn works_slack(st: &State) -> f32 {
-    if st.works().is_empty() {
+fn rows_slack(n: usize) -> f32 {
+    if n == 0 {
         0.0
     } else {
         space::UNDER
     }
 }
-/// The drives that can be unplugged, one row for each.
-fn drives_height(st: &State) -> f32 {
-    match st.drives.len() {
-        0 => super::home::EMPTY,
-        n => n as f32 * space::LINE,
-    }
-}
-fn drives_slack(st: &State) -> f32 {
-    if st.drives.is_empty() {
-        0.0
-    } else {
-        space::UNDER
+/// How many rows the panels have that are only a list.
+fn listed(st: &State, i: Island) -> usize {
+    match i {
+        Island::Work => st.works().len(),
+        Island::Drives => st.drives.len(),
+        _ => super::home::uses(st).len(),
     }
 }
 fn works(ui: &mut Ui, mut a: Rect) {
