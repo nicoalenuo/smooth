@@ -291,7 +291,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
     a.cut_top(PART);
     for (r, (h, t, s, rain)) in a.cut_top(HOURS).columns(7, 0.0).into_iter().zip(w.hours.iter().step_by(2)) {
         ui.center(&st.clock(*h as i64 * 60), rect(r.x, r.y, r.w, 16.0), font::TINY, 400, c.dim);
-        ui.p.text(sky_glyph(*s, (6..21).contains(h)), rect(r.x, r.y + 18.0, r.w, 24.0), Ui::style(17.0, 400, c.text, smooth_compose::Align::Center));
+        ui.p.text(sky_glyph(*s, (6..21).contains(h)), rect(r.x, r.y + 18.0, r.w, 24.0), Ui::style(space::GLYPH, 400, c.text, smooth_compose::Align::Center));
         ui.center(&degrees(st, *t), rect(r.x, r.y + 43.0, r.w, 18.0), font::BODY, 400, c.text);
         ui.center(&if *rain >= 10.0 { format!("{rain:.0}%") } else { String::new() }, rect(r.x, r.y + 62.0, r.w, 14.0), font::TINY, 400, c.dim);
     }
@@ -301,7 +301,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
         let mut r = a.cut_top(DAY_ROW).inset(ROW, 0.0);
         let name = if n == 0 { tr("Today").to_string() } else { capital(weekday(d.weekday())) };
         ui.text(&name, r.cut_left(108.0), font::BODY, 400, c.text);
-        ui.p.text(sky_glyph(*s, true), r.cut_left(34.0), Ui::style(15.0, 400, c.text, smooth_compose::Align::Center));
+        ui.p.text(sky_glyph(*s, true), r.cut_left(34.0), Ui::style(space::GLYPH, 400, c.text, smooth_compose::Align::Center));
         ui.right(&degrees(st, *l), r.cut_left(38.0), font::SMALL, 400, c.dim);
         ui.right(&degrees(st, *h), r.cut_right(36.0), font::SMALL, 400, c.text);
         let b = rect(r.x + 10.0, r.cy() - space::BAR / 2.0, r.w - 14.0, space::BAR);

@@ -73,7 +73,7 @@ fn player(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
     a.cut_left(space::AFTER);
     let mut top = a.cut_top(40.0);
     // Whose it is.
-    ui.picture(&IconRef::App(app.into()), top.cut_right(20.0).center(20.0, 20.0));
+    ui.picture(&IconRef::App(app.into()), top.cut_right(space::SIGN).center(space::SIGN, space::SIGN));
     top.cut_right(space::NEXT);
     let name = st.app_name(app);
     let title = if t.title.is_empty() { &name } else { &t.title };
