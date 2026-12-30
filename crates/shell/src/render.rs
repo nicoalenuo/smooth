@@ -91,7 +91,7 @@ const VIEWS: &[&str] = &[
     "stack-volume",
     "stack-notes",
     "home",
-    "home-empty",
+    "notes-empty",
     "month",
     "in-use",
     "bluetooth-off",
@@ -287,13 +287,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.activities.clear();
             return Some(vec![]);
         }
-        "home" => {
-            st.tab = Tab::Stash;
-            What::Home
-        }
-        "home-empty" => {
+        "home" => What::Home,
+        "notes-empty" => {
             (st.notes, st.stash.items) = (vec![], vec![]);
-            What::Home
+            What::Widget(Island::Notes)
         }
         "catch" | "above" => {
             let c = match name {
@@ -318,25 +315,23 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             What::Home
         }
         "in-use" => {
-            st.tab = Tab::Notes;
             st.in_use.microphone = vec![r"C:\Chat\Chat.exe".into()];
             st.in_use.camera = vec![r"C:\Chat\Chat.exe".into(), r"C:\Meet\Meeting.exe".into()];
             What::Home
         }
         "notes-answer" => {
             use smooth_core::toast::Offer;
-            st.tab = Tab::Notes;
             st.notes[0].later = Offer { field: Some("Reply to Olek".into()), send: Some("Send".into()), buttons: vec!["Mark as read".into()] };
             st.notes[1].later = Offer { buttons: vec!["Snooze".into(), "Join the meeting".into()], ..Default::default() };
             let f = Field::Answer(st.notes[0].id);
             st.field = Some(f);
             st.drafts.insert(f, TextBox::new("Yes, at eight"));
-            What::Home
+            What::Widget(Island::Notes)
         }
         "notes-phone" => {
             st.notes[0].id = smooth_core::phone::FIRST;
-            (st.phone, st.tab) = (Some(("Galaxy".into(), (64, true))), Tab::Phone);
-            What::Home
+            (st.phone, st.notes_tab) = (Some(("Galaxy".into(), (64, true))), Tab::Phone);
+            What::Widget(Island::Notes)
         }
         "widget-stash" => {
             st.notes_tab = Tab::Stash;
@@ -365,17 +360,16 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.notes[0].id = smooth_core::phone::FIRST;
             st.notes[0].said = ["Is anyone at the harbour already?", "Hello?", "There is a place left next to me", "I am by the big crane"].map(String::from).into();
             st.phone = Some(("Galaxy".into(), (64, true)));
-            What::Home
+            What::Widget(Island::Notes)
         }
         "notes" | "notes-open" => {
-            st.tab = Tab::Notes;
             for (n, body) in ["Is anyone at the harbour already?", "I am, by the big crane. There is a place left next to me and the view is great", "Good", "See you there"].into_iter().enumerate() {
                 st.notes.push(os::notify::Note { id: 3 + n as u32, body: body.into(), at: st.notes[0].at - 60, ..st.notes[0].clone() });
             }
             if name == "notes-open" {
                 st.unfolded.insert(chat(&st.notes[0]));
             }
-            What::Home
+            What::Widget(Island::Notes)
         }
         "start" => What::Start,
         "search" => {

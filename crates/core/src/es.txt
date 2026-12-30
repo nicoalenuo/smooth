@@ -32,7 +32,6 @@ Show more = Mostrar más
 Close = Cerrar
 Stash = Estante
 Notifications = Notificaciones
-Nothing here yet = Todavía no hay nada
 Windows is not sharing notifications = Windows no comparte las notificaciones
 Open settings = Abrir configuración
 No notifications = Sin notificaciones

@@ -308,7 +308,7 @@ fn whole(st: &State, ctx: Ctx, i: Island) -> Option<(String, Act)> {
         }
         Island::Work => w("In progress"),
         Island::Drives => w("USB drives"),
-        Island::Notes => w(if st.notes.is_empty() { "Stash" } else { "Notifications" }),
+        Island::Notes => w(if st.notes.is_empty() && st.phone.is_none() { "Stash" } else { "Notifications" }),
         Island::System => w("System"),
         Island::Network => w("Network"),
         Island::Ai => w("AI limits"),
@@ -864,18 +864,20 @@ fn drives(f: &mut Flow, st: &State) {
         }
     }
 }
-/// How many notifications wait on the PC and on the phone, and how much is in the stash.
+/// How many notifications wait on the PC and on the phone, and how much is in the stash. The phone is there for as long as it is connected.
 fn notes(f: &mut Flow, st: &State) {
-    let (c, all) = (f.c, [(g::COMPUTER, Tab::Notes), (g::PHONE, Tab::Phone), (g::STASH, Tab::Stash)].map(|(glyph, t)| (glyph, st.waiting(t))));
-    if all.iter().all(|a| a.1 == 0) {
+    let (c, all) = (f.c, [(g::COMPUTER, Tab::Notes), (g::PHONE, Tab::Phone), (g::STASH, Tab::Stash)].map(|(glyph, t)| (glyph, st.waiting(t), t == Tab::Phone && st.phone.is_some())));
+    if all.iter().all(|a| a.1 == 0 && !a.2) {
         return;
     }
     f.gap(EDGE);
-    for (k, (glyph, n)) in all.into_iter().filter(|a| a.1 > 0).enumerate() {
+    for (k, (glyph, n, _)) in all.into_iter().filter(|a| a.1 > 0 || a.2).enumerate() {
         f.gap(if k > 0 { space::AFTER } else { 0.0 });
         f.icon(glyph, space::GLYPH, c.text);
-        f.gap(NUMBER);
-        f.text(&n.to_string(), font::BODY, 600, c.text);
+        if n > 0 {
+            f.gap(NUMBER);
+            f.text(&n.to_string(), font::BODY, 600, c.text);
+        }
     }
     f.gap(EDGE);
 }

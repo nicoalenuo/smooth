@@ -8,7 +8,7 @@ use crate::ui::{Role, Spot};
 use crate::uia::Ask;
 use crate::views::{self, topic};
 use crate::win::{self, Button, Ev};
-use smooth_core::config::{Bar, Card, Island};
+use smooth_core::config::{Bar, Island};
 use smooth_core::edit::{Move, TextBox};
 use smooth_core::i18n::tr;
 use smooth_core::layout::{drop_index, move_item, move_to};
@@ -157,9 +157,7 @@ impl App {
                 }
             }
             Grab::Press { slot, place, x: px, y: py, tile: Some(tile), button: Button::Left, .. } if (x - px).hypot(y - py) > TILE_DRAG => {
-                // A tab goes sideways. Pulled up or down, it takes the whole card along.
-                let tile = if matches!(tile, Tile::Tab(_)) && (y - py).abs() > (x - px).abs() { Tile::Card(Card::Lists) } else { tile.clone() };
-                let (slot, place) = (*slot, *place);
+                let (slot, place, tile) = (*slot, *place, tile.clone());
                 self.squeeze(n, slot, false);
                 self.feel(n, slot, place, None);
                 self.point(n, None);
@@ -1348,12 +1346,10 @@ impl App {
             Key::Quick => toggle(self, What::Quick(Quick::Main)),
             Key::Sound => toggle(self, What::Quick(Quick::Sound)),
             Key::Notes => {
-                // From the other list of the same panel it only goes to this one.
-                let other = self.panel() == Some(&What::Home) && views::home::tab(&self.st) != Some(Tab::Notes);
-                self.act(Act::Tab(Tab::Notes), self.keyboard());
-                if !other {
-                    toggle(self, What::Home)
+                if self.st.notes_tab == Tab::Stash {
+                    self.st.notes_tab = Tab::Notes;
                 }
+                toggle(self, What::Widget(Island::Notes))
             }
             Key::Tray => {
                 self.open(What::Home, Some(self.here()), None);
@@ -1443,7 +1439,7 @@ impl App {
         // In steps, as it is painted anew with each.
         self.catching(close.map(|k| Catch { open: (k * 8.0).floor() / 8.0, takes: k >= CATCHES && !passes, count }));
         // The list itself takes it as well.
-        let listed = hit.and_then(|(s, _)| self.screens[n].surface(s)).is_some_and(|s| matches!(s.what, What::Home | What::Widget(Island::Notes)));
+        let listed = hit.and_then(|(s, _)| self.screens[n].surface(s)).is_some_and(|s| s.what == What::Widget(Island::Notes));
         crate::drop::TAKES.store(stash && (listed || self.st.catching.is_some_and(|c| c.takes)), Relaxed);
         self.cancel(Tick::Unhover);
         self.over(spot.and_then(|(act, r)| match act {

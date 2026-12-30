@@ -496,7 +496,7 @@ pub fn body(ui: &mut Ui, w: &What) {
         return drives(ui, a);
     }
     if *w == What::Widget(Island::InUse) {
-        return super::home::in_use(ui, &mut a, space::SIGN);
+        return super::home::in_use(ui, &mut a);
     }
     if *w == What::Widget(Island::Ai) {
         let all: Vec<_> = plans(st).cloned().collect();

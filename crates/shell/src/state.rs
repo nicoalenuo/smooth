@@ -202,7 +202,6 @@ pub enum Act {
     /// Let go of the drive with this letter.
     Eject(char),
     AlarmStop,
-    Tab(Tab),
     StashCopy(u64),
     StashPin(u64),
     StashDelete(u64),
@@ -219,7 +218,6 @@ pub enum Act {
     NotesDismiss(Chat),
     /// Show all of that, or only the newest again.
     NotesFold(Chat),
-    /// Those of the phone, or all of them.
     NotesClear(Whose),
     NotesTab(Tab),
     Day(Date),
@@ -368,16 +366,15 @@ impl From<char> for Shows {
     }
 }
 
-/// Which notifications: those of this PC, those of the phone, or both.
+/// Which notifications: those of this PC or those of the phone.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Whose {
-    All,
     Pc,
     Phone,
 }
 impl Whose {
     pub fn has(self, n: &os::notify::Note) -> bool {
-        self == Whose::All || (self == Whose::Phone) == n.from_phone()
+        (self == Whose::Phone) == n.from_phone()
     }
 }
 
@@ -577,7 +574,6 @@ pub struct State {
     pub timers: Vec<Timer>,
 
     // The interface itself.
-    pub tab: Tab,
     /// The list that was chosen last in the panel of the notifications.
     pub notes_tab: Tab,
     pub day: Date,
@@ -680,7 +676,6 @@ impl State {
             found: Default::default(),
             wallpaper: None,
             timers: vec![],
-            tab: Tab::Notes,
             notes_tab: Tab::Notes,
             day: Date::of(now),
             month: false,
@@ -934,7 +929,7 @@ impl State {
     pub fn alert(&self, t: &Task) -> bool {
         t.windows.iter().any(|w| self.attention.contains(w))
     }
-    /// The notifications of the `phone`, or all of them, the newest first.
+    /// These notifications, the newest first.
     pub fn notes_of(&self, whose: Whose) -> impl Iterator<Item = &os::notify::Note> {
         self.notes.iter().filter(move |n| whose.has(n))
     }
@@ -1228,9 +1223,9 @@ mod tests {
         st.notes = vec![note(5, "Chat", "chat", "Ann"), note(4, "Mail", "", "Ann"), note(3, "Chat", "chat", "Bob"), note(2, "Chat", "chat", "Ann"), note(1, "Other", "", "")];
         let mut theirs = note(smooth_core::phone::FIRST + 1, "Chat", "phone:Chat", "Ann");
         theirs.at += 1;
-        let rows: Vec<Vec<u32>> = st.note_rows(Whose::All).iter().map(|r| r.iter().map(|n| n.id).collect()).collect();
+        let rows: Vec<Vec<u32>> = st.note_rows(Whose::Pc).iter().map(|r| r.iter().map(|n| n.id).collect()).collect();
         st.notes.push(theirs);
-        assert_eq!([Whose::Phone, Whose::All, Whose::Pc].map(|w| st.note_rows(w).len()), [1, rows.len() + 1, rows.len()], "the phone has a list of its own as well");
+        assert_eq!([Whose::Phone, Whose::Pc].map(|w| st.note_rows(w).len()), [1, rows.len()], "the phone has a list of its own as well");
         assert_eq!(st.note_tab(), Tab::Notes);
         st.notes_tab = Tab::Phone;
         assert_eq!(st.note_tab(), Tab::Phone);

@@ -51,11 +51,11 @@ choice!(MotionSpeed { Normal, Relaxed, Snappy });
 choice!(Lang { Auto, En, Es });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(
-    /// The parts of the home panel, from the top.
+    /// The parts of the home panel, from the top: who uses the microphone or the camera, and the calendar.
     Card { Lists, Calendar }
 );
 choice!(
-    /// The lists that share one of them.
+    /// The lists of the panel of the notifications.
     Tab { Notes, Phone, Stash }
 );
 choice!(
@@ -232,7 +232,6 @@ impl Bar {
 #[serde(default)]
 pub struct Home {
     pub stash: bool,
-    pub notifications: bool,
     pub calendar: bool,
     /// All of them, in the order the user gave them.
     pub cards: Vec<Card>,
@@ -323,7 +322,7 @@ impl Default for Bar {
 }
 impl Default for Home {
     fn default() -> Self {
-        Self { stash: true, notifications: true, calendar: true, cards: Card::ALL.to_vec(), tabs: Tab::ALL.to_vec() }
+        Self { stash: true, calendar: true, cards: Card::ALL.to_vec(), tabs: Tab::ALL.to_vec() }
     }
 }
 impl Default for QuickCfg {

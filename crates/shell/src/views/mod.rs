@@ -76,7 +76,7 @@ pub fn topics(w: &What) -> u32 {
         What::Island(I::Timer) => TIMER,
         What::Widget(I::Timer) => TIMER | EDIT | VIEW,
         What::Island(I::Work) | What::Widget(I::Work) => APPS | ICONS,
-        What::Island(I::Notes) => NOTES | LISTS,
+        What::Island(I::Notes) => NOTES | LISTS | NET,
         What::Widget(I::Notes) => NOTES | LISTS | NET | ICONS | CLOCK | EDIT | VIEW,
         What::Island(I::Status) => CLOCK | NOTES | NET | SOUND | POWER | WEATHER | TRAY | ICONS,
         What::Island(I::Batteries) => NET,
@@ -85,7 +85,7 @@ pub fn topics(w: &What) -> u32 {
         What::Widget(I::System | I::Network) => STATS | ICONS,
         What::Island(I::Ai) | What::Widget(I::Ai) => LIMITS | CLOCK,
         What::Widget(_) => VIEW,
-        What::Home => TRAY | NOTES | NET | ICONS | CLOCK | LISTS | EDIT | VIEW | PRIVACY | SOUND | APPS,
+        What::Home => TRAY | ICONS | CLOCK | VIEW | PRIVACY | SOUND | APPS,
         What::Music => PLAYERS | MEDIA | ICONS | APPS | VIEW,
         What::Start => SEARCH | NET | ICONS | APPS | EDIT | VIEW,
         What::Shot => PILL | LISTS | ICONS | VIEW,
@@ -144,7 +144,6 @@ pub fn key(st: &State, ctx: Ctx, w: &What) -> Key {
         ),
         What::Island(I::Music) => (format!("music{}", st.track.as_ref().map_or("", |t| t.title.as_str())), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
-        What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Widget(I::Notes) => ("notes".into(), format!("{:?}", st.note_tab())),
         // What is found takes the place of the list. The field stays, as somebody is writing in it.
         What::Start => ("start".into(), start::searching(st).to_string()),
@@ -159,7 +158,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
     match w {
         What::Island(i) => bar::size(st, sh, ctx, *i),
         What::Note(k) => st.told_by(*k).map_or((0.0, 0.0), |t| bar::note_size(st, sh, t)),
-        What::Home => home::size(st, sh, ctx),
+        What::Home => home::size(st, ctx),
         What::Music => music::size(st, ctx),
         What::Start => start::size(st, ctx),
         What::Shot => clips::shot_size(st),
@@ -201,7 +200,6 @@ pub fn draw(ui: &mut Ui, w: &What) {
 /// The scrolled part, if `draw` declared one. The area is as wide as the window onto it.
 pub fn body(ui: &mut Ui, w: &What) {
     match w {
-        What::Home => home::body(ui),
         What::Music => music::body(ui),
         What::Start => start::body(ui),
         What::Quick(q) => quick::body(ui, *q),
@@ -220,12 +218,14 @@ mod tests {
         let look = smooth_platform::util::SystemLook::default();
         let mut st = State::new(Default::default(), look);
         let key = |st: &State, w: &What| key(st, Ctx { apps: 0, main: None, alone: false, monitor: 0, w: 1920.0, h: 1080.0 }, w);
+        let list = What::Widget(smooth_core::config::Island::Notes);
+        st.phone = Some(("Galaxy".into(), (64, false)));
+        let pc = key(&st, &list);
+        st.notes_tab = Tab::Phone;
+        assert_eq!(change(&pc, &key(&st, &list)), Change::Content);
         let home = key(&st, &What::Home);
-        st.tab = Tab::Stash;
-        let notes = key(&st, &What::Home);
-        assert_eq!(change(&home, &notes), Change::Content);
         st.month = true;
-        assert_eq!(change(&notes, &key(&st, &What::Home)), Change::InPlace);
+        assert_eq!(change(&home, &key(&st, &What::Home)), Change::InPlace);
         assert_eq!(change(&key(&st, &What::Settings(Page::General)), &key(&st, &What::Settings(Page::Look))), Change::Content);
         assert_eq!(change(&key(&st, &What::Quick(Quick::Main)), &key(&st, &What::Quick(Quick::Wifi))), Change::Page);
         assert_eq!(change(&key(&st, &What::Welcome(0)), &key(&st, &What::Welcome(1))), Change::Page);

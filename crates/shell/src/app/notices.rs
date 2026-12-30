@@ -53,7 +53,6 @@ impl App {
         self.said = (text, Instant::now());
         // With the list open, that is where it appears.
         let list = match self.panel() {
-            Some(What::Home) => crate::views::home::tab(&self.st).and_then(|t| crate::views::home::whose(&self.st, t)),
             Some(What::Widget(Island::Notes)) => self.st.whose(),
             _ => None,
         };

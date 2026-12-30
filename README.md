@@ -32,12 +32,14 @@ device that came or went or a file you put in the stash, takes the pill for a fe
 
 **The music** has a live sound wave and a button to pause it. A click opens every app that has something to play, each with its own buttons.
 
-**The clock** opens the home panel:
+**The clock** opens a calendar, with the notification-area icons and who uses the microphone or the camera.
 
-- stash: your last screenshots, and the files and texts you dropped on the pill, ready to be dragged out again into any program;
-- notifications, one row for each chat with its last three messages until you unfold it; and a calendar.
+**The notifications** beside it, or <kbd>Win</kbd>+<kbd>N</kbd>, open a panel with a tab for each of these:
 
-Drag the cards and the tabs to arrange them. The tiles of the quick settings move the same way.
+- those of the PC and those of the phone, one row for each chat with its last three messages until you unfold it;
+- stash: your last screenshots, and the files and texts you dropped on the pill, ready to be dragged out again into any program.
+
+The phone is there for as long as it is connected, with its battery and a button that makes it ring. Drag the tabs to arrange them. The tiles of the quick settings move the same way.
 Start shows what is pinned in the Start menu of Windows; with *Same pins as Windows* switched off it has pins of its own, which can be moved too.
 
 **Notifications** appear one below the other under the bar, with their buttons and a field to answer. They come out of the pill and go back into it when their time is over, for which it takes in the circles beside it: it keeps them, and they can still be answered there if their program allows it. While the bar is hidden the pill comes out with them.

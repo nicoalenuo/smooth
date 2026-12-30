@@ -32,8 +32,6 @@ pub enum Key {
 }
 
 pub static WIN: AtomicBool = AtomicBool::new(false);
-/// There are notifications to show with Win+N.
-pub static NOTES: AtomicBool = AtomicBool::new(false);
 pub static VOLUME: AtomicBool = AtomicBool::new(false);
 static THREAD: AtomicU32 = AtomicU32::new(0);
 /// When keys for a screenshot were pressed last, in milliseconds since the start of Windows; 0 for never.
@@ -90,7 +88,6 @@ struct Verdict {
 struct On {
     win: bool,
     volume: bool,
-    notes: bool,
     /// Windows refuses the keys we would slip in. Some games see to that, even while they are minimised. Then the only way
     /// to keep its Start menu closed is not to tell it about Win at all.
     deaf: bool,
@@ -230,7 +227,7 @@ impl Machine {
                 (_, _, true) => None,
                 (0x41, ..) => Some(Key::Quick),
                 (0x42, ..) => Some(Key::Tray),
-                (0x4E, ..) if on.notes => Some(Key::Notes),
+                (0x4E, ..) => Some(Key::Notes),
                 (0x53 | 0x51, ..) => Some(Key::Search),
                 _ => None,
             };
@@ -291,7 +288,7 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let win = WIN.load(Relaxed);
                 // Tried out before it matters: once Windows has seen Win it is too late.
                 let first = win && down && matches!(VIRTUAL_KEY(k.vkCode as u16), VK_LWIN | VK_RWIN) && STATE.with_borrow(|s| !s.0.win);
-                let on = On { win, volume: VOLUME.load(Relaxed), notes: NOTES.load(Relaxed), deaf: first && !mask_key() };
+                let on = On { win, volume: VOLUME.load(Relaxed), deaf: first && !mask_key() };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
                     let v = VIRTUAL_KEY(k.vkCode as u16);
@@ -363,7 +360,7 @@ pub fn stop() {
 #[cfg(test)]
 mod tests {
     use super::*;
-    const ALL: On = On { win: true, volume: true, notes: true, deaf: false };
+    const ALL: On = On { win: true, volume: true, deaf: false };
     const NONE: Held = Held { win: false, alt: false, shift: false, ctrl: false };
     fn run(m: &mut Machine, on: &On, keys: &[(u16, bool)]) -> Vec<Verdict> {
         keys.iter().map(|k| m.step(k.0, k.1, on, 0, false)).collect()
@@ -412,7 +409,7 @@ mod tests {
     }
     #[test]
     fn everything_off_changes_nothing() {
-        let off = On { win: false, volume: false, notes: false, ..ALL };
+        let off = On { win: false, volume: false, ..ALL };
         let v =
             run(&mut Machine::default(), &off, &[(LWIN, true), (0x31, true), (0x56, true), (LWIN, false), (ALT, true), (TAB, true), (ALT, false), (CTRL, true), (ESC, true), (VK_VOLUME_UP.0, true)]);
         assert!(v.iter().all(|v| *v == Verdict::default()));
@@ -440,7 +437,7 @@ mod tests {
             (&ALL, &[(LWIN, true), (V, true), (V, false), (LWIN, false)][..]),
             (&ALL, &[(CTRL, true), (LWIN, true), (SHIFT, true), (V, true), (V, false), (SHIFT, false), (LWIN, false), (CTRL, false)]),
             (&ALL, &[(CTRL, true), (SHIFT, true), (ESC, true), (ESC, false)]),
-            (&On { notes: false, ..ALL }, &notes),
+            (&off, &notes),
             (&off, &start),
         ] {
             assert!(run(&mut Machine::default(), on, keys).iter().all(|v| *v == Verdict::default()), "{keys:?}");

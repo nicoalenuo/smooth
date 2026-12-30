@@ -1,4 +1,4 @@
-//! The main panel: things kept, the day.
+//! The panel of the clock, and that of the notifications and the stash.
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -15,8 +15,6 @@ const W: f32 = space::WIDE;
 const INNER: f32 = W - 2.0 * space::SIDE;
 /// The most room for the list, which scrolls from there on: three notifications.
 const LIST: f32 = 3.0 * (NOTE + TEXT);
-/// Its names, and what is between them and the first row.
-const NAMES: f32 = space::BUTTON + 6.0;
 /// The line with the name of the month.
 const MONTH: f32 = 34.0;
 /// Someone who uses the microphone or the camera.
@@ -27,44 +25,12 @@ pub(super) const CHARGE: f32 = 64.0;
 const DAY: f32 = 40.0;
 const DAY_LIT: f32 = 36.0;
 
-fn tabs(st: &State) -> Vec<Tab> {
-    let h = &st.cfg.home;
-    let on = |t: &Tab| match t {
-        Tab::Stash => h.stash,
-        Tab::Notes => h.notifications,
-        Tab::Phone => st.phone.is_some(),
-    };
-    h.tabs.iter().copied().filter(on).collect()
-}
-/// The notifications in a tab. Those of the phone have their own while it is there, and nothing is in two of them.
-pub fn whose(st: &State, t: Tab) -> Option<Whose> {
-    match t {
-        Tab::Stash => None,
-        Tab::Notes if st.phone.is_some() => Some(Whose::Pc),
-        Tab::Notes => Some(Whose::All),
-        Tab::Phone => Some(Whose::Phone),
-    }
-}
-/// What such a tab is called, and how many there are.
-fn notes_name(st: &State, whose: Whose) -> String {
-    let name = match whose {
-        Whose::All => tr("Notifications"),
-        Whose::Pc => tr("Computer"),
-        Whose::Phone => tr("Phone"),
-    };
-    counted(name, st.unread(whose))
-}
 fn counted(name: &str, n: usize) -> String {
     if n > 0 {
         format!("{name}  {n}")
     } else {
         name.to_string()
     }
-}
-/// The tab on show; the chosen one may have been switched off.
-pub fn tab(st: &State) -> Option<Tab> {
-    let t = tabs(st);
-    t.iter().copied().find(|x| *x == st.tab).or(t.first().copied())
 }
 fn weeks(st: &State) -> usize {
     if !st.month {
@@ -74,14 +40,6 @@ fn weeks(st: &State) -> usize {
     let start = first.week_start(st.look.monday);
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
 }
-/// How tall all rows of the list are, or what is said when there are none.
-fn whole_list(st: &State, sh: &Shared, t: Tab) -> f32 {
-    match whose(st, t) {
-        Some(whose) => list_of(st, sh, whose),
-        None if rows(st, t) == 0 => EMPTY,
-        None => rows(st, t) as f32 * space::LINE,
-    }
-}
 fn notes_height(st: &State, sh: &Shared, whose: Whose) -> f32 {
     st.note_rows(whose).iter().map(|r| message(st, sh, r).tall + doing(r[0])).sum()
 }
@@ -90,58 +48,54 @@ fn notes_height(st: &State, sh: &Shared, whose: Whose) -> f32 {
 pub(super) const EMPTY: f32 = 72.0;
 
 /// The parts there is something to show on, and how tall they are.
-fn cards(st: &State, sh: &Shared) -> Vec<(Card, f32)> {
+fn cards(st: &State) -> Vec<(Card, f32)> {
     let h = &st.cfg.home;
     let tall = |c: Card| match c {
-        Card::Lists => {
-            let used = uses(st).len() as f32 * USE;
-            let charge = if tab(st) == Some(Tab::Phone) { CHARGE } else { 0.0 };
-            tab(st).map(|t| NAMES + charge + whole_list(st, sh, t).min(LIST) + used).or((used > 0.0).then_some(used))
-        }
+        Card::Lists => Some(uses(st).len() as f32 * USE).filter(|h| *h > 0.0),
         Card::Calendar => h.calendar.then(|| MONTH + 22.0 + weeks(st) as f32 * DAY),
     };
     h.cards.iter().filter_map(|c| Some((*c, tall(*c)?))).collect()
 }
 
 /// What is empty above the time, and at the end of the last part.
-fn slack(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
+fn slack(st: &State, ctx: Ctx) -> (f32, f32) {
     let below = if super::quick::tray_height(st, ctx).is_some() {
         super::quick::TRAY_SLACK
     } else {
-        match cards(st, sh).last().map(|c| c.0) {
+        match cards(st).last().map(|c| c.0) {
             Some(Card::Calendar) => space::slack(DAY, DAY_LIT),
-            Some(Card::Lists) if tab(st).is_none() => space::slack(USE, space::SIGN),
-            Some(Card::Lists) if tab(st).is_some_and(|t| rows(st, t) > 0) => space::UNDER,
-            _ => 0.0,
+            Some(Card::Lists) => space::slack(USE, space::SIGN),
+            None => 0.0,
         }
     };
     (space::HEAD_SLACK, below)
 }
 
-pub fn size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
-    let (above, below) = slack(st, sh, ctx);
-    let parts: f32 = cards(st, sh).iter().map(|c| c.1).chain(super::quick::tray_height(st, ctx)).map(|h| h + PART).sum();
+pub fn size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let (above, below) = slack(st, ctx);
+    let parts: f32 = cards(st).iter().map(|c| c.1).chain(super::quick::tray_height(st, ctx)).map(|h| h + PART).sum();
     // The first one is as close to the head as in every panel.
     (W, (2.0 * PAD + space::HEAD + (space::GAP + parts - PART).max(0.0) - above - below).min(ctx.h - 24.0))
 }
 
 pub fn draw(ui: &mut Ui) {
-    let (st, sh) = (ui.st, ui.p.shared());
-    let mut a = ui.panel_in(slack(st, sh, ui.ctx));
+    let st = ui.st;
+    let mut a = ui.panel_in(slack(st, ui.ctx));
     let mut now = ui.head(&mut a, &st.clock(minutes(st.now)), None);
     ui.gear(&mut now, tr("Date and time"), Act::Url("ms-settings:dateandtime".into()));
     ui.text(&capital(&long_date(st.today())), now, font::BODY, 400, ui.c.dim);
-    for (card, tall) in cards(st, sh) {
-        let r = a.cut_top(tall);
+    for (card, tall) in cards(st) {
+        let mut r = a.cut_top(tall);
         a.cut_top(PART);
         let from = ui.out.spots.len();
         // The ground of the part, to take it by.
         ui.spot(r, "", 0.0, Act::None).glow = None;
+        let whole = r;
         match card {
-            Card::Lists => lists(ui, r),
+            Card::Lists => in_use(ui, &mut r),
             Card::Calendar => calendar(ui, r),
         }
-        ui.tile(from, r, space::ROUND, Tile::Card(card));
+        ui.tile(from, whole, space::ROUND, Tile::Card(card));
     }
     if let Some(tall) = super::quick::tray_height(st, ui.ctx) {
         super::quick::background(ui, a.cut_top(tall));
@@ -166,8 +120,8 @@ pub(super) fn uses(st: &State) -> Vec<(char, Color, &'static str, String, Menu)>
     let all = [(g::MIC, st.pal.warn, tr("Using the microphone"), &st.in_use.microphone, microphone), (g::CAMERA, st.pal.good, tr("Using the camera"), &st.in_use.camera, camera)];
     all.into_iter().filter_map(row).collect()
 }
-/// A row for each, with signs in a column this wide. The microphone can be muted there.
-pub(super) fn in_use(ui: &mut Ui, a: &mut Rect, room: f32) {
+/// A row for each. The microphone can be muted there.
+pub(super) fn in_use(ui: &mut Ui, a: &mut Rect) {
     let st = ui.st;
     for (glyph, color, what, names, menu) in uses(st) {
         let r = Ui::next_row(a);
@@ -175,7 +129,7 @@ pub(super) fn in_use(ui: &mut Ui, a: &mut Rect, room: f32) {
         let (mutes, muted) = (glyph == g::MIC && !st.sound.input.is_empty(), glyph == g::MIC && super::bar::silenced(st));
         let says = if muted { tr("Turn on") } else { tr("Mute") };
         let wide = if mutes { ui.wide(None, says) } else { 0.0 };
-        let (sign, end) = ui.row(r, Sign::Room(room), &names, ("", ui.c.dim), wide);
+        let (sign, end) = ui.row(r, Sign::Room(space::SIGN), &names, ("", ui.c.dim), wide);
         let (glyph, color) = if muted { (g::MIC_OFF, ui.c.bad) } else { (glyph, color) };
         ui.glyph(glyph, sign, space::GLYPH, color);
         if mutes {
@@ -195,52 +149,6 @@ fn charge(ui: &mut Ui, r: Rect) {
     let says = if *charging { format!("{full}% · {}", tr("Charging")) } else { format!("{full}%") };
     ui.charge(r, (*full, *charging), name, &says);
 }
-fn lists(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    // They stay above the notifications, which look the same but scroll.
-    let Some(on) = tab(st) else { return in_use(ui, &mut a, FACE) };
-    let name = |t: Tab| whose(st, t).map_or_else(|| counted(tr("Stash"), st.stash.items.len()), |w| notes_name(st, w));
-    let mut head = a.cut_top(NAMES).inset(ROW, 0.0);
-    head.h = space::BUTTON;
-    let rows = rows(st, on);
-    if rows > 0 {
-        ui.row_key(&mut head, g::DELETE, tr("Clear everything"), whose(st, on).map_or(Act::StashClear, Act::NotesClear));
-        head.cut_right(NEXT);
-    }
-    let all = tabs(st);
-    if all.len() > 1 {
-        let items: Vec<_> = all.iter().map(|t| (name(*t), *t == on, Act::Tab(*t))).collect();
-        let from = ui.out.spots.len();
-        ui.tabs(head, &items);
-        for (s, t) in ui.out.spots[from..].iter_mut().zip(all) {
-            let t = Tile::Tab(t);
-            if st.moving.as_ref() == Some(&t) {
-                ui.out.ring = Some((s.r, space::ROUND));
-            }
-            s.tile = Some(t);
-        }
-    } else {
-        ui.text(&name(on), head, font::TITLE, 600, c.text);
-    }
-    in_use(ui, &mut a, FACE);
-    if on == Tab::Phone {
-        charge(ui, a.cut_top(CHARGE));
-    }
-    let list = a;
-    if rows == 0 {
-        // As far from what comes next as from the names, whatever is empty there.
-        let last = cards(st, ui.p.shared()).last().is_some_and(|c| c.0 == Card::Lists) && super::quick::tray_height(st, ui.ctx).is_none();
-        let below = if last { PAD } else { PART + space::slack(MONTH, 12.0) };
-        let list = list.offset(0.0, (below - (NAMES - space::BUTTON) - space::slack(space::BUTTON, 12.0)) / 2.0);
-        match whose(st, on) {
-            Some(whose) => no_notes(ui, list, whose),
-            None => ui.empty(list, g::STASH, tr("Nothing here yet"), ""),
-        }
-    } else {
-        ui.out.body = Some((list, whole_list(st, ui.p.shared(), on)));
-    }
-}
-
 /// How tall they are, or what is said when there are none.
 fn list_of(st: &State, sh: &Shared, whose: Whose) -> f32 {
     match st.unread(whose) {
@@ -265,7 +173,7 @@ fn no_notes(ui: &mut Ui, list: Rect, whose: Whose) {
 fn notes_slack(st: &State, on: Tab) -> (f32, f32) {
     (space::HEAD_SLACK, if st.waiting(on) == 0 { 0.0 } else { space::UNDER })
 }
-/// Is the battery of the phone above them, as in the main panel?
+/// Is the battery of the phone above them?
 fn charges(st: &State, on: Tab) -> bool {
     on == Tab::Phone && st.phone.is_some()
 }
@@ -302,7 +210,15 @@ pub fn draw_notes(ui: &mut Ui) {
             Tab::Stash => tr("Stash"),
         };
         let items: Vec<_> = all.iter().map(|t| (counted(name(*t), st.waiting(*t)), *t == on, Act::NotesTab(*t))).collect();
+        let from = ui.out.spots.len();
         ui.tabs(head, &items);
+        for (s, t) in ui.out.spots[from..].iter_mut().zip(all) {
+            let t = Tile::Tab(t);
+            if st.moving.as_ref() == Some(&t) {
+                ui.out.ring = Some((s.r, space::ROUND));
+            }
+            s.tile = Some(t);
+        }
     }
     ui.closes(0.0, head.right());
     if charges(st, on) {
@@ -368,9 +284,6 @@ pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
     }
 }
 
-fn rows(st: &State, t: Tab) -> usize {
-    whose(st, t).map_or(st.stash.items.len(), |w| st.note_rows(w).len())
-}
 /// Who sent a notification, and how many more there are.
 pub(super) const FACE: f32 = 32.0;
 /// How tall a notification is that has one line of text below its title, and one more of those lines.
@@ -457,17 +370,8 @@ pub fn ago(st: &State, utc: i64) -> String {
     }
 }
 
-pub fn body(ui: &mut Ui) {
-    if let Some(t) = tab(ui.st) {
-        list(ui, whose(ui.st, t));
-    }
-}
 pub fn notes_body(ui: &mut Ui) {
-    list(ui, ui.st.whose());
-}
-/// These notifications, or else the stash.
-fn list(ui: &mut Ui, whose: Option<Whose>) {
-    match whose {
+    match ui.st.whose() {
         Some(whose) => notes(ui, whose),
         None => kept(ui),
     }
@@ -512,10 +416,6 @@ fn notes(ui: &mut Ui, whose: Whose) {
         let (label, act) = if row.len() > 1 { (tr("Dismiss all"), Act::NotesDismiss(from.clone())) } else { (tr("Dismiss"), Act::NoteDismiss(n.id)) };
         let fold = m.folds.then(|| (m.more, st.unfolded.contains(&from), Act::NotesFold(from)));
         since(ui, &mut top, n.at, label, act, fold);
-        if n.from_phone() && whose != Whose::Phone {
-            ui.glyph(g::PHONE, top.cut_right(space::MINOR), space::MINOR, c.dim);
-            top.cut_right(NEXT);
-        }
         ui.text(&n.title, top, font::BODY, 600, c.text);
         ui.about(first, menu);
         for (line, tall) in &m.lines {
@@ -617,8 +517,7 @@ fn everyone_who_listens_is_named() {
     let look = smooth_platform::util::SystemLook::default();
     let mut st = State::new(Default::default(), look);
     let ctx = Ctx { apps: 10, main: None, alone: false, monitor: 1, w: 1920.0, h: 1080.0 };
-    let sh = smooth_compose::Gfx::fonts().unwrap();
-    let quiet = size(&st, &sh, ctx).1;
+    let quiet = size(&st, ctx).1;
     assert!(uses(&st).is_empty());
     st.apps = vec![smooth_platform::apps::App { id: "Phone_8wek!App".into(), name: "Phone".into(), ..Default::default() }];
     st.in_use.microphone = vec!["Phone_8wek".into(), r"C:\Chat\Chat.exe".into(), r"C:\Chat\Chat.exe".into()];
@@ -626,8 +525,6 @@ fn everyone_who_listens_is_named() {
     let v = uses(&st);
     assert_eq!((v[0].0, v[1].0, v.len()), (g::MIC, g::CAMERA, 2));
     assert_eq!((v[0].3.as_str(), v[1].3.as_str()), ("Chat, Phone", "Chat"));
-    assert_eq!(size(&st, &sh, ctx).1, quiet + 2.0 * USE);
-    // Even with nothing else in that place.
-    (st.cfg.home.notifications, st.cfg.home.stash) = (false, false);
-    assert!(cards(&st, &sh).contains(&(Card::Lists, 2.0 * USE)));
+    assert_eq!(size(&st, ctx).1, quiet + 2.0 * USE + PART);
+    assert!(cards(&st).contains(&(Card::Lists, 2.0 * USE)));
 }

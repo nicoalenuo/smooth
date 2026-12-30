@@ -1170,7 +1170,6 @@ impl App {
         let g = &self.st.cfg.general;
         let (win, volume) = (g.win_key, g.media_keys);
         keys::WIN.store(win, Relaxed);
-        keys::NOTES.store(self.st.cfg.home.notifications, Relaxed);
         keys::VOLUME.store(volume, Relaxed);
         if win || volume {
             keys::start(self.link.post(Msg::Key));
@@ -1489,6 +1488,7 @@ impl App {
             }
             What::Widget(Island::Drives) => self.drives_look(),
             What::Widget(Island::Notes) => {
+                let _ = self.to.notes.send(notify::Cmd::Look);
                 self.st.unfolded.clear();
                 self.st.show_notes();
                 // They are all in the list now.
@@ -1496,15 +1496,8 @@ impl App {
                 self.dirty |= topic::NOTES;
             }
             What::Home => {
-                let _ = self.to.notes.send(notify::Cmd::Look);
                 self.st.day = self.st.today();
                 self.st.now = util::local_now();
-                self.st.unfolded.clear();
-                // They are all in the list now.
-                if self.st.cfg.home.notifications {
-                    self.st.toasts.clear();
-                    self.dirty |= topic::NOTES;
-                }
             }
             What::Quick(q) => {
                 self.st.mode = power::mode();
@@ -1648,7 +1641,7 @@ impl App {
         }
         let g = |c: &Config| {
             let g = &c.general;
-            (g.replace_taskbar, g.win_key, g.media_keys, c.home.notifications, c.bar.reserve_space, c.bar.hide)
+            (g.replace_taskbar, g.win_key, g.media_keys, c.bar.reserve_space, c.bar.hide)
         };
         if g(&was) != g(&now) {
             self.take_over();

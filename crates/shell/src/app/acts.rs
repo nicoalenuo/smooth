@@ -96,11 +96,6 @@ impl App {
                 self.quiet_hint(on);
             }
 
-            Act::Tab(t) => {
-                self.set_field(None);
-                self.st.tab = t;
-                self.dirty |= topic::VIEW;
-            }
             Act::StashCopy(id) => self.copy_item(id),
             Act::Edit(p) => self.draw_on(p),
             Act::StashPin(id) => {

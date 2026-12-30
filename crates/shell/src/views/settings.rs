@@ -316,8 +316,6 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Menus => {
             l.section(tr("Clock menu"));
-            l.toggle(tr("Stash"), tr("Keeps screenshots and what you drop on the pill"), cfg.home.stash, |c| c.home.stash ^= true);
-            l.toggle(tr("Notifications"), "", cfg.home.notifications, |c| c.home.notifications ^= true);
             l.toggle(tr("Calendar"), "", cfg.home.calendar, |c| c.home.calendar ^= true);
             l.section(tr("Start and search"));
             l.toggle(tr("Find files"), "", cfg.search.files, |c| c.search.files ^= true);
@@ -344,6 +342,7 @@ fn rows(l: &mut List, p: Page) {
         Page::Alerts => {
             l.toggle(tr("Show in Smooth"), "", cfg.alerts.in_pill, |c| c.alerts.in_pill ^= true);
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
+            l.toggle(tr("Stash"), tr("Keeps screenshots and what you drop on the pill"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("From your phone"), tr("Over Bluetooth, with the Smooth app on it"), cfg.alerts.phone, |c| c.alerts.phone ^= true);
             if st.notes_denied || !cfg.alerts.muted.is_empty() {
                 l.section(tr("From other programs"));
