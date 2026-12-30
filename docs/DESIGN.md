@@ -244,7 +244,7 @@ A drive counts as one that can be unplugged by the way it is connected (`smooth_
 asked of the device on the port, which needs no rights.
 
 Whatever joins the pill is told there once (`smooth_core::arrivals`): one after the other, never over something else that is being told, and not what was there at the
-start. Windows that show progress, the microphone, the camera and players come and go by themselves, so they have to stay for a second, and be gone for ten before they are told again.
+start. Players are not among them: a song is told when it begins, and pages play videos all the time. Windows that show progress, the microphone and the camera come and go by themselves, so they have to stay for a second, and be gone for ten before they are told again.
 
 Windows gives other programs the words of a notification but not its picture. That is in the original text, which Windows keeps in
 `wpndatabase.db`; it is opened read-only, with the SQLite that comes with Windows, and only when there is a new notification. If that ever stops working, the icon of the app

@@ -33,18 +33,17 @@ enum Joined {
     Microphone(String),
     Camera(String),
     Timer(u64),
-    Player,
 }
 impl Joined {
-    /// All there is now. Windows and programs often say something for a blink, and a player closes between two videos.
+    /// All there is now, but for players: a song is told when it begins (`Songs`), and a video needs no words. Windows and
+    /// programs often say something for a blink.
     fn all(st: &State) -> Vec<(Joined, bool)> {
         let windows = st.working().map(|(h, _)| (Joined::Window(h), true));
         let told = st.activities.iter().map(|a| (Joined::Activity(a.id.clone()), false));
         let microphone = st.in_use.microphone.iter().map(|w| (Joined::Microphone(w.clone()), true));
         let camera = st.in_use.camera.iter().map(|w| (Joined::Camera(w.clone()), true));
         let timers = st.timers.iter().map(|t| (Joined::Timer(t.id), false));
-        let player = st.track.iter().map(|_| (Joined::Player, true));
-        windows.chain(told).chain(microphone).chain(camera).chain(timers).chain(player).collect()
+        windows.chain(told).chain(microphone).chain(camera).chain(timers).collect()
     }
     /// What the pill says about it, and what a click on that does. `None`: it is gone.
     fn says(&self, st: &State) -> Option<(Shows, String, String, Act)> {
@@ -63,10 +62,6 @@ impl Joined {
                 let t = st.timers.iter().find(|t| t.id == *id)?;
                 let (glyph, text) = if t.focus { (g::MOON, tr("Do not disturb")) } else { (g::TIMER, tr("Timer")) };
                 (glyph.into(), text.into(), smooth_core::date::exact(t.total), Act::Toggle(What::Widget(Island::Timer)))
-            }
-            Joined::Player => {
-                let t = st.track.as_ref()?;
-                (Shows::Cover, t.title.clone(), t.artist.clone(), Act::Toggle(What::Music))
             }
         })
     }
@@ -390,10 +385,6 @@ impl App {
             self.after(Tick::Joined, t.as_millis() as u64 + 1);
         }
         let told = self.st.hint.as_ref().filter(|h| h.until > now);
-        if told.is_some_and(|h| h.shows == Shows::Cover) {
-            // The song was told already.
-            self.told.next.retain(|j| *j != Joined::Player);
-        }
         self.told.next.retain(|j| all.iter().any(|a| a.0 == *j));
         // It was only gone for a moment.
         self.told.ended.retain(|e| matches!(e.was, Joined::Window(_)) || !all.iter().any(|a| a.0 == e.was));
