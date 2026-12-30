@@ -906,16 +906,15 @@ fn notes(f: &mut Flow, st: &State, full: bool) {
     if full {
         f.gap(space::AFTER);
         f.add(26.0, |ui, r| ui.sender(n, r.center(26.0, 26.0)));
+        f.gap(space::GAP);
+        // One above the other, as with a song.
         let body = n.body.replace('\n', " ");
-        for (says, most, size, weight, col) in [(&n.title, 110.0, font::BODY, 600, c.text), (&body, LONGEST, font::SMALL, 400, c.dim)] {
-            // What it says has the rest of the room.
-            let room = most.min(LONGEST - f.x - 8.0 - EDGE - 2.0);
-            if !says.is_empty() && room > 24.0 {
-                f.gap(8.0);
-                let w = f.sh.measure(says, size, weight, None).0.min(room).ceil() + 1.0;
-                f.add(w, |ui, r| ui.text(says, r, size, weight, col));
-            }
-        }
+        let whole = f.sh.measure(&n.title, font::BODY, 600, None).0.max(f.sh.measure(&body, font::SMALL, 400, None).0).ceil() + 2.0;
+        f.add(whole.min(LONGEST - f.x - EDGE), |ui, r| {
+            let (top, below) = if body.is_empty() { (r, r) } else { lines(r) };
+            ui.text(&n.title, top, font::BODY, 600, c.text);
+            ui.text(&body, below, font::SMALL, 400, c.dim);
+        });
     }
     f.gap(EDGE);
 }
