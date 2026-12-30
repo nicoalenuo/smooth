@@ -26,7 +26,6 @@ const LINE: f32 = 24.0;
 /// Where a page says why there is no list.
 const NOTHING: f32 = 72.0;
 /// How loud a program is: its name, and the number at the end.
-const NAME: f32 = 118.0;
 /// Its picture, in a row of one line.
 const SESSION: f32 = 20.0;
 const LOUD: f32 = 44.0;
@@ -579,7 +578,6 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
         } else {
             ui.picture(&IconRef::App(s.exe.clone()), sign.center(SESSION, SESSION));
         }
-        ui.text(&name, r.cut_left(NAME), font::BODY, 400, if s.muted { c.dim } else { c.text });
         // The number also mutes it, and then a sign stands there.
         let loud = r.cut_right(LOUD);
         if s.muted {
