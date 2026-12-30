@@ -515,6 +515,8 @@ pub struct State {
     pub mode: Option<os::power::Mode>,
     pub plans: Vec<os::power::Plan>,
     pub in_use: os::privacy::InUse,
+    /// The phone that is there, and how full its battery is. Windows does not know.
+    pub phone: Option<(String, u8)>,
     /// Those that can be unplugged.
     pub drives: Vec<os::stats::Disk>,
     /// What the user has turned to among what goes on.
@@ -630,6 +632,7 @@ impl State {
             mode: None,
             plans: vec![],
             in_use: Default::default(),
+            phone: None,
             drives: vec![],
             front: None,
             stats: Default::default(),

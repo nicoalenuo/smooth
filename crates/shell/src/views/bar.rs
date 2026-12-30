@@ -1091,7 +1091,9 @@ fn note(f: &mut Flow, t: &Toast) {
     });
     f.gap(space::GAP);
     let body = n.body.replace('\n', " · ");
-    let w = f.sh.measure(&n.title, font::BODY, 600, None).0.max(f.sh.measure(&body, font::SMALL, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
+    // A small sign says that it is one of the phone.
+    let sign = if n.from_phone() { space::MINOR + 4.0 } else { 0.0 };
+    let w = f.sh.measure(&n.title, font::BODY, 600, None).0.max(sign + f.sh.measure(&body, font::SMALL, 400, None).0).clamp(150.0, 330.0).ceil() + 2.0;
     let widest = buttons.iter().map(|b| f.sh.measure(b, font::BODY, 400, None).0).fold(0.0, f32::max).min(150.0).ceil() + 20.0;
     let count = buttons.len() as f32;
     let all = if count > 0.0 { count * widest + (count - 1.0) * space::SIDE + 2.0 * AROUND } else { 0.0 };
@@ -1101,7 +1103,10 @@ fn note(f: &mut Flow, t: &Toast) {
     let w = w.max(all - f.x - before - space::KEY - after);
     f.add(w, |ui, r| {
         ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), font::BODY, 600, c.text);
-        ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x, 31.0, r.w, 18.0), font::SMALL, 400, c.dim);
+        if sign > 0.0 {
+            ui.glyph(g::PHONE, rect(r.x, 31.0, space::MINOR, 18.0), space::MINOR, c.dim);
+        }
+        ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x + sign, 31.0, r.w - sign, 18.0), font::SMALL, 400, c.dim);
     });
     f.gap(before);
     f.add(space::KEY, |ui, r| {

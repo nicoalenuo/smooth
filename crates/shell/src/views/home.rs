@@ -389,6 +389,10 @@ pub(super) fn notes(ui: &mut Ui) {
         // Its cross is for all of the chat.
         let (label, act) = if row.len() > 1 { (tr("Dismiss all"), Act::NotesDismiss(from.clone())) } else { (tr("Dismiss"), Act::NoteDismiss(n.id)) };
         since(ui, &mut top, n.at, st.pointed.as_ref() == Some(&menu), label, act);
+        if n.from_phone() {
+            ui.glyph(g::PHONE, top.cut_right(space::MINOR), space::MINOR, c.dim);
+            top.cut_right(NEXT);
+        }
         ui.text(&n.title, top, font::BODY, 600, c.text);
         if m.folds {
             let open = st.unfolded.contains(&from);

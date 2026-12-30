@@ -98,6 +98,7 @@ const VIEWS: &[&str] = &[
     "notes",
     "notes-open",
     "notes-answer",
+    "notes-phone",
     "start",
     "search",
     "shot",
@@ -311,6 +312,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             let f = Field::Answer(st.notes[0].id);
             st.field = Some(f);
             st.drafts.insert(f, TextBox::new("Yes, at eight"));
+            What::Home
+        }
+        "notes-phone" => {
+            st.tab = Tab::Notes;
+            st.notes[0].id = smooth_core::phone::FIRST;
             What::Home
         }
         "notes" | "notes-open" => {

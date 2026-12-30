@@ -18,6 +18,8 @@ pub struct Note {
     pub face: Option<(String, bool)>,
     /// Not even the phone makes a sound for it.
     pub quiet: bool,
+    /// What it says where one can answer, if one can.
+    pub reply: Option<String>,
 }
 impl Note {
     fn says(&self, o: &Note) -> bool {
@@ -31,6 +33,10 @@ pub enum Said {
     /// One that is new or has changed.
     Note(Note),
     Gone(String),
+    /// How full its battery is, in percent.
+    Battery(u8),
+    /// The answer to this one has not got to its app.
+    Failed(String),
     /// That was all there is. From now on it is news.
     Ready,
 }
@@ -44,6 +50,12 @@ pub fn read(line: &str) -> Option<Said> {
     if let Some(key) = text("gone") {
         return Some(Said::Gone(key));
     }
+    if let Some(key) = text("failed") {
+        return Some(Said::Failed(key));
+    }
+    if let Some(b) = v["battery"].as_u64() {
+        return Some(Said::Battery(b.min(100) as u8));
+    }
     if v["ready"] == true {
         return Some(Said::Ready);
     }
@@ -55,6 +67,7 @@ pub fn read(line: &str) -> Option<Said> {
         at: v["at"].as_i64()?,
         face: text("face").map(|f| (f, v["round"] == true)),
         quiet: v["quiet"] == true,
+        reply: text("reply"),
     }))
 }
 pub fn dismiss(key: &str) -> String {
@@ -104,7 +117,14 @@ impl List {
     /// Returns the number of the one that is news, if there is any, and what to say to the phone.
     pub fn hear(&mut self, said: Said) -> (Option<u32>, Option<String>) {
         match said {
-            Said::Picture(..) => {}
+            Said::Picture(..) | Said::Battery(_) => {}
+            Said::Failed(key) => {
+                // It is there as before.
+                if let Some(k) = self.dismissed.iter().position(|d| d.key == key) {
+                    let n = self.dismissed.remove(k);
+                    self.add(n);
+                }
+            }
             Said::Gone(key) => {
                 self.notes.retain(|n| n.1.key != key);
                 self.dismissed.retain(|n| n.key != key);
@@ -126,22 +146,34 @@ impl List {
                     // There is something new in it.
                     self.dismissed.remove(k);
                 }
-                let old = self.notes.iter_mut().find(|n| n.1.key == new.key);
-                if let Some(old) = old {
-                    if old.1.says(&new) {
+                let news = self.back.is_none() && !new.quiet;
+                // It keeps its number: somebody may be writing an answer to it.
+                let id = match self.notes.iter_mut().find(|n| n.1.key == new.key) {
+                    Some(old) => {
+                        let same = old.1.says(&new);
                         old.1 = new;
-                        return (None, None);
+                        Some(old.0).filter(|_| !same)
                     }
-                }
-                self.notes.retain(|n| n.1.key != new.key);
-                // Another number: what was said about the old one does not go for this one.
-                self.given = (self.given + 1) % FIRST;
-                let (id, news) = (FIRST + self.given, self.back.is_none() && !new.quiet);
-                self.notes.push((id, new));
-                return (news.then_some(id), None);
+                    None => Some(self.add(new)),
+                };
+                return (id.filter(|_| news), None);
             }
         }
         (None, None)
+    }
+    fn add(&mut self, n: Note) -> u32 {
+        self.given = (self.given + 1) % FIRST;
+        self.notes.push((FIRST + self.given, n));
+        FIRST + self.given
+    }
+    /// What to say to the phone to answer this one. Once that is on its way, it is over like one that was dismissed.
+    pub fn reply(&self, id: u32, text: &str) -> Option<String> {
+        let n = &self.notes.iter().find(|n| n.0 == id)?.1;
+        Some(json!({ "reply": n.key, "text": text }).to_string())
+    }
+    /// What the one with this key is about.
+    pub fn title(&self, key: &str) -> Option<&str> {
+        self.notes.iter().find(|n| n.1.key == key).map(|n| n.1.title.as_str())
     }
     /// Forget these. Returns what to say to the phone, if it is there.
     pub fn dismiss(&mut self, ids: &[u32]) -> Vec<String> {
@@ -170,7 +202,8 @@ mod tests {
         assert_eq!(read(r#"{"picture":"Chat","png":"iVBORw0="}"#), Some(Said::Picture("Chat".into(), vec![0x89, b'P', b'N', b'G', 0x0D])));
         assert_eq!(read(r#"{"gone":"k"}"#), Some(Said::Gone("k".into())));
         assert_eq!(read(r#"{"ready":true}"#), Some(Said::Ready));
-        assert!(read(r#"{"battery":50}"#).is_none() && read("x").is_none() && read(r#"{"picture":"a","png":"*"}"#).is_none());
+        assert_eq!(read(r#"{"battery":50}"#), Some(Said::Battery(50)));
+        assert!(read(r#"{"weather":50}"#).is_none() && read("x").is_none() && read(r#"{"picture":"a","png":"*"}"#).is_none());
         assert_eq!(dismiss("a\"b"), r#"{"dismiss":"a\"b"}"#);
     }
     #[test]
@@ -182,9 +215,21 @@ mod tests {
         assert_eq!(l.hear(note("a", "one")), (None, None), "nothing new in it");
         let first = l.notes[0].0;
         let news = l.hear(note("a", "two")).0.unwrap();
-        assert!(news != first && news >= FIRST && texts(&l) == ["two"]);
+        assert!(news == first && news >= FIRST && texts(&l) == ["two"]);
         l.hear(Said::Gone("a".into()));
         assert!(l.notes.is_empty());
+    }
+    #[test]
+    fn an_answer_that_fails_brings_it_back() {
+        let mut l = List::default();
+        let id = l.hear(note("a", "one")).0.unwrap();
+        assert_eq!(l.reply(id, "yes\nno").as_deref(), Some(r#"{"reply":"a","text":"yes\nno"}"#));
+        l.dismiss(&[id]);
+        assert!(l.reply(id, "yes").is_none() && l.notes.is_empty());
+        l.hear(read(r#"{"failed":"a"}"#).unwrap());
+        assert_eq!((texts(&l), l.title("a")), (vec!["one"], Some("Ana")));
+        l.hear(note("a", "one"));
+        assert_eq!(l.notes.len(), 1);
     }
     #[test]
     fn both_lists_are_the_same_after_a_while_apart() {

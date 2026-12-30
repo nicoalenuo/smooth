@@ -44,6 +44,8 @@ pub enum Event {
     Denied,
     /// Everything there is, and which of it is new.
     All(Vec<Note>, Vec<u32>),
+    /// The answer to one with this title was not sent.
+    Unsent(String),
 }
 #[derive(Clone, Debug)]
 pub enum Cmd {

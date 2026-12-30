@@ -52,7 +52,20 @@ impl App {
     pub(super) fn forget_network(&mut self, profile: String) {
         self.network(net::Cmd::Forget(profile));
     }
-    pub(super) fn net_heard(&mut self, n: net::Net) {
+    /// The phone has said how full its battery is, or it is gone.
+    pub(super) fn phone_battery(&mut self, name: String, level: Option<u8>) {
+        let mut n = self.st.net.clone();
+        for d in n.devices.iter_mut().filter(|d| d.name == name) {
+            // Until Windows says otherwise.
+            (d.connected, d.battery) = (level.is_some(), level);
+        }
+        self.st.phone = level.map(|b| (name, b));
+        self.net_heard(n);
+    }
+    pub(super) fn net_heard(&mut self, mut n: net::Net) {
+        if let Some((name, level)) = &self.st.phone {
+            n.devices.iter_mut().filter(|d| d.name == *name).for_each(|d| (d.connected, d.battery) = (true, Some(*level)));
+        }
         self.net_changes(&n);
         if self.st.net.bluetooth != n.bluetooth {
             self.batteries_at = None;

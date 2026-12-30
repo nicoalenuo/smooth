@@ -7,6 +7,7 @@ impl App {
     pub(super) fn notes(&mut self, e: notify::Event, phone: bool) {
         match e {
             notify::Event::Denied => self.st.notes_denied = true,
+            notify::Event::Unsent(title) => self.say(tr("The answer was not sent"), &title),
             notify::Event::All(v, new) => {
                 self.st.notes_denied &= phone;
                 self.st.notes.retain(|n| n.from_phone() != phone);
@@ -19,8 +20,16 @@ impl App {
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
+                // Those of the phone keep their number when somebody writes more.
+                for t in self.st.toasts.iter_mut().filter(|t| t.note.from_phone()) {
+                    if let Some(n) = self.st.notes.iter().find(|n| n.id == t.note.id && **n != t.note) {
+                        (t.note, t.until) = (n.clone(), Instant::now() + t.time);
+                    }
+                }
                 for n in fresh.into_iter().rev() {
-                    self.toast(n);
+                    if !self.st.toasts.iter().any(|t| t.note.id == n.id) {
+                        self.toast(n);
+                    }
                 }
             }
         }
@@ -103,6 +112,9 @@ impl App {
         self.end_reply();
         self.st.keep_toasts(|t| t.key != key);
         self.dirty |= topic::NOTES;
+        if w.note.from_phone() {
+            return self.reply_on_phone(w.note.id, text.unwrap_or_default());
+        }
         // The program may want to come forward.
         self.expect();
         let failed = self.link.post(crate::jobs::Msg::Unpressed);
@@ -111,6 +123,10 @@ impl App {
                 failed(w.note);
             }
         });
+    }
+    /// It goes from the list once the answer is on its way.
+    fn reply_on_phone(&mut self, id: u32, text: String) {
+        let _ = self.to.phone.send(phone::Cmd::Reply(id, text));
     }
     /// The field of a notification gets the keyboard. `false`: there is none.
     pub fn begin_reply(&mut self, key: u32) -> bool {
@@ -126,6 +142,9 @@ impl App {
             self.st.drafts.remove(&Field::Reply(old));
         }
         self.dirty |= topic::NOTES;
+        if w.note.from_phone() {
+            return true;
+        }
         let failed = self.link.post(crate::jobs::Msg::Unheld);
         util::thread("reply", move || {
             if !banner::hold(&w) {
@@ -157,7 +176,7 @@ impl App {
         if there && self.st.field == Some(Field::Reply(key)) {
             return;
         }
-        if let Some(note) = self.end_reply() {
+        if let Some(note) = self.end_reply().filter(|n| n.in_windows()) {
             util::thread("reply", move || banner::release(&note));
         }
     }
@@ -185,6 +204,10 @@ impl App {
     /// program is told what Windows would tell it.
     pub(super) fn answer_note(&mut self, id: u32, button: Option<&str>, at: At) {
         let Some(note) = self.st.notes.iter().chain(self.st.toasts.iter().map(|t| &t.note)).find(|n| n.id == id).cloned() else { return };
+        if note.from_phone() && button.is_some() {
+            let text = self.st.draft(Field::Answer(id)).to_string();
+            return self.reply_on_phone(id, text);
+        }
         if note.from_phone() {
             // The same app may be on this PC as well.
             if self.st.app(&self.st.sender(&note)).is_some() {

@@ -2,9 +2,11 @@
 //! has to save its battery.
 use crate::image::{decode, Pixels};
 use crate::notify::{Event, Note};
+use crate::util::text;
 use crate::Post;
+use smooth_core::i18n::tr;
 use smooth_core::phone::{read, List, Said};
-use smooth_core::toast::Face;
+use smooth_core::toast::{Face, Offer};
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Write};
 use std::net::{Shutdown, TcpStream};
@@ -23,12 +25,18 @@ pub const FROM: &str = "phone:";
 /// How often to call a phone that does not answer. It disturbs other devices for a moment, headphones above all.
 const AGAIN: Duration = Duration::from_secs(120);
 
+pub enum Heard {
+    Notes(Event),
+    /// The phone with this name is there, and how full its battery is; `None` when it is gone.
+    Battery(String, Option<u8>),
+}
 #[derive(Clone, Debug)]
 pub enum Cmd {
     On(bool),
     /// It may be near again.
     Call,
     Remove(Vec<u32>),
+    Reply(u32, String),
     Clear,
     /// What it has said, and that it is gone. Both with the number of the call.
     Line(u32, String),
@@ -43,13 +51,14 @@ pub fn picture(name: &str) -> Option<Pixels> {
 }
 
 /// Nothing happens until it is told to begin.
-pub fn start(post: Post<Event>) -> Sender<Cmd> {
+pub fn start(post: Post<Heard>) -> Sender<Cmd> {
     let (tx, rx) = channel();
     let own = tx.clone();
     crate::util::thread("phone", move || {
         unsafe { WSAStartup(0x0202, &mut WSADATA::default()) };
         let (mut on, mut calls) = (false, 0);
         let mut phone: Option<Arc<TcpStream>> = None;
+        let mut name = String::new();
         let mut list = List::default();
         loop {
             let cmd = match rx.recv_timeout(if on && phone.is_none() { AGAIN } else { Duration::MAX }) {
@@ -65,34 +74,52 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
                 Cmd::On(false) => {
                     (on, list) = (false, List::default());
                     hang_up(&mut phone);
+                    post(Heard::Battery(name.clone(), None));
                 }
                 Cmd::Call => {}
                 Cmd::Remove(ids) => say = list.dismiss(&ids),
+                Cmd::Reply(id, text) => {
+                    let sent = list.reply(id, &text).is_some_and(|line| phone.as_deref().is_some_and(|p| tell(p, &line)));
+                    if sent {
+                        list.dismiss(&[id]);
+                    } else if let Some(n) = list.notes.iter().find(|n| n.0 == id) {
+                        post(Heard::Notes(Event::Unsent(n.1.title.clone())));
+                    }
+                }
                 Cmd::Clear => say = list.dismiss(&list.notes.iter().map(|n| n.0).collect::<Vec<_>>()),
                 Cmd::Line(n, line) if n == calls && phone.is_some() => match read(&line) {
                     Some(Said::Picture(name, png)) => drop(PICTURES.lock().unwrap().insert(format!("{FROM}{name}"), png)),
+                    Some(Said::Battery(b)) => post(Heard::Battery(name.clone(), Some(b))),
                     Some(said) => {
+                        let failed = if let Said::Failed(key) = &said { Some(key.clone()) } else { None };
                         let (id, answer) = list.hear(said);
+                        if let Some(title) = failed.and_then(|k| list.title(&k).map(str::to_string)) {
+                            post(Heard::Notes(Event::Unsent(title)));
+                        }
                         (news, say) = (id, answer.into_iter().collect());
                     }
                     None => {}
                 },
-                Cmd::Lost(n) if n == calls => hang_up(&mut phone),
+                Cmd::Lost(n) if n == calls && phone.is_some() => {
+                    hang_up(&mut phone);
+                    post(Heard::Battery(name.clone(), None));
+                }
                 Cmd::Line(..) | Cmd::Lost(_) => {}
             }
             for line in say {
                 // If it does not get there, the phone hears of it the next time.
-                let _ = phone.as_deref().map(|mut p| p.write_all(format!("{line}\n").as_bytes()));
+                let _ = phone.as_deref().map(|p| tell(p, &line));
             }
             // It tells everything it has at first. Better all at once.
             if list.settled() && list.notes != before || news.is_some() {
                 let mut all: Vec<Note> = list.notes.iter().map(|(id, n)| note(*id, n)).collect();
                 all.sort_by_key(|n| std::cmp::Reverse(n.at));
-                post(Event::All(all, news.into_iter().collect()));
+                post(Heard::Notes(Event::All(all, news.into_iter().collect())));
             }
             if calls_now && on && phone.is_none() {
-                if let Some(s) = phones().into_iter().find_map(call).map(Arc::new) {
+                if let Some((s, who)) = phones().into_iter().find_map(|(address, name)| Some((Arc::new(call(address)?), name))) {
                     calls += 1;
+                    name = who;
                     PICTURES.lock().unwrap().clear();
                     list.opened();
                     phone = Some(s.clone());
@@ -103,7 +130,11 @@ pub fn start(post: Post<Event>) -> Sender<Cmd> {
     });
     tx
 }
+fn tell(mut phone: &TcpStream, line: &str) -> bool {
+    phone.write_all(format!("{line}\n").as_bytes()).is_ok()
+}
 fn note(id: u32, n: &smooth_core::phone::Note) -> Note {
+    let offer = n.reply.as_ref().map_or(Offer::default(), |r| Offer { field: Some(r.clone()), send: Some(tr("Send").into()), buttons: vec![] });
     Note {
         id,
         app: n.app.clone(),
@@ -113,8 +144,8 @@ fn note(id: u32, n: &smooth_core::phone::Note) -> Note {
         at: n.at,
         face: n.face.as_ref().map(|(name, round)| Face { path: format!("{FROM}{name}"), round: *round }),
         lasts: Default::default(),
-        offer: Default::default(),
-        later: Default::default(),
+        later: offer.clone(),
+        offer,
     }
 }
 fn listen(phone: Arc<TcpStream>, call: u32, to: Sender<Cmd>) {
@@ -132,8 +163,8 @@ fn hang_up(phone: &mut Option<Arc<TcpStream>>) {
     }
 }
 
-/// The addresses of the phones this PC is paired with.
-fn phones() -> Vec<u64> {
+/// The addresses and names of the phones this PC is paired with.
+fn phones() -> Vec<(u64, String)> {
     let ask = BLUETOOTH_DEVICE_SEARCH_PARAMS { dwSize: size_of::<BLUETOOTH_DEVICE_SEARCH_PARAMS>() as u32, fReturnAuthenticated: true.into(), ..Default::default() };
     let mut d = BLUETOOTH_DEVICE_INFO { dwSize: size_of::<BLUETOOTH_DEVICE_INFO>() as u32, ..Default::default() };
     let mut out = vec![];
@@ -142,7 +173,7 @@ fn phones() -> Vec<u64> {
         loop {
             // What it is in general: a computer, a phone, something to listen with.
             if d.ulClassofDevice >> 8 & 0x1f == 2 {
-                out.push(d.Address.Anonymous.ullLong);
+                out.push((d.Address.Anonymous.ullLong, text(&d.szName)));
             }
             if BluetoothFindNextDevice(find, &mut d).is_err() {
                 break;
@@ -172,9 +203,16 @@ mod tests {
         unsafe { WSAStartup(0x0202, &mut WSADATA::default()) };
         let all = phones();
         println!("{} phones", all.len());
-        for p in all {
+        for (p, _) in all {
             let t = std::time::Instant::now();
-            println!("answers: {} after {:?}, {:?}", call(p).is_some(), t.elapsed(), unsafe { WSAGetLastError() });
+            let s = call(p);
+            println!("answers: {} after {:?}", s.is_some(), t.elapsed());
+            if let Some(s) = s {
+                let _ = s.set_read_timeout(Some(Duration::from_secs(8)));
+                for line in BufReader::new(&s).lines().map_while(Result::ok).take(40) {
+                    println!("{} bytes: {}", line.len(), line.chars().take(9).collect::<String>());
+                }
+            }
         }
     }
 }
