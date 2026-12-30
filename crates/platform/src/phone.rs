@@ -164,6 +164,7 @@ fn note(id: u32, n: &smooth_core::phone::Note) -> Note {
         aumid: format!("{FROM}{}", n.app),
         title: if n.title.is_empty() { n.app.clone() } else { n.title.clone() },
         body: n.text.clone(),
+        said: n.said.clone(),
         at: n.at,
         face: n.face.as_ref().map(|(name, round)| Face { path: format!("{FROM}{name}"), round: *round }),
         lasts: Default::default(),
@@ -184,6 +185,7 @@ fn calls_you(c: &phone::Call, since: i64) -> Note {
         face: None,
         lasts: Lasts::Stays,
         later: offer.clone(),
+        said: vec![],
         offer,
     }
 }

@@ -1031,6 +1031,7 @@ mod tests {
             lasts: Default::default(),
             offer: Default::default(),
             later: Default::default(),
+            said: vec![],
         };
         let phone = smooth_core::phone::FIRST + 1;
         assert_eq!([(phone, "Chat"), (phone, "Bank"), (7, "Bank")].map(|(id, app)| st.opens(&from(id, app))), [true, false, true]);
@@ -1051,6 +1052,7 @@ mod tests {
             lasts: Default::default(),
             offer: Default::default(),
             later: Default::default(),
+            said: vec![],
         };
         for n in [note(7, "chat"), note(7, ""), note(0, "tray")] {
             st.toasts.clear();
@@ -1116,6 +1118,7 @@ mod tests {
                 lasts: Default::default(),
                 offer: Default::default(),
                 later: Default::default(),
+                said: vec![],
             };
             st.toast(note, HOUR);
         }
@@ -1164,6 +1167,7 @@ mod tests {
             lasts: Default::default(),
             offer: Default::default(),
             later: Default::default(),
+            said: vec![],
         };
         st.notes = vec![note(5, "Chat", "chat", "Ann"), note(4, "Mail", "", "Ann"), note(3, "Chat", "chat", "Bob"), note(2, "Chat", "chat", "Ann"), note(1, "Other", "", "")];
         let mut theirs = note(smooth_core::phone::FIRST + 1, "Chat", "phone:Chat", "Ann");

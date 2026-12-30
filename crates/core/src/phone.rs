@@ -14,6 +14,8 @@ pub struct Note {
     pub app: String,
     pub title: String,
     pub text: String,
+    /// All that was said in a chat and not read yet, the newest at the end. Empty if the text says it all.
+    pub said: Vec<String>,
     /// Seconds since 1970, UTC.
     pub at: i64,
     /// The name of a picture, and whether it is one of a person.
@@ -25,7 +27,7 @@ pub struct Note {
 }
 impl Note {
     fn says(&self, o: &Note) -> bool {
-        (&self.app, &self.title, &self.text) == (&o.app, &o.title, &o.text)
+        (&self.app, &self.title, &self.text, &self.said) == (&o.app, &o.title, &o.text, &o.said)
     }
 }
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -85,6 +87,7 @@ pub fn read(line: &str) -> Option<Said> {
         app: text("app")?,
         title: text("title")?,
         text: text("text")?,
+        said: v["said"].as_array().map_or(vec![], |all| all.iter().filter_map(|s| s.as_str().map(str::to_string)).collect()),
         at: v["at"].as_i64()?,
         face: text("face").map(|f| (f, v["round"] == true)),
         quiet: v["quiet"] == true,
@@ -244,6 +247,8 @@ mod tests {
         let line = r#"{"note":"0|a|1","app":"Chat","title":"Ana","text":"Hi\nthere","face":"face 1f","round":true,"at":1700000000,"quiet":true}"#;
         let Some(Said::Note(n)) = read(line) else { panic!() };
         assert_eq!((n.key.as_str(), n.text.as_str(), n.at, n.face, n.quiet), ("0|a|1", "Hi\nthere", 1_700_000_000, Some(("face 1f".into(), true)), true));
+        let chat = r#"{"note":"b","app":"Chat","title":"Ana","text":"Two","said":["One","Two"],"at":5}"#;
+        assert!(matches!(read(chat), Some(Said::Note(n)) if n.said == ["One", "Two"]));
         assert_eq!(read(r#"{"picture":"Chat","png":"iVBORw0="}"#), Some(Said::Picture("Chat".into(), vec![0x89, b'P', b'N', b'G', 0x0D])));
         assert_eq!(read(r#"{"gone":"k"}"#), Some(Said::Gone("k".into())));
         assert_eq!(read(r#"{"ready":true}"#), Some(Said::Ready));

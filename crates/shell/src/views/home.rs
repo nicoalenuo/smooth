@@ -328,17 +328,25 @@ struct Message {
     lines: Vec<String>,
     /// A single one takes two.
     two: bool,
-    /// Whether there are more than fit.
-    folds: bool,
+    /// How many there are beyond those that are in the list at once.
+    more: usize,
     tall: f32,
 }
 fn message(st: &State, sh: &Shared, row: &[&smooth_platform::notify::Note]) -> Message {
     let says = |n: &smooth_platform::notify::Note| if n.body.is_empty() { n.app.clone() } else { n.body.replace('\n', " ") };
-    let shown = if st.unfolded.contains(&chat(row[0])) { row.len() } else { LAST };
-    let lines: Vec<_> = row.iter().take(shown).rev().map(|n| says(n)).collect();
+    let mut lines: Vec<String> = vec![];
+    for n in row.iter().rev() {
+        match n.said.len() {
+            0 => lines.push(says(n)),
+            _ => lines.extend(n.said.iter().map(|s| s.replace('\n', " "))),
+        }
+    }
+    let more = lines.len().saturating_sub(LAST);
+    if !st.unfolded.contains(&chat(row[0])) {
+        lines.drain(..more);
+    }
     let two = lines.len() == 1 && sh.measure(&lines[0], font::BODY, 400, Some(INNER - 2.0 * ROW - FACE - space::AFTER)).1 > 22.0;
-    let folds = row.len() > LAST;
-    Message { tall: NOTE + (lines.len() - 1 + two as usize + folds as usize) as f32 * TEXT, lines, two, folds }
+    Message { tall: NOTE + (lines.len() - 1 + two as usize + (more > 0) as usize) as f32 * TEXT, lines, two, more }
 }
 /// When something came, or how to get rid of it while the pointer is on its row. That is always there for whoever cannot
 /// point. Cuts its place off the end of `r`.
@@ -423,9 +431,9 @@ pub(super) fn notes(ui: &mut Ui, phone: bool) {
             top.cut_right(NEXT);
         }
         ui.text(&n.title, top, font::BODY, 600, c.text);
-        if m.folds {
+        if m.more > 0 {
             let open = st.unfolded.contains(&from);
-            let says = if open { tr("Show less").to_string() } else { format!("{} {}", row.len() - LAST, tr("more")) };
+            let says = if open { tr("Show less").to_string() } else { format!("{} {}", m.more, tr("more")) };
             let q = r.cut_bottom(TEXT);
             let q = rect(q.x, q.y, ui.p.measure(&says, font::SMALL, 400).ceil() + 1.0, q.h);
             ui.text(&says, q, font::SMALL, 400, c.dim);

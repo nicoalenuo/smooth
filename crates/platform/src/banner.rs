@@ -258,6 +258,7 @@ mod tests {
             lasts: Default::default(),
             offer: Default::default(),
             later: Default::default(),
+            said: vec![],
         };
         assert!(click(&Wanted { note, wait: COMING, keep: vec![] }));
         assert!(heard.recv_timeout(Duration::from_secs(3)).is_ok());

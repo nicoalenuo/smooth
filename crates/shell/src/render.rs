@@ -323,6 +323,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         }
         "notes-both" => {
             st.notes[0].id = smooth_core::phone::FIRST;
+            st.notes[0].said = ["Is anyone at the harbour already?", "Hello?", "There is a place left next to me", "I am by the big crane"].map(String::from).into();
             st.phone = Some(("Galaxy".into(), (64, true)));
             What::Home
         }
@@ -910,6 +911,7 @@ fn demo(dark: bool, wall: Option<&str>, accent: Option<Color>) -> State {
         lasts: Default::default(),
         offer: Default::default(),
         later: Default::default(),
+        said: vec![],
     };
     st.notes = vec![
         note(1, "Mail", "MSEdge", "Olek Kowal", "Are we still on for tomorrow? I can bring the prints.", 240),

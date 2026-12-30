@@ -97,6 +97,7 @@ impl App {
             lasts: Default::default(),
             offer: Default::default(),
             later: Default::default(),
+            said: vec![],
         };
         // Said again, it is not there twice.
         self.st.keep_toasts(|t| !t.ours() || (&t.note.title, &t.note.body) != (&n.title, &n.body));

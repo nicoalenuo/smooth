@@ -184,6 +184,7 @@ mod tests {
                     face: None,
                     lasts: Default::default(),
                     later: Default::default(),
+                    said: vec![],
                     offer,
                 };
                 st.toast(note, std::time::Duration::from_secs(60));

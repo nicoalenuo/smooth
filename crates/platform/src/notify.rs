@@ -28,6 +28,8 @@ pub struct Note {
     /// What can be done with it while Windows shows it, and afterwards.
     pub offer: Offer,
     pub later: Offer,
+    /// All that was said in a chat and not read yet, the newest at the end, if it is more than what the body says.
+    pub said: Vec<String>,
 }
 impl Note {
     pub fn from_phone(&self) -> bool {
@@ -119,6 +121,7 @@ fn read(ids: &[u32], known: &[Note]) -> Option<Vec<Note>> {
             face: face(&xml),
             lasts: lasts(&xml),
             later,
+            said: vec![],
             offer,
         });
     }
@@ -149,6 +152,7 @@ fn ask(n: &UserNotification) -> Result<Note> {
         lasts: Lasts::default(),
         offer: Offer::default(),
         later: Offer::default(),
+        said: vec![],
     })
 }
 
