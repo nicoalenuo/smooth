@@ -483,7 +483,7 @@ pub fn zoom(v: &impl Interface, from: Option<f32>, to: f32, time: Duration) -> R
     resize(v, from, to, time, ease)
 }
 /// What goes with `vanish`.
-pub fn shrink(v: &impl Interface, to: f32, time: Duration) -> Result<()> {
+fn shrink(v: &impl Interface, to: f32, time: Duration) -> Result<()> {
     resize(v, None, to, time, gather)
 }
 fn resize(v: &impl Interface, from: Option<f32>, to: f32, time: Duration, curve: Curve) -> Result<()> {

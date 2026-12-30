@@ -3,8 +3,8 @@
 use crate::state::{Act, Field, State, Tile, What};
 use crate::ui::space::{PAD, SIDE};
 use crate::ui::{draw_sprite, Ctx, Drawn, Out, Spot, Sprite, Ui};
-use crate::views;
-use smooth_compose::glass::{fade, go, scale, shrink, vanish, zoom};
+use crate::views::{self, bar::SLOT};
+use smooth_compose::glass::{fade, go, scale, vanish, zoom};
 use smooth_compose::parts::{glide, soft_edges, Caret, Frame, Lens, Light, Marquee, Wave};
 use smooth_compose::play;
 use smooth_compose::{Gfx, Glass, GlassStyle, Layer, Shape};
@@ -584,14 +584,24 @@ impl Page {
             live.sprite = s.clone();
             self.sprites.insert(s.key.clone(), live);
         }
-        let out = cx.motion.popover();
-        for (_, l) in old {
+        // What goes shrinks along with the gap that its neighbours close, so they never run into it.
+        let (out, on) = (cx.motion.sinking(), cx.motion.follow());
+        for (key, l) in old {
+            let r = px(l.sprite.r, k);
+            // The mark of an app that stays has no gap to close.
+            let stays = ["dot:", "rest:"].iter().find_map(|p| key.strip_prefix(p)).is_some_and(|app| self.sprites.contains_key(app));
+            let x = if stays { 0.0 } else { -SLOT / 2.0 * k };
             let v: Visual = match (&l.pic, &l.dot) {
                 (Some((holder, l)), _) => {
-                    shrink(&l.visual, 0.4, out)?;
+                    l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: r.h / 2.0, Z: 0.0 })?;
+                    scale(&l.visual, None, 0.0, on, Duration::ZERO)?;
+                    glide(holder, r.x + x, r.y, on)?;
                     holder.cast()?
                 }
-                (_, Some(d)) => d.visual.cast()?,
+                (_, Some(d)) => {
+                    d.go(rect(r.cx() + x - r.h / 2.0, r.y, r.h, r.h), r.h / 2.0, on, out)?;
+                    d.visual.cast()?
+                }
                 _ => continue,
             };
             vanish(&v, out, Duration::ZERO)?;
