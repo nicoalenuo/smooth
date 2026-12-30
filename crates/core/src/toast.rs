@@ -191,7 +191,7 @@ pub fn later(xml: &str, known: bool) -> Offer {
 /// What the notification as a whole says about itself.
 fn head(xml: &str) -> Option<&str> {
     let rest = &xml[xml.find("<toast")? + 6..];
-    Some(&rest[..end_of_tag(rest)?]).filter(|t| t.starts_with(char::is_whitespace))
+    Some(&rest[..end_of_tag(rest)?]).filter(|t| t.is_empty() || t.starts_with(char::is_whitespace))
 }
 /// `ms-settings:…` or `https://…`, but no file and nothing that starts a program by its path. Nor has a notification a reason
 /// to look through the folders of another computer, or to start a troubleshooter that runs what it is told.
@@ -341,6 +341,8 @@ mod tests {
             <action content="Site" activationType="protocol" arguments="https://example.com/"/><action content="Bad" activationType="protocol" arguments="C:\a.exe"/>
             <action content="Snooze" activationType="system" arguments="snooze"/><action content="Mute" placement="contextMenu" arguments="mute"/></actions></toast>"#;
         assert_eq!(answer(chat, None, "Yes"), tell("open&7", &[]));
+        let device = r#"<toast><visual><binding template="ToastText02"><text id="1">Phone</text></binding></visual></toast>"#;
+        assert_eq!(answer(device, None, ""), tell("", &[]), "what Windows asks about a new device says nothing about itself");
         assert_eq!(answer(chat, Some("Send"), "Yes"), tell("send=7", &[("r", "Yes"), ("when", "15"), ("s", "")]));
         assert_eq!(answer(chat, Some("Like"), ""), tell("like>7", &[("r", ""), ("when", "15"), ("s", "")]));
         assert_eq!(answer(chat, Some("Site"), ""), Some(Answer::Link("https://example.com/".into())));
