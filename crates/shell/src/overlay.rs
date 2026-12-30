@@ -390,7 +390,12 @@ impl Overlay {
                 // Still to be seen; it catches up once it is gone, or has turned around.
                 self.missed |= dirty;
             } else if let Some((_, r)) = places.iter().find(|p| p.0 == *i) {
-                s.update(&cx, &What::Island(*i), *r, dirty, None)?;
+                let mut r = *r;
+                // What had the middle turns into what has it now, so it comes from there and not from beside it.
+                if let Some(m) = layout::main(self.ctx, &places).filter(|_| Some(*i) == self.body) {
+                    r.x = (m.cx() - r.w / 2.0).round();
+                }
+                s.update(&cx, &What::Island(*i), r, dirty, None)?;
             }
         }
         Ok(())
