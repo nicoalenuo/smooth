@@ -194,9 +194,16 @@ fn apply(list: &mut Vec<Icon>, r: &Request, image: impl Fn(isize) -> Option<Pixe
 }
 
 /// Does Explorer show this icon? It has no place for one that is hidden.
-fn shown(h: HWND, uid: u32) -> bool {
-    let i = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: h, uID: uid, ..Default::default() };
+fn shown(h: HWND, uid: u32, guid: GUID) -> bool {
+    let i = NOTIFYICONIDENTIFIER { cbSize: size_of::<NOTIFYICONIDENTIFIER>() as u32, hWnd: h, uID: uid, guidItem: guid };
     unsafe { Shell_NotifyIconGetRect(&i) }.is_ok_and(|r| r.right > r.left)
+}
+/// The GUID an icon is known by, as Windows writes it down and as it travels in a request.
+fn named(s: &str) -> Option<(GUID, u128)> {
+    let digits: String = s.chars().filter(|c| !matches!(c, '{' | '}' | '-')).collect();
+    let g = GUID::from_u128(u128::from_str_radix(&digits, 16).ok()?);
+    let sent = g.data1 as u128 | (g.data2 as u128) << 32 | (g.data3 as u128) << 48 | (u64::from_le_bytes(g.data4) as u128) << 64;
+    Some((g, sent))
 }
 /// What an icon expects to be told, and in which version. Not every program says it twice, so it is written down for whoever
 /// comes after us. Windows keeps this key in memory only, until the user signs out.
@@ -248,7 +255,8 @@ fn tail(path: &str) -> String {
     }
 }
 /// Icons that Explorer shows and nobody sent here: not every program answers when it is asked again. Windows
-/// remembers what they look like.
+/// remembers what they look like. One named by a GUID has a program that does answer, but Explorer may have got that alone while
+/// it was in front, the shield of Windows Security for one. So that is asked once more.
 fn forgotten(known: &[Icon]) -> Vec<(Request, u32, Pixels)> {
     const LIST: &str = r"Control Panel\NotifyIconSettings";
     let (mut paths, names) = (HashMap::new(), names());
@@ -269,12 +277,19 @@ fn forgotten(known: &[Icon]) -> Vec<(Request, u32, Pixels)> {
     }
     let mut out = vec![];
     for k in reg_keys(HKEY_CURRENT_USER, LIST).into_iter().map(|k| format!("{LIST}\\{k}")) {
-        let (Some(uid), Some(exe)) = (reg_u32(HKEY_CURRENT_USER, &k, "UID"), reg_text(HKEY_CURRENT_USER, &k, "ExecutablePath")) else { continue };
+        let Some(exe) = reg_text(HKEY_CURRENT_USER, &k, "ExecutablePath") else { continue };
         let exe = tail(&exe);
+        if let Some((guid, sent)) = reg_text(HKEY_CURRENT_USER, &k, "IconGuid").and_then(|g| named(&g)) {
+            if !known.iter().any(|i| i.guid == sent) && shown(HWND::default(), 0, guid) {
+                windows.iter().filter(|w| same(&w.1, &exe)).for_each(|w| ask(w.0));
+            }
+            continue;
+        }
+        let Some(uid) = reg_u32(HKEY_CURRENT_USER, &k, "UID") else { continue };
         if exe.is_empty() || have.iter().any(|(p, u)| *u == uid && same(p, &exe)) {
             continue;
         }
-        let Some((h, path)) = windows.iter().find(|(h, p)| same(p, &exe) && shown(*h, uid)) else { continue };
+        let Some((h, path)) = windows.iter().find(|(h, p)| same(p, &exe) && shown(*h, uid, GUID::zeroed())) else { continue };
         let Some(image) = reg_bytes(HKEY_CURRENT_USER, &k, "IconSnapshot").and_then(|b| image::decode(&b, 64).ok()) else { continue };
         let tip = reg_text(HKEY_CURRENT_USER, &k, "InitialTooltip").unwrap_or_default();
         let (callback, version) = habits(path, uid).or_else(|| Some((accepted(*h, uid)?, 0))).unwrap_or_default();
@@ -336,9 +351,9 @@ pub fn watch(seen: bool) {
 pub fn restarted() {
     poke(RESTARTED);
 }
-/// Programs send their icons again.
-fn ask_all() {
-    let _ = unsafe { SendNotifyMessageW(HWND_BROADCAST, RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0)) };
+/// A program sends its icons again; with HWND_BROADCAST all of them do.
+fn ask(h: HWND) {
+    let _ = unsafe { SendNotifyMessageW(h, RegisterWindowMessageW(w!("TaskbarCreated")), WPARAM(0), LPARAM(0)) };
 }
 /// How long to look for an icon from before our time. A program that starts later sends its icon to us.
 const LOOK_BACK: Duration = Duration::from_secs(60);
@@ -421,12 +436,12 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                 }
                 if come_forward(h) && w.0 == WAKE {
                     // Who knows for how long; some may have gone there meanwhile.
-                    ask_all();
+                    ask(HWND_BROADCAST);
                 }
                 // Asks the taskbar, which is this very window, so the list must not be borrowed meanwhile.
                 let known = HOST.with_borrow(|host| host.as_ref().filter(|h| h.since.elapsed() < LOOK_BACK).map(|h| h.icons.clone()));
                 // Some come back hidden, which Explorer does not mind when it has them already.
-                let out: Vec<_> = known.iter().flatten().filter(|i| i.hidden && i.guid == 0 && shown(hwnd(i.hwnd), i.uid)).map(|i| (i.hwnd, i.uid)).collect();
+                let out: Vec<_> = known.iter().flatten().filter(|i| i.hidden && i.guid == 0 && shown(hwnd(i.hwnd), i.uid, GUID::zeroed())).map(|i| (i.hwnd, i.uid)).collect();
                 // The programs had their time to answer by the second turn; this takes a little longer, so not every time.
                 let turn = HOST.with_borrow_mut(|host| host.as_mut().map_or(0, |h| (h.turns, h.turns += 1).0));
                 let lost = known.as_ref().filter(|_| turn % 5 == 2).map(|k| forgotten(k)).unwrap_or_default();
@@ -488,7 +503,7 @@ pub fn start(post: Post<Event>) {
         let _ = SetWindowPos(h, Some(HWND_TOPMOST), 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
         WINDOW.store(id(h), Relaxed);
         SetTimer(Some(h), RAISE, 2000, None);
-        ask_all();
+        ask(HWND_BROADCAST);
         let mut m = MSG::default();
         while GetMessageW(&mut m, None, 0, 0).as_bool() {
             DispatchMessageW(&m);
@@ -675,6 +690,14 @@ mod tests {
         assert_eq!(tail(r"C:\Users\A}b\App.exe"), r"c:\users\a}b\app.exe");
         assert!(same(r"c:\apps\a.exe", r"\apps\a.exe") && !same(r"c:\apps\a.exe", r"\other\a.exe"));
         assert!(same("a.exe", r"\apps\a.exe") && !same("a.exe", r"\apps\aa.exe") && !same("", r"\apps\a.exe"), "a name is all there is of some");
+    }
+    #[test]
+    fn a_guid_is_the_same_in_both_places() {
+        let (guid, sent) = named("{BA82E2DC-F405-47AD-B032-CF0FAA0E3933}").unwrap();
+        assert_eq!(guid.data1, 0xBA82_E2DC);
+        assert!(Icon { guid: sent, ..Default::default() }.of_security());
+        assert_eq!(sent, 0x3339_0eaa_0fcf_32b0_47ad_f405_ba82_e2dc, "as it was heard");
+        assert!(named("").is_none());
     }
     #[test]
     fn habits_are_remembered() {
