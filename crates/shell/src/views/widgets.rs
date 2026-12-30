@@ -38,7 +38,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             }
             Island::System => (space::WIDE, (PAD * 2.0 + NAME + system_height(st) - space::UNDER).min(max)),
             Island::Network => (space::WIDE, PAD * 2.0 + NAME + TRAFFIC + GAP + 39.0),
-            Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) } - limits_slack(st)).min(max).min(620.0)),
+            Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 170.0 } else { plans_height(st) } - limits_slack(st)).min(max).min(620.0)),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
                 (n.min(5) as f32 * 84.0 + 2.0 * TILES, (PAD + NAME - 2.0 + n.div_ceil(5) as f32 * TILE + TILES).min(max))
@@ -60,10 +60,9 @@ const WEATHER_SLACK: f32 = space::slack(DAY_ROW, 14.0);
 /// The chart of the network.
 const TRAFFIC: f32 = 120.0;
 
-/// The name of a panel, the way to its settings, and something short before that.
-fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str, (settings, act): (&str, Act)) {
-    let mut h = ui.head(a, s, None);
-    ui.gear(&mut h, settings, act);
+/// The name of a panel, and something short at the end of that line.
+fn title(ui: &mut Ui, a: &mut Rect, s: &str, right: &str) {
+    let h = ui.head(a, s, None);
     ui.right(right, h, font::SMALL, 400, ui.c.dim);
 }
 
@@ -115,7 +114,9 @@ pub fn draw(ui: &mut Ui, w: &What) {
             ui.out.body = Some((a, system_height(st)));
         }
         Island::Network => {
-            title(ui, &mut a, tr("Network"), if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, (tr("Network settings"), Act::Url("ms-settings:network".into())));
+            let mut h = ui.head(&mut a, tr("Network"), None);
+            ui.gear(&mut h, tr("Network settings"), Act::Url("ms-settings:network".into()));
+            ui.right(if st.net.name.is_empty() { tr("Not connected") } else { &st.net.name }, h, font::SMALL, 400, c.dim);
             let r = a.cut_top(TRAFFIC).inset(ROW, 0.0);
             a.cut_top(GAP);
             let peak = st.traffic.iter().flat_map(|t| [t.0, t.1]).fold(64.0 * 1024.0, f32::max);
@@ -279,7 +280,7 @@ fn weather(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
     let Some(w) = &st.weather else { return };
     let town = st.cfg.weather.town.as_ref().map_or("", |t| t.name.as_str());
-    title(ui, &mut a, town, sky_name(w.sky), (tr("Settings"), Act::Open(What::Settings(Page::Menus))));
+    title(ui, &mut a, town, sky_name(w.sky));
     let mut h = a.cut_top(NOW).inset(ROW, 0.0);
     ui.p.text(sky_glyph(w.sky, w.day), h.cut_left(52.0).offset(-5.0, 0.0), Ui::style(36.0, 400, c.text, smooth_compose::Align::Left));
     ui.text(&degrees(st, w.temp), h.cut_left(74.0), font::BIG, 600, c.text);
@@ -362,12 +363,9 @@ fn plans_height(st: &State) -> f32 {
 fn limits(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let what = if st.cfg.ai.count == Count::Left { tr("what is left") } else { tr("what is used") };
-    title(ui, &mut a, tr("AI limits"), what, (tr("Settings"), Act::Open(What::Settings(Page::Ai))));
+    title(ui, &mut a, tr("AI limits"), what);
     if plans(st).next().is_none() {
-        let foot = a.cut_bottom(space::BUTTON).inset(ROW, 0.0);
-        ui.empty(a, g::BOLT, tr("No numbers yet"), "");
-        ui.button(foot, None, tr("Choose sources"), Kind::Normal, Act::Open(What::Settings(Page::Ai)));
-        return;
+        return ui.empty(a, g::BOLT, tr("No numbers yet"), "");
     }
     ui.out.body = Some((a, plans_height(st)));
 }

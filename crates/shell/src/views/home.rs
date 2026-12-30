@@ -287,7 +287,7 @@ pub fn draw_notes(ui: &mut Ui) {
         _ => tr("Notifications"),
     };
     let mut head = ui.head(&mut a, title, None);
-    ui.gear(&mut head, tr("Settings"), Act::Open(What::Settings(Page::Alerts)));
+    ui.gear(&mut head, tr("Notifications"), Act::Url("ms-settings:notifications".into()));
     if st.unread(whose) > 0 {
         ui.head_key(&mut head, g::DELETE, tr("Clear everything"), Act::NotesClear(whose));
     }

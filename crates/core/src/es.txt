@@ -316,7 +316,6 @@ Rain = Lluvia
 Snow = Nieve
 Storm = Tormenta
 No numbers yet = Todavía no hay datos
-Choose sources = Elegir fuentes
 Limit = Límite
 Month = Mes
 limit nearly used up = límite casi agotado
