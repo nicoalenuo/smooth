@@ -238,7 +238,7 @@ fn rows(l: &mut List, p: Page) {
                 ("Win + A", tr("Quick settings")),
                 ("Win + N", tr("Notifications")),
                 ("Win + Ctrl + V", tr("Volume mixer")),
-                ("Win + B", tr("Apps in the background")),
+                ("Win + B", tr("In the background")),
                 ("Ctrl + ↵", tr("Open a result as administrator")),
                 ("Esc", tr("Close")),
             ] {
@@ -308,7 +308,7 @@ fn rows(l: &mut List, p: Page) {
             }
             l.toggle(tr("Magnify icons"), "", cfg.bar.magnify, |c| c.bar.magnify ^= true);
             l.toggle(tr("Show names while pointing"), "", cfg.bar.labels, |c| c.bar.labels ^= true);
-            l.section(tr("Tray icons"));
+            l.section(tr("In the background"));
             l.toggle(tr("All of them on the bar"), "", cfg.bar.all_tray, |c| c.bar.all_tray ^= true);
             if !cfg.bar.all_tray {
                 super::quick::tray(st).into_iter().for_each(|i| l.tray(i));

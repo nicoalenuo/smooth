@@ -221,7 +221,6 @@ pub enum Act {
     NotesClear(Whose),
     NotesTab(Tab),
     Day(Date),
-    Month,
     Field(Field),
     Submit(Field),
     Slide(Slide),
@@ -577,7 +576,6 @@ pub struct State {
     /// The list that was chosen last in the panel of the notifications.
     pub notes_tab: Tab,
     pub day: Date,
-    pub month: bool,
     pub catching: Option<Catch>,
     /// Something is being dragged somewhere, so the pill feels it from afar.
     pub carried: bool,
@@ -678,7 +676,6 @@ impl State {
             timers: vec![],
             notes_tab: Tab::Notes,
             day: Date::of(now),
-            month: false,
             catching: None,
             carried: false,
             drafts: Default::default(),

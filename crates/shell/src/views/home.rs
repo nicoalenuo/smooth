@@ -33,9 +33,6 @@ fn counted(name: &str, n: usize) -> String {
     }
 }
 fn weeks(st: &State) -> usize {
-    if !st.month {
-        return 1;
-    }
     let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1);
     let start = first.week_start(st.look.monday);
     ((first.days() - start.days()) as usize + first.month_len() as usize).div_ceil(7)
@@ -201,7 +198,7 @@ pub fn draw_notes(ui: &mut Ui) {
         ui.gear(&mut head, tr("Notifications"), Act::Url("ms-settings:notifications".into()));
     }
     if st.waiting(on) > 0 {
-        ui.head_key(&mut head, g::DELETE, tr("Clear everything"), whose.map_or(Act::StashClear, Act::NotesClear));
+        ui.head_key(&mut head, g::DELETE, if whose.is_some() { tr("Clear everything") } else { tr("Delete everything") }, whose.map_or(Act::StashClear, Act::NotesClear));
     }
     if all.len() > 1 {
         let name = |t: Tab| match t {
@@ -435,12 +432,9 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     let today = st.today();
     let mut head = a.cut_top(MONTH);
     head.cut_left(ROW);
-    // The way to other months, for whoever has opened this one. The arrows end where the days do; the buttons around them
-    // cannot be seen.
-    if st.month {
-        for (glyph, label, n) in [(g::RIGHT, tr("Later"), 1), (g::LEFT, tr("Earlier"), -1)] {
-            ui.icon_button(head.cut_right(KEY).center(KEY, KEY), glyph, label, Act::Day(st.day.add_months(n)));
-        }
+    // The arrows end where the days do; the buttons around them cannot be seen.
+    for (glyph, label, n) in [(g::RIGHT, tr("Later"), 1), (g::LEFT, tr("Earlier"), -1)] {
+        ui.icon_button(head.cut_right(KEY).center(KEY, KEY), glyph, label, Act::Day(st.day.add_months(n)));
     }
     if st.day != today {
         let wide = ui.wide(None, tr("Today"));
@@ -448,13 +442,9 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
     }
     // The year only when it is another one.
     let title = if st.day.y == today.y { month(st.day.m).to_string() } else { format!("{} {}", month(st.day.m), st.day.y) };
-    let w = ui.p.measure(&title, font::TITLE, 600) + 34.0;
-    let mut t = head.cut_left(w);
-    ui.spot(t.inset(-ROW, 3.0), tr("Whole month"), space::ROUND, Act::Month).role = Role::Toggle(st.month);
-    ui.glyph(g::DOWN, t.cut_right(20.0), space::MINOR, c.dim);
-    ui.text(&title, t, font::TITLE, 600, c.text);
+    ui.text(&title, head, font::TITLE, 600, c.text);
 
-    let first = if st.month { smooth_core::date::Date::new(st.day.y, st.day.m, 1) } else { st.day }.week_start(monday);
+    let first = smooth_core::date::Date::new(st.day.y, st.day.m, 1).week_start(monday);
     let names = a.cut_top(22.0).columns(7, 4.0);
     for (i, r) in names.into_iter().enumerate() {
         ui.center(weekday_short(first.add(i as i64).weekday()).trim_end_matches('.'), r, font::SMALL, 400, c.dim);
@@ -471,7 +461,7 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
                 c.on_accent
             } else if d == today {
                 c.accent
-            } else if st.month && d.m != st.day.m {
+            } else if d.m != st.day.m {
                 c.faint
             } else {
                 c.text

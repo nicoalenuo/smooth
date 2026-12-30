@@ -13,8 +13,6 @@ pub(super) const TILE: f32 = 84.0;
 /// Down to the list: the name, and the field for the search.
 const TOP: f32 = PAD - space::HEAD_SLACK + space::HEAD + GAP + FIELD + GAP;
 pub const ROWS: usize = 7;
-/// Where it says that there is nothing.
-const NOTHING: f32 = 110.0;
 
 /// What is pinned in Start: the same as in Windows, or the user's choice, or else the taskbar's pins.
 pub fn pinned(st: &State) -> Vec<String> {
@@ -135,7 +133,7 @@ fn lines(st: &State) -> impl Iterator<Item = (&Hit, bool, String)> {
 }
 fn found(st: &State) -> f32 {
     if st.results.is_empty() {
-        return NOTHING;
+        return super::home::EMPTY;
     }
     lines(st).map(|(_, begins, _)| space::LINE + if begins { GAP + space::LABEL } else { 0.0 }).sum::<f32>() - GAP
 }

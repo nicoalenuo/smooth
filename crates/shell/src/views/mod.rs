@@ -224,7 +224,7 @@ mod tests {
         st.notes_tab = Tab::Phone;
         assert_eq!(change(&pc, &key(&st, &list)), Change::Content);
         let home = key(&st, &What::Home);
-        st.month = true;
+        st.day = st.day.add(1);
         assert_eq!(change(&home, &key(&st, &What::Home)), Change::InPlace);
         assert_eq!(change(&key(&st, &What::Settings(Page::General)), &key(&st, &What::Settings(Page::Look))), Change::Content);
         assert_eq!(change(&key(&st, &What::Quick(Quick::Main)), &key(&st, &What::Quick(Quick::Wifi))), Change::Page);

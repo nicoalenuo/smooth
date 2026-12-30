@@ -32,7 +32,7 @@ device that came or went or a file you put in the stash, takes the pill for a fe
 
 **The music** has a live sound wave and a button to pause it. A click opens every app that has something to play, each with its own buttons.
 
-**The clock** opens a calendar, with the notification-area icons and who uses the microphone or the camera.
+**The clock** opens the calendar of the month, with the notification-area icons and who uses the microphone or the camera.
 
 **The notifications** beside it, or <kbd>Win</kbd>+<kbd>N</kbd>, open a panel with a tab for each of these:
 
@@ -88,9 +88,9 @@ whether each shows all open apps or only those with a window on that screen.
 A button that shows the desktop can be turned on in the list under *Settings → Bar*. It is a narrow button after the clock that
 shows when it is pointed at, like that of Windows; another click brings the windows back.
 
-To keep a notification-area icon on the bar, use *Settings → Bar → Tray icons*. Pinned icons appear together while their apps are running.
+To keep a notification-area icon on the bar, use *Settings → Bar → In the background*. Pinned icons appear together while their apps are running.
 Drag the group to move it. When space runs out, select the count to see the rest in the panel of the clock.
-Turn on *Settings → Bar → Tray icons → All of them on the bar* to have them all there, new ones too. They then leave the panel of the clock.
+Turn on *Settings → Bar → In the background → All of them on the bar* to have them all there, new ones too. They then leave the panel of the clock.
 
 ## Your taskbar always comes back
 

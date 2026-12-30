@@ -92,7 +92,6 @@ const VIEWS: &[&str] = &[
     "stack-notes",
     "home",
     "notes-empty",
-    "month",
     "in-use",
     "bluetooth-off",
     "signs",
@@ -309,10 +308,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
         "bluetooth-off" => {
             st.net.bluetooth = Some(false);
             What::Quick(Quick::Bluetooth)
-        }
-        "month" => {
-            st.month = true;
-            What::Home
         }
         "in-use" => {
             st.in_use.microphone = vec![r"C:\Chat\Chat.exe".into()];

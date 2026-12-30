@@ -127,7 +127,6 @@ impl App {
             }
 
             Act::Day(d) => (self.st.day, self.dirty) = (d, self.dirty | topic::VIEW),
-            Act::Month => (self.st.month, self.dirty) = (!self.st.month, self.dirty | topic::VIEW),
             Act::Field(f) => self.set_field(Some(f)),
             Act::Submit(f) => self.submit(f),
             Act::Result(i) => {
