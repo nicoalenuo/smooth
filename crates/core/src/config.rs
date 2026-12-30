@@ -123,6 +123,10 @@ impl Island {
     pub fn central(self) -> bool {
         Island::MIDDLE.contains(&self)
     }
+    /// Next to what has the middle these are a short piece, not a circle: there is more than one thing to see of them.
+    pub fn long(self) -> bool {
+        matches!(self, Island::Notes | Island::Batteries)
+    }
     /// These are the bar itself; the rest can be switched off.
     pub fn fixed(self) -> bool {
         self.central() || matches!(self, Island::Apps | Island::Status)

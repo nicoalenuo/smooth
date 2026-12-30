@@ -19,7 +19,7 @@ pub fn calling(w: i32) -> (i32, i32) {
 }
 
 /// Places in units of the interface, on a screen of `w`×`h` such units. Fills in what `ctx` says about the bar. In the
-/// middle is the most urgent of what goes on, in full, with the next two in circles and the batteries behind them; the other
+/// middle is the most urgent of what goes on, in full, with the next two in circles, and the notifications and batteries behind them; the other
 /// islands are next to that.
 /// `grown`: an island that has turned into a panel of that size.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
@@ -28,11 +28,11 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     // What opens takes them in.
     let opens = grown.is_some_and(|g| g.0.central());
     let circles = if opens { vec![] } else { st.circles(ctx.main) };
-    let batteries = (!opens && st.batteries_wait(ctx.main)).then(|| bar::size(st, sh, *ctx, Island::Batteries));
+    let pieces: Vec<_> = if opens { vec![] } else { st.pieces(ctx.main) }.into_iter().map(|i| (i, bar::size(st, sh, *ctx, i))).collect();
     let main = ctx.main.map(|i| (i, open(i).unwrap_or_else(|| bar::size(st, sh, *ctx, i))));
     // How far the middle reaches to either side. With nothing there the others are next to each other.
     let reach = |n: usize| main.map_or(-GAP / 2.0, |m| m.1 .0 / 2.0 + if circles.len() > n { GAP + bar::H } else { 0.0 });
-    let (before, behind) = (reach(0), reach(1) + batteries.map_or(0.0, |s| GAP + s.0));
+    let (before, behind) = (reach(0), reach(1) + pieces.iter().map(|p| GAP + p.1 .0).sum::<f32>());
 
     let (mut left, mut right, mut after) = (vec![], vec![], false);
     for i in &st.cfg.bar.order {
@@ -77,7 +77,11 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
         out.extend(circles.first().map(|c| (*c, from - GAP - bar::H, (bar::H, bar::H))));
         out.push((i, from, s));
         out.extend(circles.get(1).map(|c| (*c, to + GAP, (bar::H, bar::H))));
-        out.extend(batteries.map(|s| (Island::Batteries, mid + behind - s.0, s)));
+        let mut x = mid + reach(1);
+        for (i, s) in pieces {
+            out.push((i, x + GAP, s));
+            x += GAP + s.0;
+        }
     }
     let mut x = mid + behind + GAP;
     for (i, s) in right {
@@ -352,6 +356,35 @@ mod tests {
         }
         st.volume_until = Some(std::time::Instant::now() + std::time::Duration::from_secs(60));
         assert_eq!(middle(&st).len(), 1, "what has just happened takes them in");
+    }
+    #[test]
+    fn notifications_are_short_next_to_something_else() {
+        let sh = shared();
+        let (mut ctx, mut st) = screen(1920.0, 1080.0);
+        let note = |id| smooth_platform::notify::Note {
+            id,
+            app: "x".into(),
+            aumid: "x".into(),
+            title: "Someone with a long name ".repeat(4),
+            body: "And a lot to say ".repeat(9),
+            at: 0,
+            face: None,
+            lasts: Default::default(),
+            later: Default::default(),
+            said: vec![],
+            offer: Default::default(),
+        };
+        let mut middle = |st: &State| islands(st, &sh, &mut ctx, None).into_iter().filter(|p| p.0.central()).collect::<Vec<_>>();
+        st.notes = vec![note(1), note(smooth_core::phone::FIRST)];
+        let alone = middle(&st);
+        assert!(alone.len() == 1 && alone[0].1.w <= bar::LONGEST && alone[0].1.w > 200.0, "{alone:?}");
+        st.track = Some(song("A name", "Someone"));
+        st.cfg.bar.batteries = true;
+        st.net.devices = vec![smooth_platform::net::Bluetooth { connected: true, battery: Some(80), ..Default::default() }];
+        let v = middle(&st);
+        assert_eq!(v.iter().map(|p| p.0).collect::<Vec<_>>(), [Island::Music, Island::Notes, Island::Batteries]);
+        assert!(v[1].1.w > bar::H && v[1].1.w < 130.0, "{v:?}");
+        assert!(v.windows(2).all(|p| (p[1].1.x - p[0].1.right() - GAP).abs() <= 1.0), "{v:?}");
     }
     #[test]
     fn neighbours_make_room_for_an_open_panel() {

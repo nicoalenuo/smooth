@@ -988,11 +988,12 @@ impl State {
     }
     /// What of that is in circles.
     pub fn circles(&self, main: Option<Island>) -> Vec<Island> {
-        self.waiting(main).into_iter().filter(|i| *i != Island::Batteries).collect()
+        self.waiting(main).into_iter().filter(|i| !i.long()).collect()
     }
-    /// The batteries have a piece of their own there, as long as it takes to have all of them in sight.
-    pub fn batteries_wait(&self, main: Option<Island>) -> bool {
-        self.waiting(main).contains(&Island::Batteries)
+    /// What of that has a piece as long as it takes. These keep their order, whatever the user has turned to.
+    pub fn pieces(&self, main: Option<Island>) -> Vec<Island> {
+        let all = self.waiting(main);
+        Island::MIDDLE.into_iter().filter(|i| i.long() && all.contains(i)).collect()
     }
     /// The devices in use that tell how full their battery is.
     pub fn charged(&self) -> impl Iterator<Item = (&os::net::Bluetooth, u8)> {

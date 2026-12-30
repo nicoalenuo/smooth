@@ -101,9 +101,13 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, i: Island) -> (f32, f32) {
 fn opens(st: &State, i: Island) -> f32 {
     st.catching.filter(|_| i == Island::Pill).map_or(0.0, |c| c.open)
 }
-/// Something else has the middle, so this one is only a circle. The batteries never are, or one could not see all of them.
+/// Something else has the middle, so this one is only a circle, if it is not a short piece.
 pub fn circle(ctx: Ctx, i: Island) -> bool {
-    i.central() && i != Island::Batteries && ctx.main.is_some_and(|m| m != i)
+    i.central() && !i.long() && beside(ctx, i)
+}
+/// Is something else in the middle in full?
+pub fn beside(ctx: Ctx, i: Island) -> bool {
+    ctx.main.is_some_and(|m| m != i)
 }
 /// The second circle stands for all that is left, if there is more: what that is.
 pub fn more(st: &State, ctx: Ctx, i: Island) -> Option<Vec<Island>> {
@@ -118,7 +122,6 @@ pub(super) fn waiting(st: &State, ctx: Ctx, i: Island) -> Option<(char, String, 
         Island::InUse => super::home::uses(st).first()?.0,
         Island::Timer => g::TIMER,
         Island::Drives => g::USB,
-        Island::Notes => g::BELL,
         _ => g::SPEED,
     };
     Some((glyph, says, act))
@@ -185,6 +188,7 @@ pub fn draw(ui: &mut Ui, i: Island) {
         // Without words on it, or without all of them, it says them when pointed at.
         s.tip = match i {
             Island::Work | Island::Drives => Some(s.detail.clone()),
+            Island::Notes if beside(ctx, i) => Some(s.label.clone()),
             _ if circle(ctx, i) || i == Island::InUse => Some(s.label.clone()),
             Island::System | Island::Batteries => Some(s.detail.clone()),
             Island::Ai if st.cfg.ai.detail != Detail::Names => Some(s.detail.clone()),
@@ -468,7 +472,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Timer => return timer(f, st),
         Island::Work => return work(f, st),
         Island::Drives => return drives(f, st),
-        Island::Notes => return notes(f, st),
+        Island::Notes => return notes(f, st, !beside(ctx, i)),
         Island::Batteries => return batteries(f, st, ctx.main == Some(i)),
         Island::Status => {
             f.gap(END);
@@ -760,33 +764,9 @@ fn round(ui: &mut Ui, r: Rect, i: Island) {
             }
         }
         Island::Drives => ui.glyph(g::USB, r, space::GLYPH, c.text),
-        Island::Notes => newest(ui, r),
         _ => ui.glyph(volume_glyph(st), r, SIGN, c.text),
     }
 }
-/// Who the newest notification is from, and how many there are. The number is above, as the app may be in the corner below.
-/// The phone stands for its own when there are no others.
-fn newest(ui: &mut Ui, r: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    let Some(n) = st.notes.first() else { return };
-    let picture = r.center(22.0, 22.0).offset(-3.0, 2.0);
-    if st.unread(Whose::Pc) == 0 {
-        ui.glyph(g::PHONE, picture, space::GLYPH, c.text);
-    } else {
-        ui.sender(n, picture);
-    }
-    let count = st.unread(Whose::All).min(99).to_string();
-    // Always round, also with two digits.
-    let d = (ui.p.measure(&count, font::TINY, 600).ceil() + 4.0).max(COUNT);
-    // Well inside the circle, which would not look round with something at its edge.
-    let at = rect(r.cx() + 14.0 - d, r.cy() - 14.0, d, d);
-    let edge = at.inset(-1.0, -1.0);
-    ui.p.fill(edge, edge.h / 2.0, c.solid);
-    ui.p.fill(at, d / 2.0, c.accent);
-    ui.p.middle(&count, at, Ui::style(font::TINY, 600, c.on_accent, Align::Center));
-}
-/// How tall that number is.
-const COUNT: f32 = 14.0;
 /// The cover of the song on the bar, or the app that plays it.
 fn cover(ui: &mut Ui, r: Rect) {
     match (&ui.st.cover, &ui.st.track) {
@@ -912,38 +892,30 @@ fn drives(f: &mut Flow, st: &State) {
     }
     f.gap(EDGE);
 }
-/// What waits in the list: the newest if it is alone, or else how many there are. When both the PC and the phone have some, how
-/// many each has.
-fn notes(f: &mut Flow, st: &State) {
+/// How many notifications wait on the PC and on the phone, and in `full` also who the newest is from and what it says.
+fn notes(f: &mut Flow, st: &State, full: bool) {
     let (c, Some(n)) = (f.c, st.notes.first()) else { return };
-    let (pc, phone) = (st.unread(Whose::Pc), st.unread(Whose::Phone));
-    if pc > 0 && phone > 0 {
-        f.gap(EDGE);
-        for (k, (glyph, n)) in [(g::COMPUTER, pc), (g::PHONE, phone)].into_iter().enumerate() {
-            f.gap(if k > 0 { space::AFTER } else { 0.0 });
-            f.icon(glyph, space::GLYPH, c.text);
-            f.gap(7.0);
-            f.text(&n.to_string(), font::BODY, 600, c.text);
-        }
-        return f.gap(EDGE);
+    f.gap(EDGE);
+    let all = [(g::COMPUTER, Whose::Pc), (g::PHONE, Whose::Phone)].map(|(glyph, w)| (glyph, st.unread(w)));
+    for (k, (glyph, n)) in all.into_iter().filter(|a| a.1 > 0).enumerate() {
+        f.gap(if k > 0 { space::AFTER } else { 0.0 });
+        f.icon(glyph, space::GLYPH, c.text);
+        f.gap(7.0);
+        f.text(&n.to_string(), font::BODY, 600, c.text);
     }
-    f.gap(space::GAP);
-    if phone > 0 {
-        f.icon(g::PHONE, space::MINOR, c.dim);
-        f.gap(space::NEXT);
-    }
-    f.add(26.0, |ui, r| ui.sender(n, r.center(26.0, 26.0)));
-    f.gap(space::GAP);
-    let count = plural((pc + phone) as u64, "notification", "notifications", ["notificación", "notificaciones"]);
-    let alone = pc + phone == 1 && !n.title.is_empty();
-    let title = if alone { &n.title } else { &count };
-    let w = f.sh.measure(title, font::BODY, 600, None).0.min(140.0).ceil() + 1.0;
-    f.add(w, |ui, r| ui.text(title, r, font::BODY, 600, c.text));
-    if alone && !n.body.is_empty() {
+    if full {
+        f.gap(space::AFTER);
+        f.add(26.0, |ui, r| ui.sender(n, r.center(26.0, 26.0)));
         let body = n.body.replace('\n', " ");
-        f.gap(8.0);
-        let w = f.sh.measure(&body, font::SMALL, 400, None).0.min(90.0).ceil() + 1.0;
-        f.add(w, |ui, r| ui.text(&body, r, font::SMALL, 400, c.dim));
+        for (says, most, size, weight, col) in [(&n.title, 110.0, font::BODY, 600, c.text), (&body, LONGEST, font::SMALL, 400, c.dim)] {
+            // What it says has the rest of the room.
+            let room = most.min(LONGEST - f.x - 8.0 - EDGE - 2.0);
+            if !says.is_empty() && room > 24.0 {
+                f.gap(8.0);
+                let w = f.sh.measure(says, size, weight, None).0.min(room).ceil() + 1.0;
+                f.add(w, |ui, r| ui.text(says, r, size, weight, col));
+            }
+        }
     }
     f.gap(EDGE);
 }

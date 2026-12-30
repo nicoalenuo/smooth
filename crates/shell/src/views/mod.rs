@@ -142,6 +142,7 @@ pub fn key(st: &State, ctx: Ctx, w: &What) -> Key {
             String::new(),
         ),
         What::Island(I::Music) => (format!("music{}", st.track.as_ref().map_or("", |t| t.title.as_str())), String::new()),
+        What::Island(I::Notes) => (format!("notes{}", bar::beside(ctx, I::Notes)), String::new()),
         What::Island(i) => (format!("{i:?}"), String::new()),
         What::Home => ("home".into(), format!("{:?}", st.tab)),
         What::Widget(I::Notes) => ("notes".into(), format!("{:?}", st.whose())),
