@@ -719,6 +719,15 @@ impl State {
             }
         }
     }
+    /// How loud or bright something is that the wheel changes too, and whether it is silent.
+    pub fn level(&self, s: &Slide) -> Option<(f32, bool)> {
+        match s {
+            Slide::Volume => Some((self.sound.volume, self.sound.muted)),
+            Slide::App(exe) => self.sound.sessions.iter().find(|x| x.exe == *exe).map(|x| (x.volume, x.muted)),
+            Slide::Brightness(m) => self.screens.iter().find(|x| x.monitor == *m).map(|x| (x.level, false)),
+            _ => None,
+        }
+    }
     /// The app behind a notification. Some programs send theirs under a name of their own.
     pub fn sender(&self, n: &os::notify::Note) -> String {
         let (id, name) = (&n.aumid, &n.app);
@@ -1203,6 +1212,16 @@ mod tests {
         st.show_notes();
         assert_eq!(st.whose(), Whose::Pc, "but it opens where there are some");
         assert_eq!(rows, [vec![5, 2], vec![4], vec![3], vec![1]]);
+    }
+    #[test]
+    fn the_wheel_changes_levels_but_no_song() {
+        let mut st = State::new(Config::default(), os::util::SystemLook::default());
+        (st.sound.volume, st.sound.muted) = (0.4, true);
+        assert_eq!(st.level(&Slide::Volume), Some((0.4, true)));
+        assert_eq!(st.level(&Slide::Brightness(1)), None, "a screen that cannot");
+        st.screens.push(os::power::Screen { monitor: 1, level: 0.5 });
+        assert_eq!(st.level(&Slide::Brightness(1)), Some((0.5, false)));
+        assert_eq!((st.level(&Slide::Player(1)), st.level(&Slide::Tint)), (None, None));
     }
     #[test]
     fn the_wheel_goes_round_what_goes_on() {

@@ -855,6 +855,10 @@ impl Page {
     pub fn moving(&self) -> bool {
         self.body.as_ref().is_some_and(|b| !b.seen.settled(Instant::now()))
     }
+    /// Is there more in it than there is room for?
+    pub fn scrolls(&self) -> bool {
+        self.body.as_ref().is_some_and(|b| b.limit() > 0.0)
+    }
     /// Returns whether there was anything to scroll. The pointer may be anywhere on the page.
     pub fn scroll(&mut self, cx: &Cx, w: &What, by: f32) -> Result<bool> {
         let spring = cx.motion.follow().map(|s| Spring::new(s.omega, 1.0));

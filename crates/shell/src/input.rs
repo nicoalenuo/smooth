@@ -660,11 +660,12 @@ impl App {
                         };
                         self.act(act, at);
                     }
-                    Button::Middle => match spot.act {
-                        Act::App(id) => self.act(Act::NewWindow(id), at),
-                        Act::Window(w) => self.act(Act::CloseWindow(w), at),
-                        _ => {}
-                    },
+                    Button::Middle => {
+                        let about = self.screens[n].surface(slot).map(|s| &s.what);
+                        if let Some(act) = middle(&self.st, about, &spot.act, &spot.alt) {
+                            self.act(act, at);
+                        }
+                    }
                 }
                 if self.shown.menu.is_some() && slot != Slot::Menu {
                     self.kept = Some(Kept { at: (h, slot, Some(place)), tray: None });
@@ -887,6 +888,12 @@ impl App {
             Some(What::Island(i)) => Some(*i),
             _ => None,
         };
+        // On a list that is longer than its panel the wheel is for the list.
+        let still = island.is_none() && self.screens[n].surface(slot).is_some_and(|s| !s.page.scrolls());
+        let slide = match place.filter(|_| still).and_then(|p| self.screens[n].spot(slot, p)).map(|s| &s.0.act) {
+            Some(Act::Slide(s)) => self.st.level(s).map(|l| (s.clone(), l)),
+            _ => None,
+        };
         if island.is_some_and(Island::central) {
             // One notch is one thing further.
             self.turned += delta;
@@ -898,18 +905,21 @@ impl App {
             }
             return;
         }
-        if app.is_some() || island == Some(Island::Status) {
+        if app.is_some() || slide.is_some() || island == Some(Island::Status) {
             // Fine wheels send many small steps.
             self.turned += delta;
             let steps = self.turned / 60;
             if steps != 0 {
                 self.turned -= steps * 60;
-                match app {
-                    Some(id) => {
+                match (app, slide) {
+                    (Some(id), _) => {
                         let places = self.st.programs_of(&id);
                         let _ = self.to.audio.send(audio::Cmd::SessionStep(id, places, steps));
                     }
-                    None => self.volume(steps),
+                    // Turning it down does not bring back a sound that is off.
+                    (_, Some((_, (_, true)))) if steps < 0 => {}
+                    (_, Some((s, (v, _)))) => self.slide_to(&s, (v + steps as f32 / 100.0).clamp(0.0, 1.0)),
+                    _ => self.volume(steps),
                 }
             }
             return;
@@ -1528,6 +1538,23 @@ fn first_tray<'a>(mut spots: impl Iterator<Item = (Place, &'a Act)>) -> Option<P
     spots.find_map(|(p, a)| matches!(a, Act::Tray(_)).then_some(p))
 }
 
+/// What the middle button does with what is there: another window of an app, or away with it. `about`: whose piece of glass
+/// it is on.
+fn middle(st: &State, about: Option<&What>, act: &Act, alt: &Act) -> Option<Act> {
+    match (act, alt) {
+        (Act::App(id), _) => Some(Act::NewWindow(id.clone())),
+        (Act::Window(w), _) => Some(Act::CloseWindow(*w)),
+        (Act::StashCopy(id), Act::Open(What::Menu(Menu::Stash(_)))) => Some(Act::StashDelete(*id)),
+        // The same as its cross: in the list all of the chat.
+        (Act::NoteOpen(_) | Act::None, Act::Open(What::Menu(Menu::Told(id)))) => st.notes.iter().find(|n| n.id == *id).map(|n| Act::NotesDismiss(chat(n))),
+        (Act::NoteOpen(_) | Act::None, _) => match about {
+            Some(What::Note(key)) => st.told_by(*key).map(|t| Act::NoteDismiss(t.note.id)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1538,6 +1565,31 @@ mod tests {
         assert_eq!((closeness(r, 140.0, 20.0), closeness(r, 195.0, 20.0)), (1.0, 1.0));
         assert_eq!((closeness(r, 140.0, 48.0 + REACH), closeness(r, 900.0, 20.0)), (0.0, 0.0));
         assert!(closeness(r, 140.0, 80.0) > closeness(r, 140.0, 110.0));
+    }
+
+    #[test]
+    fn the_middle_button_only_takes_away_what_it_is_on() {
+        let mut st = State::new(Default::default(), util::SystemLook::default());
+        st.notes = vec![smooth_platform::notify::Note {
+            id: 7,
+            app: "Chat".into(),
+            aumid: "chat".into(),
+            title: "Ana".into(),
+            body: String::new(),
+            at: 0,
+            face: None,
+            lasts: Default::default(),
+            later: Default::default(),
+            said: vec![],
+            offer: Default::default(),
+        }];
+        let (told, kept) = (Act::Open(What::Menu(Menu::Told(7))), Act::Open(What::Menu(Menu::Stash(3))));
+        assert!(matches!(middle(&st, None, &Act::NoteOpen(7), &told), Some(Act::NotesDismiss(_))));
+        assert!(matches!(middle(&st, None, &Act::StashCopy(3), &kept), Some(Act::StashDelete(3))));
+        // Neither a button of theirs, nor the same words in a menu, nor the bar.
+        assert!(middle(&st, None, &Act::NoteAnswer(7, "Yes".into()), &told).is_none());
+        assert!(middle(&st, None, &Act::StashCopy(3), &Act::None).is_none());
+        assert!(middle(&st, Some(&What::Island(Island::Notes)), &Act::None, &Act::None).is_none());
     }
 
     #[test]

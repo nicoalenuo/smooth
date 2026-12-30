@@ -72,6 +72,8 @@ and values for screen readers, and no movement when Windows is told to show no a
 | <kbd>Win</kbd>+<kbd>B</kbd> | focus the first notification-area icon in quick settings. Use the arrows to choose one and <kbd>Shift</kbd>+<kbd>F10</kbd> or the Menu key to open its menu |
 | click on an app | open it, bring it forward or put it away; with several windows, small pictures of them to choose from |
 | middle click on an app | new window |
+| middle click on a notification, or on something in the stash | away with it, the same as its cross |
+| wheel over a slider for the sound or the brightness | a little more or less |
 | drag a window's preview | move the window there, also to another screen; <kbd>Esc</kbd> puts it back |
 | right click | menu of what is under the pointer, or of the panel it is on: its settings in Windows and what can be done with it; <kbd>Shift</kbd>+right click on a notification-area icon to pin it, unpin it or end its program |
 
