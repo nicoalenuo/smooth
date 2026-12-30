@@ -8,7 +8,7 @@ use smooth_core::config::Card;
 use smooth_core::date::{countdown, exact, minutes};
 use smooth_core::i18n::{capital, long_date, month, tr, weekday_short};
 use smooth_core::{rect, Rect};
-use space::{KEY, NEXT, OUT, PAD, PART, ROW, SMALL};
+use space::{KEY, NEXT, PAD, PART, ROW, SMALL};
 
 const W: f32 = space::WIDE;
 /// Where the rows are, from side to side.
@@ -21,8 +21,8 @@ const NAMES: f32 = space::BUTTON + 6.0;
 const MONTH: f32 = 34.0;
 /// Someone who uses the microphone or the camera.
 const USE: f32 = space::LINE;
-/// How full the phone is, above its notifications.
-const CHARGE: f32 = 64.0;
+/// How full the phone is, above its notifications, or the PC.
+pub(super) const CHARGE: f32 = 64.0;
 /// A week of the calendar, and the light on one of its days.
 const DAY: f32 = 40.0;
 const DAY_LIT: f32 = 36.0;
@@ -179,7 +179,7 @@ pub(super) fn in_use(ui: &mut Ui, a: &mut Rect, room: f32) {
         let (glyph, color) = if muted { (g::MIC_OFF, ui.c.bad) } else { (glyph, color) };
         ui.glyph(glyph, sign, space::GLYPH, color);
         if mutes {
-            let b = ui.button(end.center(wide, space::SMALL), None, says, Kind::Normal, Act::MuteMicrophone(!muted));
+            let b = ui.button(end.center(wide, space::BUTTON), None, says, Kind::Normal, Act::MuteMicrophone(!muted));
             (b.label, b.role) = (tr("Mute microphone").into(), Role::Toggle(muted));
         }
     }
@@ -204,7 +204,8 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     head.h = space::BUTTON;
     let rows = rows(st, on);
     if rows > 0 {
-        clear(ui, &mut head, whose(st, on).map_or(Act::StashClear, Act::NotesClear));
+        ui.row_key(&mut head, g::DELETE, tr("Clear everything"), whose(st, on).map_or(Act::StashClear, Act::NotesClear));
+        head.cut_right(NEXT);
     }
     let all = tabs(st);
     if all.len() > 1 {
@@ -238,15 +239,6 @@ fn lists(ui: &mut Ui, mut a: Rect) {
     } else {
         ui.out.body = Some((list, whole_list(st, ui.p.shared(), on)));
     }
-}
-
-/// The way to empty a list, at the end of its head.
-fn clear(ui: &mut Ui, head: &mut Rect, act: Act) {
-    let label = tr("Clear everything");
-    let r = head.cut_right(ui.p.measure(label, font::SMALL, 400).ceil() + 1.0);
-    ui.right(label, r, font::SMALL, 400, ui.c.dim);
-    ui.spot(r.center(r.w + 2.0 * NEXT, SMALL), label, space::ROUND, act);
-    head.cut_right(2.0 * NEXT);
 }
 
 /// How tall they are, or what is said when there are none.
@@ -297,7 +289,7 @@ pub fn draw_notes(ui: &mut Ui) {
     let mut head = ui.head(&mut a, title, None);
     ui.gear(&mut head, tr("Settings"), Act::Open(What::Settings(Page::Alerts)));
     if st.unread(whose) > 0 {
-        clear(ui, &mut head, Act::NotesClear(whose));
+        ui.head_key(&mut head, g::DELETE, tr("Clear everything"), Act::NotesClear(whose));
     }
     if shared {
         ui.tabs(head, &both.map(|w| (notes_name(st, w), w == whose, Act::NotesTab(w))));
@@ -347,13 +339,15 @@ pub(super) fn timers(ui: &mut Ui, mut r: Rect) {
     }
     let mut a = r.cut_top(space::BUTTON).inset(ROW, 0.0);
     if !st.timers.iter().any(|t| t.focus) {
-        let s = ui.button(a.cut_right(84.0), Some(g::FOCUS), &format!("{FOCUS} min"), Kind::Normal, Act::Focus);
+        let says = format!("{FOCUS} min");
+        let s = ui.button(a.cut_right(ui.wide(Some(g::FOCUS), &says)), Some(g::FOCUS), &says, Kind::Normal, Act::Focus);
         s.label = format!("{} {FOCUS} min", tr("Do not disturb"));
         s.tip = Some(tr("Do not disturb").into());
         a.cut_right(NEXT);
     }
     for n in [15, 5] {
-        ui.button(a.cut_right(if n > 9 { 62.0 } else { 55.0 }), None, &format!("{n} min"), Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} min", tr("Timer"));
+        let says = format!("{n} min");
+        ui.button(a.cut_right(ui.wide(None, &says)), None, &says, Kind::Normal, Act::Timer(n * 60)).label = format!("{} {n} min", tr("Timer"));
         a.cut_right(NEXT);
     }
     ui.field(a, Field::Timer, tr("Timer: 10 min"), Some(g::TIMER), font::BODY);
@@ -366,12 +360,12 @@ fn rows(st: &State, t: Tab) -> usize {
     whose(st, t).map_or(st.stash.items.len(), |w| st.note_rows(w).len())
 }
 /// Who sent a notification, and how many more there are.
-const FACE: f32 = 32.0;
+pub(super) const FACE: f32 = 32.0;
 /// How tall a notification is that has one line of text below its title, and one more of those lines.
 const NOTE: f32 = 60.0;
 const TEXT: f32 = 19.0;
-/// The button for the older messages of a chat, with what is empty above it.
-const FOLD: f32 = space::SMALL + 6.0;
+/// How tall the button for the older messages of a chat is, next to when the last one came.
+const FOLD: f32 = space::SIGN;
 /// How many messages of a chat are in the list at once.
 const LAST: usize = 3;
 /// What a row of the list says below its title, each with how tall it is: a single message in one line or two, those of a chat
@@ -405,22 +399,33 @@ fn message(st: &State, sh: &Shared, row: &[&smooth_platform::notify::Note]) -> M
         let one = |s: &str| s.replace('\n', " ");
         lines[more..].iter().map(|s| (one(s), if high(&one(s)) > TEXT + 3.0 { most } else { TEXT })).collect()
     };
-    let tall = NOTE - TEXT + lines.iter().map(|l| l.1).sum::<f32>() + if folds { FOLD } else { 0.0 };
+    let tall = NOTE - TEXT + lines.iter().map(|l| l.1).sum::<f32>();
     Message { lines, more, folds, tall }
 }
-/// When something came, or how to get rid of it while the pointer is on its row. That is always there for whoever cannot
-/// point. Cuts its place off the end of `r`.
-fn since(ui: &mut Ui, r: &mut Rect, at: i64, on: bool, label: &str, act: Act) {
-    let ago = ago(ui.st, at);
-    let wide = (ui.p.measure(&ago, font::SMALL, 400).ceil() + 1.0).max(KEY - OUT);
-    let q = r.cut_right(wide);
-    let key = rect(q.right() + OUT - KEY, q.cy() - KEY / 2.0, KEY, KEY);
-    if on {
-        ui.icon_button(key, g::CLOSE, label, act);
-    } else {
-        ui.right(&ago, q, font::SMALL, 400, ui.c.dim);
-        ui.spot(key, label, space::ROUND, act).tip = Some(label.into());
+/// How to get rid of something, always at the end of its row, and before that when it came. Cuts their places off the end of `r`.
+fn since(ui: &mut Ui, r: &mut Rect, at: i64, label: &str, act: Act, fold: Option<(usize, bool, Act)>) {
+    ui.row_key(r, g::CLOSE, label, act);
+    r.cut_right(NEXT);
+    if let Some((more, open, act)) = fold {
+        // It stays where it is, so that the same place folds again what it has unfolded.
+        let count = if more > 0 && !open { format!("+{more}") } else { String::new() };
+        let says = match more {
+            _ if open => tr("Show less").to_string(),
+            0 => tr("Show more").to_string(),
+            n => format!("{n} {}", tr("more")),
+        };
+        let wide = if count.is_empty() { 0.0 } else { ui.p.measure(&count, font::SMALL, 600).ceil() + 5.0 };
+        let mut b = r.cut_right(wide + space::MINOR + 2.0 * NEXT).center(wide + space::MINOR + 2.0 * NEXT, FOLD);
+        ui.p.fill(b, FOLD / 2.0, ui.c.track);
+        let s = ui.spot(b, &says, FOLD / 2.0, act);
+        (s.role, s.tip) = (Role::Toggle(open), Some(says));
+        b = b.inset(NEXT, 0.0);
+        ui.text(&count, b.cut_left(wide), font::SMALL, 600, ui.c.text);
+        ui.glyph(if open { g::UP } else { g::DOWN }, b, space::MINOR, ui.c.text);
+        r.cut_right(NEXT);
     }
+    let ago = ago(ui.st, at);
+    ui.right(&ago, r.cut_right(ui.p.measure(&ago, font::SMALL, 400).ceil() + 1.0), font::SMALL, 400, ui.c.dim);
     r.cut_right(NEXT);
 }
 /// How much taller it is for what can be done with it.
@@ -456,7 +461,7 @@ pub fn body(ui: &mut Ui) {
                 super::clips::tile(ui, i, sign.center(FACE, FACE));
                 let menu = Menu::Stash(i.id);
                 let from = ui.out.spots.len();
-                since(ui, &mut end, i.at, st.pointed.as_ref() == Some(&menu), tr("Delete"), Act::StashDelete(i.id));
+                since(ui, &mut end, i.at, tr("Delete"), Act::StashDelete(i.id), None);
                 ui.about(from, menu);
                 if i.pinned {
                     ui.glyph(g::PIN, end.cut_right(20.0), space::MINOR, c.dim);
@@ -484,22 +489,13 @@ pub(super) fn notes(ui: &mut Ui, whose: Whose) {
         let (mut top, from, menu) = (r.cut_top(20.0), chat(n), Menu::Told(n.id));
         // Its cross is for all of the chat.
         let (label, act) = if row.len() > 1 { (tr("Dismiss all"), Act::NotesDismiss(from.clone())) } else { (tr("Dismiss"), Act::NoteDismiss(n.id)) };
-        since(ui, &mut top, n.at, st.pointed.as_ref() == Some(&menu), label, act);
+        let fold = m.folds.then(|| (m.more, st.unfolded.contains(&from), Act::NotesFold(from)));
+        since(ui, &mut top, n.at, label, act, fold);
         if n.from_phone() && whose != Whose::Phone {
             ui.glyph(g::PHONE, top.cut_right(space::MINOR), space::MINOR, c.dim);
             top.cut_right(NEXT);
         }
         ui.text(&n.title, top, font::BODY, 600, c.text);
-        if m.folds {
-            let open = st.unfolded.contains(&from);
-            let says = match m.more {
-                _ if open => tr("Show less").to_string(),
-                0 => tr("Show more").to_string(),
-                n => format!("{n} {}", tr("more")),
-            };
-            let b = ui.button(r.cut_bottom(FOLD).cut_bottom(space::SMALL), None, &says, Kind::Normal, Act::NotesFold(from));
-            (b.label, b.role) = (format!("{}: {says}", n.title), Role::Toggle(open));
-        }
         ui.about(first, menu);
         for (line, tall) in &m.lines {
             let r = r.cut_top(*tall);
@@ -526,7 +522,8 @@ fn calendar(ui: &mut Ui, mut a: Rect) {
         }
     }
     if st.day != today {
-        ui.button(head.cut_right(68.0).center(64.0, SMALL), None, tr("Today"), Kind::Normal, Act::Day(today));
+        let wide = ui.wide(None, tr("Today"));
+        ui.button(head.cut_right(wide).center(wide, SMALL), None, tr("Today"), Kind::Normal, Act::Day(today));
     }
     // The year only when it is another one.
     let title = if st.day.y == today.y { month(st.day.m).to_string() } else { format!("{} {}", month(st.day.m), st.day.y) };
@@ -585,7 +582,7 @@ fn unfolded_messages_are_there_in_full() {
     assert!(!short.folds && short.tall == NOTE);
     n.body = "A lot to say. ".repeat(40);
     let folded = message(&st, &sh, &[&n]);
-    assert!(folded.folds && folded.more == 0 && folded.tall == NOTE + TEXT + FOLD, "two lines of it");
+    assert!(folded.folds && folded.more == 0 && folded.tall == NOTE + TEXT, "two lines of it");
     st.unfolded.insert(chat(&n));
     assert!(message(&st, &sh, &[&n]).tall > folded.tall + 5.0 * TEXT);
     n.said = (0..40).map(|k| format!("{k}")).collect();

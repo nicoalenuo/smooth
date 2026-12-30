@@ -70,10 +70,11 @@ fn player(ui: &mut Ui, r: Rect, p: &Player, t: &Track) {
             ui.picture(&IconRef::App(app.into()), cover.center(44.0, 44.0));
         }
     }
-    a.cut_left(14.0);
+    a.cut_left(space::AFTER);
     let mut top = a.cut_top(40.0);
     // Whose it is.
-    ui.picture(&IconRef::App(app.into()), top.cut_right(28.0).center(20.0, 20.0));
+    ui.picture(&IconRef::App(app.into()), top.cut_right(20.0).center(20.0, 20.0));
+    top.cut_right(space::NEXT);
     let name = st.app_name(app);
     let title = if t.title.is_empty() { &name } else { &t.title };
     if t.artist.is_empty() {

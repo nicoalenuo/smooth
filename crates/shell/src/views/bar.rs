@@ -1,4 +1,5 @@
 //! The bar: the islands and the pill at rest.
+use super::home::FACE;
 use crate::state::*;
 use crate::ui::*;
 use smooth_compose::painter::Shared;
@@ -27,7 +28,9 @@ const END: f32 = 6.0;
 const EDGE: f32 = 15.0;
 /// From a sign or a ring to the number that says how much of it there is. The two are one thing, so it is less than to words.
 const NUMBER: f32 = 7.0;
-/// What is before a "+2" for those that have no room.
+/// How large a picture or a ring is on the bar.
+const PICTURE: f32 = 28.0;
+/// What is before a "+2" for those that have no room, and before a button.
 const MORE: f32 = 6.0;
 /// How large the sign is with which the pill begins.
 const SIGN: f32 = space::GLYPH;
@@ -38,7 +41,7 @@ const AROUND: f32 = 14.0;
 /// How wide it is at least when it can be answered.
 const REPLY: f32 = 360.0;
 /// How tall a notification is, without its buttons.
-const TOAST: f32 = 62.0;
+const TOAST: f32 = TALL;
 /// The sprite of the mark, among those of the apps.
 const START: &str = "start:";
 /// The picture of what has just happened, such as a screenshot.
@@ -356,7 +359,7 @@ pub fn speed(v: f64) -> String {
 fn load(f: &mut Flow, name: &str, v: f32) {
     let c = f.c;
     f.text(name, font::BODY, 400, c.dim);
-    f.gap(6.0);
+    f.gap(NUMBER);
     f.sized(&percent(v), "88%", font::BODY, 600, load_color(&c, v));
 }
 
@@ -527,7 +530,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 // As wide as its digits can be, but no wider in the hours that have only one.
                 let time = st.clock(minutes(st.now));
                 f.sized(&time, &time.replace(|c: char| c.is_ascii_digit(), "0"), font::BODY, 600, c.text);
-                f.gap(7.0);
+                f.gap(NUMBER);
                 f.text(&format!("{} {}", weekday_short(day.weekday()), day.d), font::BODY, 400, c.dim);
                 if let Some(n) = kept {
                     // With its sign, or it would be taken for that of the notifications.
@@ -556,7 +559,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             let s = &st.stats;
             for (name, v) in [("CPU", s.cpu), ("RAM", memory(s))] {
                 load(f, name, v);
-                f.gap(14.0);
+                f.gap(space::AFTER);
             }
             let d = st.stats.disks.first().cloned().unwrap_or_default();
             let name = format!("{}:", d.letter);
@@ -564,7 +567,7 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
                 DiskShows::Free => {
                     let v = if d.total > 0 { 1.0 - d.free as f32 / d.total as f32 } else { 0.0 };
                     f.text(&name, font::BODY, 400, c.dim);
-                    f.gap(6.0);
+                    f.gap(NUMBER);
                     f.text(&bytes(d.free), font::BODY, 600, load_color(&c, v));
                 }
                 DiskShows::Activity => load(f, &name, d.busy),
@@ -573,9 +576,9 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
         Island::Network => {
             for (glyph, v) in [('↓', st.stats.down), ('↑', st.stats.up)] {
                 f.text(&glyph.to_string(), font::BODY, 400, c.dim);
-                f.gap(4.0);
+                f.gap(NUMBER);
                 f.sized(&speed(v), "88.8 MB/s", font::BODY, 600, c.text);
-                f.gap(if glyph == '↓' { 8.0 } else { 0.0 });
+                f.gap(if glyph == '↓' { space::AFTER } else { 0.0 });
             }
         }
         Island::Ai => {
@@ -596,19 +599,19 @@ fn island(f: &mut Flow, st: &State, ctx: Ctx, i: Island) {
             for (p, w) in on_bar(st) {
                 let v = w.used / 100.0;
                 let shown = cfg.shown(v);
-                f.gap(if any { 12.0 } else { 0.0 });
+                f.gap(if any { space::AFTER } else { 0.0 });
                 any = true;
                 f.add(20.0, |ui, r| ui.p.ring(r.cx(), r.cy(), 8.5, 3.0, shown, load_color(&c, v), load_track(&c, v)));
-                f.gap(7.0);
+                f.gap(NUMBER);
                 if cfg.detail == Detail::Names {
                     f.text(&p.name, font::SMALL, 400, c.dim);
-                    f.gap(5.0);
+                    f.gap(NUMBER);
                 }
                 f.sized(&percent(shown), "88%", font::BODY, 600, c.text);
             }
             if !any {
                 f.icon(g::BOLT, SIGN, c.dim);
-                f.gap(7.0);
+                f.gap(NUMBER);
                 f.text(tr("AI limits"), font::SMALL, 400, c.dim);
             }
         }
@@ -738,7 +741,7 @@ fn round(ui: &mut Ui, r: Rect, i: Island) {
             count(ui, &format!("+{}", all.len()));
             true
         }) => {}
-        Island::Music => cover(ui, r.center(26.0, 26.0)),
+        Island::Music => cover(ui, r.center(PICTURE, PICTURE)),
         Island::InUse => listeners(ui, r),
         Island::Timer => {
             if let Some(t) = st.timer() {
@@ -809,17 +812,17 @@ fn batteries(f: &mut Flow, st: &State) {
     let c = f.c;
     for (n, (d, b)) in st.charged().enumerate() {
         if n == 0 {
-            f.lead(28.0);
+            f.lead(PICTURE);
         } else {
             f.gap(NUMBER);
         }
-        f.add(28.0, |ui, r| {
+        f.add(PICTURE, |ui, r| {
             ui.ring(r, b as f32 / 100.0, charge_color(&c, b, d.charging));
             ui.glyph(device_glyph(d), r, space::MINOR, c.text);
         });
     }
     if f.x > 0.0 {
-        f.lead(28.0);
+        f.lead(PICTURE);
     }
 }
 /// What is being copied, downloaded or the like: how far the first is, whose it is, and how many more there are. When nobody
@@ -827,8 +830,8 @@ fn batteries(f: &mut Flow, st: &State) {
 fn work(f: &mut Flow, st: &State) {
     let (c, all) = (f.c, st.works());
     let Some(first) = all.first() else { return };
-    f.lead(28.0);
-    f.add(28.0, |ui, r| gauge(ui, r, first));
+    f.lead(PICTURE);
+    f.add(PICTURE, |ui, r| gauge(ui, r, first));
     f.gap(NUMBER);
     let quiet = match first.at {
         Some(v) => {
@@ -841,7 +844,7 @@ fn work(f: &mut Flow, st: &State) {
         }
     };
     if !quiet.is_empty() {
-        f.gap(8.0);
+        f.gap(NUMBER);
         let w = f.sh.measure(quiet, font::SMALL, 400, None).0.min(130.0).ceil() + 1.0;
         f.add(w, |ui, r| ui.text(quiet, r, font::SMALL, 400, c.dim));
     }
@@ -917,8 +920,8 @@ pub fn timer_color(c: &Palette, t: &Timer) -> Color {
 fn timer(f: &mut Flow, st: &State) {
     let (c, Some(t)) = (f.c, st.timer()) else { return };
     let left = t.left().as_secs_f32();
-    f.lead(28.0);
-    f.add(28.0, |ui, r| dial(ui, r, t));
+    f.lead(PICTURE);
+    f.add(PICTURE, |ui, r| dial(ui, r, t));
     f.gap(NUMBER);
     // The room of as many digits as there are now, so that what follows stays close.
     let now = countdown(left.ceil() as i64);
@@ -927,7 +930,7 @@ fn timer(f: &mut Flow, st: &State) {
         f.gap(MORE);
         f.text(&format!("+{}", st.timers.len() - 1), font::SMALL, 600, c.dim);
     }
-    f.gap(6.0);
+    f.gap(MORE);
     f.add(space::KEY, |ui, r| {
         let (gl, l) = if t.paused.is_some() { (g::PLAY, tr("Resume")) } else { (g::PAUSE, tr("Pause")) };
         ui.icon_button(r.center(space::KEY, space::KEY), gl, l, Act::TimerPause(t.id)).glow = Some(space::KEY / 2.0);
@@ -935,8 +938,7 @@ fn timer(f: &mut Flow, st: &State) {
     f.lead(space::KEY);
 }
 
-/// How large the cover of the song is, and those of the other players, the nearest first.
-const COVER: f32 = 28.0;
+/// How large the covers of the other players are, the nearest first.
 const BEHIND: [f32; 2] = [24.0, 20.0];
 /// A cover hides the one `behind` it, if there is any, though it may be a see-through icon. A dark edge keeps them apart.
 fn on_top(ui: &mut Ui, q: Rect, behind: Option<&f32>) {
@@ -959,8 +961,8 @@ fn music(f: &mut Flow, st: &State) -> bool {
     let others = super::music::others(st);
     let more = others.len().min(BEHIND.len());
     let behind = &BEHIND[..more];
-    f.add(COVER + more as f32 * PEEK, |ui, r| {
-        let main = rect(r.x, r.cy() - COVER / 2.0, COVER, COVER);
+    f.add(PICTURE + more as f32 * PEEK, |ui, r| {
+        let main = rect(r.x, r.cy() - PICTURE / 2.0, PICTURE, PICTURE);
         for (n, (p, t)) in others[..more].iter().enumerate().rev() {
             let side = behind[n];
             let q = rect(main.right() + (n + 1) as f32 * PEEK - side, main.cy() - side / 2.0, side, side);
@@ -986,7 +988,7 @@ fn music(f: &mut Flow, st: &State) -> bool {
     f.gap(space::GAP);
     let whole = f.sh.measure(&t.title, font::BODY, 600, None).0.max(f.sh.measure(&t.artist, font::SMALL, 400, None).0).ceil() + 2.0;
     // The bars, the button and what is around them.
-    let after = 12.0 + 26.0 + 6.0 + space::KEY + (f.h - space::KEY) / 2.0;
+    let after = space::AFTER + 26.0 + MORE + space::KEY + (f.h - space::KEY) / 2.0;
     let room = LONGEST - f.x - after;
     f.add(whole.min(room), |ui, r| {
         let (top, below) = if t.artist.is_empty() { (r, None) } else { (lines(r).0, Some(lines(r).1)) };
@@ -1001,9 +1003,9 @@ fn music(f: &mut Flow, st: &State) -> bool {
             ui.text(&t.artist, below, font::SMALL, 400, c.dim);
         }
     });
-    f.gap(12.0);
+    f.gap(space::AFTER);
     f.add(26.0, |ui, r| ui.out.wave = Some((r.center(26.0, 20.0), music_color(st))));
-    f.gap(6.0);
+    f.gap(MORE);
     f.add(space::KEY, |ui, r| {
         let (gl, l) = if t.playing { (g::PAUSE, tr("Pause")) } else { (g::PLAY, tr("Play")) };
         ui.icon_button(r.center(space::KEY, space::KEY), gl, l, Act::Media(smooth_platform::media::Cmd::Toggle)).glow = Some(space::KEY / 2.0);
@@ -1023,8 +1025,8 @@ fn volume(f: &mut Flow, st: &State) {
     let number = f.sh.measure("100%", font::BODY, 600, None).0.ceil() + 1.0;
     match &st.volume_of {
         Some((id, _)) => {
-            f.lead(20.0);
-            f.add(20.0, |ui, r| ui.picture(&IconRef::App(id.clone()), r.center(20.0, 20.0)));
+            f.lead(PICTURE);
+            f.add(PICTURE, |ui, r| ui.picture(&IconRef::App(id.clone()), r.center(24.0, 24.0)));
         }
         None => {
             f.lead(SIGN);
@@ -1047,10 +1049,10 @@ fn note(f: &mut Flow, t: &Toast) {
     let offer = &n.offer;
     let buttons = &offer.buttons;
     f.h = TOAST;
-    f.lead(32.0);
-    f.add(32.0, |ui, r| match smooth_core::color::Color::parse(&n.body) {
-        _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(34.0, 34.0)),
-        Some(picked) => ui.p.fill(r.center(30.0, 30.0), 30.0 * space::ICON, picked),
+    f.lead(FACE);
+    f.add(FACE, |ui, r| match smooth_core::color::Color::parse(&n.body) {
+        _ if !n.aumid.is_empty() || n.face.is_some() => ui.sender(n, r.center(FACE, FACE)),
+        Some(picked) => ui.p.fill(r.center(FACE, FACE), FACE * space::ICON, picked),
         None if n.app == smooth_core::APP => super::welcome::mark(ui, r.center(26.0, 26.0)),
         None => ui.glyph(g::BELL, r, space::MAJOR, c.dim),
     });
@@ -1067,11 +1069,13 @@ fn note(f: &mut Flow, t: &Toast) {
     let (before, after) = (space::NEXT, AROUND - space::OUT);
     let w = w.max(all - f.x - before - space::KEY - after);
     f.add(w, |ui, r| {
-        ui.text(if n.title.is_empty() { &n.app } else { &n.title }, rect(r.x, 11.0, r.w, 20.0), font::BODY, 600, c.text);
+        let (top, mut below) = lines(r);
+        ui.text(if n.title.is_empty() { &n.app } else { &n.title }, top, font::BODY, 600, c.text);
         if sign > 0.0 {
-            ui.glyph(g::PHONE, rect(r.x, 31.0, space::MINOR, 18.0), space::MINOR, c.dim);
+            ui.glyph(g::PHONE, below.cut_left(space::MINOR), space::MINOR, c.dim);
+            below.cut_left(sign - space::MINOR);
         }
-        ui.text(if body.is_empty() { &n.app } else { &body }, rect(r.x + sign, 31.0, r.w - sign, 18.0), font::SMALL, 400, c.dim);
+        ui.text(if body.is_empty() { &n.app } else { &body }, below, font::SMALL, 400, c.dim);
     });
     f.gap(before);
     f.add(space::KEY, |ui, r| {

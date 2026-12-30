@@ -369,7 +369,6 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             }
             if name == "notes-open" {
                 st.unfolded.insert(chat(&st.notes[0]));
-                st.pointed = Some(Menu::Told(st.notes[0].id));
             }
             What::Home
         }

@@ -71,8 +71,6 @@ pub mod space {
     pub const HEAD: f32 = 32.0;
     /// How tall a row of a list is, whether it has a second line or not.
     pub const LINE: f32 = 48.0;
-    /// The same where there is one line of text and no picture.
-    pub const CHOICE: f32 = 36.0;
     /// Between two tabs.
     pub const TAB: f32 = 18.0;
     /// Between a row and the light behind it, so that those of two neighbours do not touch.
@@ -123,6 +121,7 @@ pub mod g {
     pub const RIGHT: char = '\u{E76C}';
     pub const LEFT: char = '\u{E76B}';
     pub const DOWN: char = '\u{E70D}';
+    pub const UP: char = '\u{E70E}';
     pub const BACK: char = '\u{E72B}';
     pub const FOLDER: char = '\u{E8B7}';
     pub const FILE: char = '\u{E8A5}';
@@ -487,8 +486,10 @@ impl<'a, 'p> Ui<'a, 'p> {
     /// The same at the end of a row. It ends where everything else does, not the invisible button around it. Cuts its place off
     /// the end of `r`.
     pub fn row_key(&mut self, r: &mut Rect, glyph: char, label: &str, act: Act) -> &mut Spot {
-        let key = rect(r.right() + space::OUT - space::KEY, r.cy() - space::KEY / 2.0, space::KEY, space::KEY);
-        r.cut_right(space::KEY - space::OUT);
+        // A cross and the dots are narrower than the other signs.
+        let out = if matches!(glyph, g::CLOSE | g::MORE) { space::OUT } else { space::slack(space::KEY, space::GLYPH) };
+        let key = rect(r.right() + out - space::KEY, r.cy() - space::KEY / 2.0, space::KEY, space::KEY);
+        r.cut_right(space::KEY - out);
         self.icon_button(key, glyph, label, act)
     }
     /// How wide a button is that says this.

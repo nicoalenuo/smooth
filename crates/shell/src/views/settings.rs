@@ -63,7 +63,7 @@ pub fn draw(ui: &mut Ui, p: Page) {
     a.cut_top(space::GAP);
     // Measure the page by laying it out without painting.
     let h = {
-        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true, first: true };
+        let mut l = List { ui, a: rect(0.0, 0.0, a.w, 1e5), dry: true };
         rows(&mut l, p);
         1e5 - l.a.h
     };
@@ -72,15 +72,13 @@ pub fn draw(ui: &mut Ui, p: Page) {
 
 pub fn body(ui: &mut Ui, p: Page) {
     let a = ui.p.area();
-    rows(&mut List { ui, a, dry: false, first: true }, p);
+    rows(&mut List { ui, a, dry: false }, p);
 }
 
 struct List<'u, 'a, 'p> {
     ui: &'u mut Ui<'a, 'p>,
     a: Rect,
     dry: bool,
-    /// The next row is the first of its group: no line above it.
-    first: bool,
 }
 
 type Pick<'x> = (&'x str, bool, Change);
@@ -88,26 +86,18 @@ type Pick<'x> = (&'x str, bool, Change);
 impl List<'_, '_, '_> {
     fn section(&mut self, s: &str) {
         self.a.cut_top(if self.a.y > 0.0 { space::GAP } else { 0.0 });
-        self.first = true;
-        let r = self.a.cut_top(space::LABEL);
-        if !self.dry {
-            self.ui.text(s, r.inset(ROW_PAD, 0.0), font::SMALL, 600, self.ui.c.dim);
+        if self.dry {
+            self.a.cut_top(space::LABEL);
+        } else {
+            self.ui.label(&mut self.a, s);
         }
-    }
-    /// The place for the next row, below a line if there is another one above.
-    fn place(&mut self, h: f32) -> Rect {
-        let r = self.a.cut_top(h);
-        if !std::mem::take(&mut self.first) && !self.dry {
-            self.ui.p.fill(rect(r.x + ROW_PAD, r.y, r.w - 2.0 * ROW_PAD, 1.0), 0.0, self.ui.c.line);
-        }
-        r.inset(0.0, space::APART)
     }
     /// Inline controls use the padded content area. A switch uses the entire row.
     fn row(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
         self.line(title, sub, ctl).map(|r| r.inset(ROW_PAD, 0.0))
     }
     fn line(&mut self, title: &str, sub: &str, ctl: f32) -> Option<Rect> {
-        let r = self.place(space::LINE);
+        let r = Ui::next_row(&mut self.a);
         if self.dry {
             return None;
         }
@@ -152,7 +142,7 @@ impl List<'_, '_, '_> {
     }
     /// An island. What is on the bar can be dragged to another place, and what need not be there has a switch.
     fn island(&mut self, i: Island, on: bool) {
-        let r = self.place(space::LINE);
+        let r = Ui::next_row(&mut self.a);
         if self.dry {
             return;
         }
@@ -177,7 +167,7 @@ impl List<'_, '_, '_> {
     }
     /// A tray icon, and whether it is on the bar.
     fn tray(&mut self, i: usize) {
-        let r = self.place(space::LINE);
+        let r = Ui::next_row(&mut self.a);
         if self.dry {
             return;
         }
@@ -190,7 +180,6 @@ impl List<'_, '_, '_> {
         ui.picture(&IconRef::File(format!("tray:{i}")), sign.center(16.0, 16.0));
     }
     fn note(&mut self, s: &str) {
-        self.first = true;
         let w = self.a.w - 2.0 * ROW_PAD;
         let h = self.ui.p.shared().measure(s, font::SMALL, 400, Some(w)).1;
         let r = self.a.cut_top(h + 12.0);

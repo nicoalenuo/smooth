@@ -585,8 +585,6 @@ pub struct State {
     pub catching: Option<Catch>,
     /// Something is being dragged somewhere, so the pill feels it from afar.
     pub carried: bool,
-    /// What the row under the pointer is about. Only that one shows how to get rid of it.
-    pub pointed: Option<Menu>,
     pub drafts: BTreeMap<Field, TextBox>,
     pub field: Option<Field>,
     pub results: Vec<Hit>,
@@ -688,7 +686,6 @@ impl State {
             month: false,
             catching: None,
             carried: false,
-            pointed: None,
             drafts: Default::default(),
             field: None,
             results: vec![],

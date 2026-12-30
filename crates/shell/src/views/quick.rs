@@ -127,7 +127,7 @@ fn hidden(st: &State) -> bool {
 fn nothing(st: &State, q: Quick) -> f32 {
     NOTHING + if q == Quick::Wifi && hidden(st) { 26.0 } else { 0.0 }
 }
-const BATTERY: f32 = 64.0;
+const BATTERY: f32 = super::home::CHARGE;
 
 pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
     let (above, below) = slack(st, q);
@@ -146,7 +146,7 @@ pub fn size(st: &State, ctx: Ctx, q: Quick) -> (f32, f32) {
         Quick::Power => {
             let battery = st.battery.as_ref().map(|_| BATTERY);
             let mode = st.mode.map(|_| space::BUTTON);
-            let plans = (!plans(st).is_empty()).then_some(space::LABEL + st.plans.len() as f32 * space::CHOICE);
+            let plans = (!plans(st).is_empty()).then_some(space::LABEL + st.plans.len() as f32 * space::LINE);
             // There is a gap after each of them but the last.
             whole + HEAD - GAP + [battery, mode, plans].iter().flatten().map(|h| h + GAP).sum::<f32>()
         }
@@ -425,7 +425,7 @@ fn power(ui: &mut Ui, mut a: Rect) {
     if !plans(st).is_empty() {
         ui.label(&mut a, tr("Plan"));
         for p in plans(st) {
-            choice(ui, a.cut_top(space::CHOICE).inset(0.0, space::APART), None, &p.name, p.active, Act::Plan(p.id));
+            choice(ui, Ui::next_row(&mut a), None, &p.name, p.active, Act::Plan(p.id));
         }
     }
 }
@@ -536,13 +536,13 @@ fn ends(st: &State) -> impl Iterator<Item = End<'_>> {
     all.into_iter().filter(|e| !e.2.is_empty())
 }
 fn sound_height(st: &State) -> f32 {
-    ends(st).map(|e| space::LABEL + e.2.len() as f32 * space::CHOICE + GAP).sum::<f32>() + space::LABEL + session_height(st)
+    ends(st).map(|e| space::LABEL + e.2.len() as f32 * space::LINE + GAP).sum::<f32>() + space::LABEL + session_height(st)
 }
 fn sound(ui: &mut Ui, mut a: Rect) {
     for (name, glyph, devices, used, act) in ends(ui.st) {
         ui.label(&mut a, name);
         for d in devices {
-            choice(ui, a.cut_top(space::CHOICE).inset(0.0, space::APART), Some(glyph), &d.name, d.id == used, act(d.id.clone()));
+            choice(ui, Ui::next_row(&mut a), Some(glyph), &d.name, d.id == used, act(d.id.clone()));
         }
         a.cut_top(GAP);
     }
@@ -553,7 +553,7 @@ fn session_height(st: &State) -> f32 {
     if st.sound.sessions.is_empty() {
         NOTHING
     } else {
-        st.sound.sessions.len() as f32 * space::CHOICE
+        st.sound.sessions.len() as f32 * space::LINE
     }
 }
 
@@ -565,7 +565,7 @@ fn sessions(ui: &mut Ui, mut a: Rect) {
     // How loud each program is.
     let page = Menu::Page(tr("Sound"), "ms-settings:apps-volume");
     for s in &st.sound.sessions {
-        let all = a.cut_top(space::CHOICE);
+        let all = Ui::next_row(&mut a);
         let mut r = all.inset(space::ROW, 0.0);
         let name = if s.exe.is_empty() { tr("System sounds").to_string() } else { st.app_name(&s.exe) };
         let from = ui.out.spots.len();
@@ -628,9 +628,9 @@ mod tests {
         assert_eq!(session_height(&st), NOTHING);
         let device = |id: &str| Device { id: id.into(), name: id.into() };
         st.sound.inputs = vec![device("a"), device("b")];
-        assert_eq!(size(&st, ctx, Quick::Sound).1, one + space::LABEL + 2.0 * space::CHOICE + GAP);
+        assert_eq!(size(&st, ctx, Quick::Sound).1, one + space::LABEL + 2.0 * space::LINE + GAP);
         st.sound.sessions = vec![smooth_platform::audio::Session { exe: String::new(), volume: 0.5, muted: false, playing: true }; 20];
         assert_eq!(size(&st, ctx, Quick::Sound).1, 620.0);
-        assert_eq!(session_height(&st), 20.0 * space::CHOICE);
+        assert_eq!(session_height(&st), 20.0 * space::LINE);
     }
 }
