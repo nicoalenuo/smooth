@@ -348,6 +348,8 @@ const FACE: f32 = 32.0;
 /// How tall a notification is that has one line of text below its title, and one more of those lines.
 const NOTE: f32 = 60.0;
 const TEXT: f32 = 19.0;
+/// The button for the older messages of a chat, with what is empty above it.
+const FOLD: f32 = space::SMALL + 6.0;
 /// How many messages of a chat are in the list at once.
 const LAST: usize = 3;
 /// What a row of the list says below its title: a single message in one line or two, those of a chat in one each, the
@@ -374,7 +376,7 @@ fn message(st: &State, sh: &Shared, row: &[&smooth_platform::notify::Note]) -> M
         lines.drain(..more);
     }
     let two = lines.len() == 1 && sh.measure(&lines[0], font::BODY, 400, Some(INNER - 2.0 * ROW - FACE - space::AFTER)).1 > 22.0;
-    Message { tall: NOTE + (lines.len() - 1 + two as usize + (more > 0) as usize) as f32 * TEXT, lines, two, more }
+    Message { tall: NOTE + (lines.len() - 1 + two as usize) as f32 * TEXT + if more > 0 { FOLD } else { 0.0 }, lines, two, more }
 }
 /// When something came, or how to get rid of it while the pointer is on its row. That is always there for whoever cannot
 /// point. Cuts its place off the end of `r`.
@@ -462,11 +464,8 @@ pub(super) fn notes(ui: &mut Ui, whose: Whose) {
         if m.more > 0 {
             let open = st.unfolded.contains(&from);
             let says = if open { tr("Show less").to_string() } else { format!("{} {}", m.more, tr("more")) };
-            let q = r.cut_bottom(TEXT);
-            let q = rect(q.x, q.y, ui.p.measure(&says, font::SMALL, 400).ceil() + 1.0, q.h);
-            ui.text(&says, q, font::SMALL, 400, c.dim);
-            let b = ui.spot(q.inset(-6.0, -1.0), &format!("{}: {says}", n.title), space::ROUND, Act::NotesFold(from));
-            b.role = Role::Toggle(open);
+            let b = ui.button(r.cut_bottom(FOLD).cut_bottom(space::SMALL), None, &says, Kind::Normal, Act::NotesFold(from));
+            (b.label, b.role) = (format!("{}: {says}", n.title), Role::Toggle(open));
         }
         ui.about(first, menu);
         for line in &m.lines {
