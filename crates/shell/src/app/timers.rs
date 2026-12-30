@@ -86,11 +86,10 @@ impl App {
         self.cancel(Tick::Second);
         self.dirty |= topic::TIMER;
     }
+    /// Windows turned it on or off. The sign on the bar says so, and nothing else: Windows does it each time a game comes to
+    /// the front or leaves it.
     pub(super) fn quiet_heard(&mut self, on: bool) {
-        let first = !std::mem::replace(&mut self.told.quiet, true);
-        if std::mem::replace(&mut self.st.quiet, on) != on && !first {
-            self.quiet_hint(on);
-        }
+        self.st.quiet = on;
         if !on {
             // Turned off by hand while the timer runs: then that is how it stays.
             self.hush = self.hush.map(|_| false);

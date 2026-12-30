@@ -100,8 +100,6 @@ pub struct Told {
     /// Those that have joined and wait for the pill.
     next: VecDeque<Joined>,
     ended: VecDeque<Ended>,
-    /// Windows has said whether do not disturb is on.
-    pub quiet: bool,
     /// The ids and names of all apps there have been. `None` until the first look.
     apps: Option<HashSet<String>>,
     /// The drive that is being let go of.
@@ -355,7 +353,7 @@ impl App {
             self.after(Tick::Joined, BACK.as_millis() as u64);
         }
     }
-    /// Do not disturb was turned on or off, and not by a timer, which says so itself.
+    /// Do not disturb was turned on or off here, and not by a timer, which says so itself.
     pub fn quiet_hint(&mut self, on: bool) {
         self.hint(if on { g::MOON } else { g::BELL }, tr("Do not disturb"), tr(if on { "On" } else { "Off" }), Act::Toggle(What::Quick(Quick::Main)));
     }
