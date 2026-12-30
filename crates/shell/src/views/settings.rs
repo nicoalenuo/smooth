@@ -220,7 +220,6 @@ pub fn island_name(i: Island) -> &'static str {
         Island::Work => tr("In progress"),
         Island::Drives => tr("USB drives"),
         Island::Notes => tr("Notifications"),
-        Island::Phone => tr("Phone"),
         Island::Apps => tr("Apps"),
         Island::System => tr("System"),
         Island::Network => tr("Network"),

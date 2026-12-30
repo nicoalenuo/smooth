@@ -257,18 +257,30 @@ fn list_of(st: &State, sh: &Shared, whose: Whose) -> f32 {
 fn notes_slack(st: &State, whose: Whose) -> (f32, f32) {
     (space::HEAD_SLACK, if st.unread(whose) == 0 { 0.0 } else { space::UNDER })
 }
-pub fn notes_size(st: &State, sh: &Shared, ctx: Ctx, whose: Whose) -> (f32, f32) {
+pub fn notes_size(st: &State, sh: &Shared, ctx: Ctx) -> (f32, f32) {
+    let whose = st.whose();
     let (above, below) = notes_slack(st, whose);
     (W, (2.0 * PAD + space::HEAD + space::GAP + list_of(st, sh, whose).min(2.0 * LIST) - above - below).min(ctx.h - 90.0))
 }
-pub fn draw_notes(ui: &mut Ui, whose: Whose) {
+pub fn draw_notes(ui: &mut Ui) {
     let st = ui.st;
+    let whose = st.whose();
     let mut a = ui.panel_in(notes_slack(st, whose));
-    let mut head = ui.head(&mut a, if whose == Whose::Phone { tr("Phone") } else { tr("Notifications") }, None);
+    let both = [(tr("Computer"), Whose::Pc), (tr("Phone"), Whose::Phone)].map(|(name, w)| (name, st.unread(w), w));
+    let shared = both.iter().all(|b| b.1 > 0);
+    let title = match whose {
+        _ if shared => "",
+        Whose::Phone => tr("Phone"),
+        _ => tr("Notifications"),
+    };
+    let mut head = ui.head(&mut a, title, None);
     if st.unread(whose) == 0 {
         return ui.empty(a, g::BELL, tr("No notifications"), "");
     }
     clear(ui, &mut head, Act::NotesClear(whose));
+    if shared {
+        ui.tabs(head, &both.map(|(name, n, w)| (format!("{name}  {n}"), w == whose, Act::NotesTab(w))));
+    }
     ui.closes(0.0, head.right());
     ui.out.body = Some((a, list_of(st, ui.p.shared(), whose)));
 }

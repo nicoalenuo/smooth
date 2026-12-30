@@ -125,6 +125,11 @@ impl App {
             Act::NotesDismiss(from) => self.dismiss_from(&from),
             Act::NotesFold(from) => self.fold_notes(from),
             Act::NotesClear(whose) => self.clear_notes(whose),
+            Act::NotesTab(whose) => {
+                self.set_field(None);
+                self.st.notes_tab = whose;
+                self.dirty |= topic::VIEW;
+            }
 
             Act::Day(d) => (self.st.day, self.dirty) = (d, self.dirty | topic::VIEW),
             Act::Month => (self.st.month, self.dirty) = (!self.st.month, self.dirty | topic::VIEW),

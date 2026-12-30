@@ -86,9 +86,10 @@ const FEELS: f32 = 240.0;
 // Whatever is in the middle is within it.
 const _: () = assert!(FEELS / 2.0 + REACH > views::bar::LONGEST / 2.0);
 
-/// How far the pieces in the middle feel each other while they move, and the most of it in pixels: from about 7.5 on Windows
-/// blurs a smaller picture, and the edge of the glass would jump by two pixels on the way there and back.
-const FEEL: f32 = 7.0;
+/// How far the pieces in the middle feel each other while they move: half of the gap between them, as with more of it a circle
+/// next to the pill would be an egg meanwhile. And the most of it in pixels: from about 7.5 on Windows blurs a smaller picture,
+/// and the edge of the glass would jump by two pixels on the way there and back.
+const FEEL: f32 = layout::GAP / 2.0;
 const FEEL_MOST: f32 = 7.0;
 /// How much room they need around them for that: for swinging, and for their shadow.
 const SWAY: f32 = 48.0;
@@ -496,10 +497,10 @@ impl Overlay {
                     }
                     let held = shown.held.is_some_and(|h| h.0 == *i);
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
-                    // Growing swings a little, going back does not.
+                    // Growing swings a little. Going back does not, or a circle would be narrower than it is tall for a moment.
                     let spring = match panel {
                         _ if held => None,
-                        None if r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
+                        _ if matches!(what, What::Island(_)) && r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };
                     s.update(&cx, &what, *r, dirty, spring)?;

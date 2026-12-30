@@ -138,6 +138,7 @@ const VIEWS: &[&str] = &[
     "widget-timer",
     "widget-work",
     "widget-notes",
+    "widget-shared",
     "widget-batteries",
     "widget-ai",
     "pill-music",
@@ -171,6 +172,7 @@ const VIEWS: &[&str] = &[
     "pill-used",
     "pill-notes",
     "pill-phone",
+    "pill-shared",
     "pill-note",
     "batteries",
     "crowd",
@@ -330,6 +332,10 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
             st.notes[0].id = smooth_core::phone::FIRST;
             (st.phone, st.tab) = (Some(("Galaxy".into(), (64, true))), Tab::Phone);
             What::Home
+        }
+        "widget-shared" => {
+            st.notes[0].id = smooth_core::phone::FIRST;
+            What::Widget(Island::Notes)
         }
         "notes-both" => {
             st.notes[0].id = smooth_core::phone::FIRST;
@@ -522,7 +528,11 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     }
                     _ => {}
                 }
+                if mode == "shared" {
+                    st.notes[0].id = smooth_core::phone::FIRST;
+                }
                 if mode == "phone" {
+                    st.notes.truncate(1);
                     st.notes[0].id = smooth_core::phone::FIRST;
                 }
 
@@ -542,8 +552,7 @@ fn pick(st: &mut State, name: &str) -> Option<Vec<What>> {
                     "use" | "used" => Island::InUse,
                     "drives" => Island::Drives,
                     "music" | "players" => Island::Music,
-                    "note" | "notes" => Island::Notes,
-                    "phone" => Island::Phone,
+                    "note" | "notes" | "phone" | "shared" => Island::Notes,
                     _ => Island::Pill,
                 })
             }

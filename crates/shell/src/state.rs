@@ -221,6 +221,7 @@ pub enum Act {
     NotesFold(Chat),
     /// Those of the phone, or all of them.
     NotesClear(Whose),
+    NotesTab(Whose),
     Day(Date),
     Month,
     Field(Field),
@@ -577,6 +578,8 @@ pub struct State {
 
     // The interface itself.
     pub tab: Tab,
+    /// Whose notifications were chosen last, where those of the PC and of the phone share a panel.
+    pub notes_tab: Whose,
     pub day: Date,
     pub month: bool,
     pub catching: Option<Catch>,
@@ -680,6 +683,7 @@ impl State {
             wallpaper: None,
             timers: vec![],
             tab: Tab::Notes,
+            notes_tab: Whose::Pc,
             day: Date::of(now),
             month: false,
             catching: None,
@@ -928,6 +932,14 @@ impl State {
     pub fn notes_of(&self, whose: Whose) -> impl Iterator<Item = &os::notify::Note> {
         self.notes.iter().filter(move |n| whose.has(n))
     }
+    /// Those that the panel of the notifications shows: the chosen ones, or else the only ones there are.
+    pub fn whose(&self) -> Whose {
+        match (self.unread(Whose::Pc), self.unread(Whose::Phone)) {
+            (_, 0) => Whose::Pc,
+            (0, _) => Whose::Phone,
+            _ => self.notes_tab,
+        }
+    }
     pub fn unread(&self, whose: Whose) -> usize {
         self.notes_of(whose).count()
     }
@@ -941,8 +953,7 @@ impl State {
             Island::Timer => !self.timers.is_empty(),
             Island::Work => !self.activities.is_empty() || self.working().next().is_some(),
             Island::Drives => !self.drives.is_empty(),
-            Island::Notes => self.cfg.home.notifications && self.unread(Whose::Pc) > 0,
-            Island::Phone => self.cfg.home.notifications && self.unread(Whose::Phone) > 0,
+            Island::Notes => self.cfg.home.notifications && self.unread(Whose::All) > 0,
             Island::Batteries => self.cfg.bar.batteries && self.charged().next().is_some(),
             _ => false,
         };
@@ -1189,6 +1200,11 @@ mod tests {
         let rows: Vec<Vec<u32>> = st.note_rows(Whose::All).iter().map(|r| r.iter().map(|n| n.id).collect()).collect();
         st.notes.push(theirs);
         assert_eq!([Whose::Phone, Whose::All, Whose::Pc].map(|w| st.note_rows(w).len()), [1, rows.len() + 1, rows.len()], "the phone has a list of its own as well");
+        assert_eq!(st.whose(), Whose::Pc);
+        st.notes_tab = Whose::Phone;
+        assert_eq!(st.whose(), Whose::Phone);
+        st.notes.retain(|n| !n.from_phone());
+        assert_eq!(st.whose(), Whose::Pc, "there are no others");
         assert_eq!(rows, [vec![5, 2], vec![4], vec![3], vec![1]]);
     }
     #[test]

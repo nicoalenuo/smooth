@@ -242,6 +242,7 @@ Do not disturb = No molestar
 Show in Smooth = Mostrar en Smooth
 From your phone = Del celular
 Phone = Celular
+Computer = Computadora
 Incoming call = Llamada entrante
 Unknown number = Número desconocido
 Silence = Silenciar
