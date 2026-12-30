@@ -68,7 +68,6 @@ pub fn tile(ui: &Ui, i: &StashItem, r: Rect) {
     ui.glyph(sign, r, (r.h * 0.5).min(space::MAJOR), c.dim);
 }
 
-const SHOT_W: f32 = 396.0;
 const SHOT_FOOT: f32 = 40.0;
 /// What is empty below the text there, and next to the sign of the last button.
 const SHOT_SLACK: f32 = 6.0;
@@ -79,7 +78,7 @@ fn shot_item(st: &State) -> Option<&StashItem> {
 }
 pub fn shot_size(st: &State) -> (f32, f32) {
     let shape = shot_item(st).and_then(|i| i.picture).map_or(0.6, |p| p.h as f32 / p.w.max(1) as f32);
-    (SHOT_W, 2.0 * space::PAD + ((SHOT_W - 2.0 * space::PAD) * shape).clamp(96.0, 250.0).round() + 8.0 + SHOT_FOOT - SHOT_SLACK)
+    (space::WIDE, 2.0 * space::PAD + ((space::WIDE - 2.0 * space::PAD) * shape).clamp(96.0, 250.0).round() + 8.0 + SHOT_FOOT - SHOT_SLACK)
 }
 /// The screenshot preview, ready to drag away, draw on, keep or delete.
 pub fn shot(ui: &mut Ui) {

@@ -9,7 +9,7 @@ use space::{GAP, PAD, ROUND};
 const W: f32 = space::WIDE;
 const FIELD: f32 = 42.0;
 const COLS: usize = 6;
-const TILE: f32 = 84.0;
+pub(super) const TILE: f32 = 84.0;
 /// Down to the list: the name, and the field for the search.
 const TOP: f32 = PAD - space::HEAD_SLACK + space::HEAD + GAP + FIELD + GAP;
 pub const ROWS: usize = 7;
@@ -70,8 +70,12 @@ pub fn draw(ui: &mut Ui) {
 fn tile(ui: &mut Ui, r: Rect, id: &str) {
     let q = r.inset(2.0, 2.0);
     let name = app(ui, q, id);
+    face(ui, q, id, &name);
+}
+/// An app as a tile: its icon, and its name below that.
+pub(super) fn face(ui: &Ui, q: Rect, id: &str, name: &str) {
     ui.picture(&IconRef::App(id.into()), rect(q.cx() - 17.0, q.y + 12.0, 34.0, 34.0));
-    ui.center(&name, rect(q.x + 1.0, q.bottom() - 28.0, q.w - 2.0, 20.0), font::SMALL, 400, ui.c.text);
+    ui.center(name, rect(q.x + 1.0, q.bottom() - 28.0, q.w - 2.0, 20.0), font::SMALL, 400, ui.c.text);
 }
 /// Makes an area start an app. Returns what the app is called.
 fn app(ui: &mut Ui, r: Rect, id: &str) -> String {
@@ -171,7 +175,7 @@ fn results(ui: &mut Ui, mut a: Rect) {
         s.alt = menu.clone().unwrap_or(Act::None);
         let switch = crate::search::switch(st, &h.act);
         let wide = if switch.is_some() {
-            42.0
+            space::SWITCH.0
         } else if menu.is_some() {
             space::KEY - space::OUT
         } else {

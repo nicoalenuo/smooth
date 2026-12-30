@@ -71,6 +71,8 @@ pub mod space {
     pub const HEAD: f32 = 32.0;
     /// How tall a row of a list is, whether it has a second line or not.
     pub const LINE: f32 = 48.0;
+    /// How wide and how tall a switch is.
+    pub const SWITCH: (f32, f32) = (36.0, 20.0);
     /// Between two tabs.
     pub const TAB: f32 = 18.0;
     /// Between a row and the light behind it, so that those of two neighbours do not touch.
@@ -520,23 +522,23 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     /// The whole row is interactive. Padding positions only the switch itself.
     pub fn toggle(&mut self, r: Rect, pad: f32, radius: f32, on: bool, label: &str, act: Act) {
-        self.draw_toggle(rect(r.right() - pad - 42.0, r.cy() - 12.0, 42.0, 24.0), on);
+        let (w, h) = space::SWITCH;
+        self.draw_toggle(rect(r.right() - pad - w, r.cy() - h / 2.0, w, h), on);
         self.spot(r, label, radius, act).role = Role::Toggle(on);
     }
     /// A switch by itself, that ends where  does. What lights up is as wide on all sides of it.
     pub fn lone_toggle(&mut self, r: Rect, on: bool, label: &str, act: Act) {
-        let q = rect(r.right() - 42.0, r.cy() - 12.0, 42.0, 24.0).inset(-4.0, -4.0);
+        let (w, h) = space::SWITCH;
+        let q = rect(r.right() - w, r.cy() - h / 2.0, w, h).inset(-4.0, -4.0);
         self.toggle(q, 4.0, q.h / 2.0, on, label, act);
     }
-    /// A small one next to the name of a panel, as tall as the signs there. Cuts its place off the end of `h`.
+    /// The same next to the name of a panel. Cuts its place off the end of `h`.
     pub fn head_toggle(&mut self, h: &mut Rect, on: bool, label: &str, act: Act) {
-        let t = h.cut_right(30.0).center(30.0, 16.0);
-        self.draw_toggle(t, on);
-        let q = t.inset(-6.0, -6.0);
-        h.cut_right(6.0 + space::AFTER);
+        let t = h.cut_right(space::SWITCH.0);
+        h.cut_right(4.0 + space::AFTER);
         self.closes(0.0, h.right());
-        let s = self.spot(q, label, q.h / 2.0, act);
-        (s.role, s.tip) = (Role::Toggle(on), Some(label.into()));
+        self.lone_toggle(t, on, label, act);
+        self.out.spots.last_mut().unwrap().tip = Some(label.into());
     }
     fn draw_toggle(&self, t: Rect, on: bool) {
         let q = t.h / 2.0;

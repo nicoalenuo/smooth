@@ -454,7 +454,7 @@ pub struct Work {
 /// `Backup (E:)`, or only the letter.
 pub fn drive_name(letter: char, label: &str) -> String {
     if label.is_empty() {
-        format!("{letter}:")
+        format!("{} {letter}:", smooth_core::i18n::tr("Disk"))
     } else {
         format!("{label} ({letter}:)")
     }

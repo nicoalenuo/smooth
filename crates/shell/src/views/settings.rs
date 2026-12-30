@@ -101,15 +101,14 @@ impl List<'_, '_, '_> {
         if self.dry {
             return None;
         }
-        self.ui.row(r, Sign::None, title, (sub, self.ui.c.faint), ctl);
-
+        self.ui.row(r, Sign::None, title, (sub, self.ui.c.dim), ctl);
         Some(r)
     }
     fn toggle(&mut self, title: &str, sub: &str, on: bool, f: fn(&mut Config)) {
         self.switch(title, sub, on, Act::Set(Rc::new(f)));
     }
     fn switch(&mut self, title: &str, sub: &str, on: bool, act: Act) {
-        if let Some(r) = self.line(title, sub, 44.0) {
+        if let Some(r) = self.line(title, sub, space::SWITCH.0) {
             self.ui.toggle(r, ROW_PAD, ROUND, on, title, act);
         }
     }
@@ -117,7 +116,7 @@ impl List<'_, '_, '_> {
         let w = items.iter().map(|i| self.ui.p.measure(i.0, font::SMALL, 400)).fold(0.0, f32::max) + 26.0;
         let w = (w * items.len() as f32).min((self.a.w - 2.0 * ROW_PAD) * 0.62);
         let Some(q) = self.row(title, sub, w) else { return };
-        let r = rect(q.right() - w, q.cy() - 17.0, w, 34.0);
+        let r = rect(q.right() - w, q.cy() - space::BUTTON / 2.0, w, space::BUTTON);
         let v: Vec<_> = items.iter().map(|(l, on, f)| (l.to_string(), *on, Act::Set(f.clone()))).collect();
         let from = self.ui.out.spots.len();
         self.ui.segments(r, &v);
@@ -134,7 +133,7 @@ impl List<'_, '_, '_> {
     fn field(&mut self, title: &str, sub: &str, f: Field, hint: &str) {
         let w = (self.a.w - 2.0 * ROW_PAD) * 0.36;
         if let Some(q) = self.row(title, sub, w) {
-            self.ui.field(rect(q.right() - w, q.cy() - 17.0, w, 34.0), f, hint, None, font::BODY);
+            self.ui.field(rect(q.right() - w, q.cy() - space::BUTTON / 2.0, w, space::BUTTON), f, hint, None, font::BODY);
             if let Some(s) = self.ui.out.spots.last_mut() {
                 s.detail = title.into();
             }
@@ -147,14 +146,12 @@ impl List<'_, '_, '_> {
             return;
         }
         let (name, c) = (island_name(i), self.ui.c);
-        let mut q = r.inset(ROW_PAD, 0.0);
-        let grip = q.cut_left(22.0);
+        let grip = self.ui.row(r, Sign::Room(space::SIGN), name, ("", c.dim), space::SWITCH.0).0;
         if on {
-            for (x, y) in [(3.0, -6.0), (9.0, -6.0), (3.0, 0.0), (9.0, 0.0), (3.0, 6.0), (9.0, 6.0)] {
-                self.ui.p.circle(grip.x + x, grip.cy() + y, 1.5, c.faint);
+            for (x, y) in [(-3.0, -6.0), (3.0, -6.0), (-3.0, 0.0), (3.0, 0.0), (-3.0, 6.0), (3.0, 6.0)] {
+                self.ui.p.circle(grip.cx() + x, grip.cy() + y, 1.5, c.faint);
             }
         }
-        self.ui.text(name, rect(q.x, q.y, q.w - 140.0, q.h), font::BODY, 400, c.text);
         let from = self.ui.out.spots.len();
         if !i.fixed() {
             self.ui.toggle(r, ROW_PAD, ROUND, on, name, Act::Set(Rc::new(move |c| if on { c.bar.order.retain(|x| *x != i) } else { c.bar.order.push(i) })));
@@ -176,7 +173,7 @@ impl List<'_, '_, '_> {
         let on = ui.st.cfg.bar.tray_pins.contains(&key);
         ui.toggle(r, ROW_PAD, ROUND, on, &name, super::quick::toggle_pin(key));
         // They are small, and stay as they are.
-        let sign = ui.row(r, Sign::Room(space::SIGN), &name, ("", ui.c.dim), 42.0).0;
+        let sign = ui.row(r, Sign::Room(space::SIGN), &name, ("", ui.c.dim), space::SWITCH.0).0;
         ui.picture(&IconRef::File(format!("tray:{i}")), sign.center(16.0, 16.0));
     }
     fn note(&mut self, s: &str) {

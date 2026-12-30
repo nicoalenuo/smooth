@@ -1,5 +1,6 @@
 //! The panels that open above the smaller islands.
 use super::bar::*;
+use super::start::TILE;
 use crate::state::*;
 use crate::ui::*;
 use smooth_core::config::{Count, Island, Seat};
@@ -8,6 +9,7 @@ use smooth_core::i18n::{capital, plural, tr, weekday};
 use smooth_core::usage::{seats, Plan, Window};
 use smooth_core::{rect, Rect};
 use smooth_platform::media::Player;
+use smooth_platform::stats::Disk;
 use smooth_platform::wins::Win;
 use space::{GAP, PAD, PART, ROUND, ROW};
 
@@ -39,7 +41,7 @@ pub fn size(st: &State, ctx: Ctx, w: &What) -> (f32, f32) {
             Island::Ai => (space::WIDE, (PAD * 2.0 + NAME + if plans(st).next().is_none() { 210.0 } else { plans_height(st) } - limits_slack(st)).min(max).min(620.0)),
             Island::Apps => {
                 let n = st.tasks_on(ctx.monitor).len().saturating_sub(ctx.apps).max(1);
-                (n.min(5) as f32 * 84.0 + 2.0 * TILES, (PAD + NAME - 2.0 + n.div_ceil(5) as f32 * 86.0 + TILES).min(max))
+                (n.min(5) as f32 * 84.0 + 2.0 * TILES, (PAD + NAME - 2.0 + n.div_ceil(5) as f32 * TILE + TILES).min(max))
             }
             _ => (300.0, 200.0),
         },
@@ -137,15 +139,14 @@ pub fn draw(ui: &mut Ui, w: &What) {
             let tasks = st.tasks_on(ui.ctx.monitor);
             let rest = &tasks[ui.ctx.apps.min(tasks.len())..];
             for (n, t) in rest.iter().enumerate() {
-                let r = rect(TILES + (n % 5) as f32 * 84.0, a.y - 2.0 + (n / 5) as f32 * 86.0, 84.0, 86.0).inset(2.0, 2.0);
+                let r = rect(TILES + (n % 5) as f32 * 84.0, a.y - 2.0 + (n / 5) as f32 * TILE, 84.0, TILE).inset(2.0, 2.0);
                 let name = st.app_name(&t.id);
                 let s = ui.spot(r, &name, ROUND, Act::App(t.id.clone()));
                 s.alt = Act::Open(What::Menu(Menu::App(t.id.clone())));
-                ui.picture(&IconRef::App(t.id.clone()), rect(r.cx() - 18.0, r.y + 12.0, 36.0, 36.0));
-                ui.center(&name, rect(r.x + 4.0, r.bottom() - 26.0, r.w - 8.0, 18.0), font::SMALL, 400, c.text);
+                super::start::face(ui, r, &t.id, &name);
                 if !t.windows.is_empty() {
                     let col = if st.alert(t) { c.warn } else { c.accent };
-                    ui.p.fill(rect(r.cx() - 3.0, r.y + 51.0, 6.0, 3.0), 1.5, col);
+                    ui.p.fill(rect(r.cx() - 3.0, r.y + 49.0, 6.0, 3.0), 1.5, col);
                 }
             }
         }
@@ -176,14 +177,31 @@ fn listed(st: &State, i: Island) -> usize {
     }
 }
 fn drives(ui: &mut Ui, mut a: Rect) {
-    let (st, c) = (ui.st, ui.c);
-    for d in &st.drives {
-        let (r, name) = (Ui::next_row(&mut a), drive_name(d.letter, &d.label));
-        ui.spot(r, &name, ROUND, Act::Url(format!("{}:\\", d.letter))).alt = Act::Open(What::Menu(Menu::Disk(d.letter)));
-        let mut end = ui.row(r, Sign::Glyph(g::USB, c.text), &name, ("", c.dim), 140.0).1;
-        ui.row_key(&mut end, g::UNPLUG, tr("Eject"), Act::Eject(d.letter));
-        ui.right(&format!("{} {}", bytes(d.free), tr("free")), end, font::SMALL, 400, c.dim);
+    for d in &ui.st.drives {
+        disk(ui, &mut a, g::USB, d, "");
     }
+}
+/// A disk: how full it is, how much is free, and `more` about it. One that can be unplugged has a button for that.
+fn disk(ui: &mut Ui, a: &mut Rect, glyph: char, d: &Disk, more: &str) {
+    let (c, r, name) = (ui.c, Ui::next_row(a), drive_name(d.letter, &d.label));
+    let free = format!("{} {}{more}", bytes(d.free), tr("free"));
+    let s = ui.spot(r, &name, ROUND, Act::Url(format!("{}:\\", d.letter)));
+    (s.detail, s.alt) = (free.clone(), Act::Open(What::Menu(Menu::Disk(d.letter))));
+    let out = glyph == g::USB;
+    let key = if out { space::KEY - space::slack(space::KEY, space::GLYPH) + space::NEXT } else { 0.0 };
+    let mut end = ui.row(r, Sign::Glyph(glyph, c.text), &name, (&free, c.dim), AMOUNT + key).1;
+    if out {
+        ui.row_key(&mut end, g::UNPLUG, tr("Eject"), Act::Eject(d.letter));
+        end.cut_right(space::NEXT);
+    }
+    let used = 1.0 - d.free as f32 / d.total.max(1) as f32;
+    amount(ui, end, used, load_color(&c, used), load_track(&c, used));
+}
+/// The end of a row that says how much of something there is.
+const AMOUNT: f32 = 140.0;
+fn amount(ui: &Ui, mut end: Rect, v: f32, color: smooth_core::color::Color, track: smooth_core::color::Color) {
+    ui.right(&percent(v), end.cut_right(40.0), font::SMALL, 400, ui.c.dim);
+    ui.bar(end, v, color, track);
 }
 fn works(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
@@ -195,17 +213,14 @@ fn works(ui: &mut Ui, mut a: Rect) {
         if w.id.is_none() && w.window != 0 {
             s.alt = Act::Open(What::Menu(Menu::App(w.app.clone())));
         }
-        let mut end = ui.row(r, Sign::Picture(&w.icon()), &w.name, (&w.more, c.dim), 140.0).1;
+        let mut end = ui.row(r, Sign::Picture(&w.icon()), &w.name, (&w.more, c.dim), AMOUNT).1;
         if let Some(id) = w.id {
             // A program that has ended without a word leaves it to the user.
             ui.row_key(&mut end, g::CLOSE, tr("Dismiss"), Act::ActivityEnd(id));
         }
         let (v, col) = progress(&c, w.progress);
         match w.at {
-            Some(_) => {
-                ui.right(&says, end.cut_right(40.0), font::SMALL, 400, c.dim);
-                ui.bar(end, v, col, c.track);
-            }
+            Some(_) => amount(ui, end, v, col, c.track),
             None => ui.right(&says, end, font::SMALL, 400, col),
         }
     }
@@ -213,12 +228,11 @@ fn works(ui: &mut Ui, mut a: Rect) {
 
 /// Processor, memory, disks, and the programs that use them the most.
 const LOAD: f32 = 92.0;
-const DISK: f32 = space::LINE;
 fn system_height(st: &State) -> f32 {
-    LOAD + GAP + st.stats.disks.len() as f32 * DISK + GAP + space::BUTTON + GAP + TOP as f32 * space::LINE
+    LOAD + GAP + st.stats.disks.len() as f32 * space::LINE + GAP + space::BUTTON + GAP + TOP as f32 * space::LINE
 }
 fn meter(ui: &Ui, r: Rect, v: f32) {
-    ui.bar(r, v, load_color(&ui.c, v), ui.c.track);
+    ui.bar(r, v, load_color(&ui.c, v), load_track(&ui.c, v));
 }
 fn system(ui: &mut Ui, mut a: Rect) {
     let (st, c) = (ui.st, ui.c);
@@ -237,14 +251,7 @@ fn system(ui: &mut Ui, mut a: Rect) {
     ui.text(&format!("{} / {}", bytes(s.mem_used), bytes(s.mem_total)), rect(ram.x, ram.bottom() - 34.0, ram.w, 18.0), font::SMALL, 400, c.dim);
     meter(ui, rect(ram.x, ram.bottom() - 8.0, ram.w, 6.0), memory(s));
     for d in &s.disks {
-        let r = a.cut_top(DISK);
-        let mut q = r.inset(ROW, 7.0);
-        let name = if d.label.is_empty() { format!("{} {}:", tr("Disk"), d.letter) } else { format!("{} ({}:)", d.label, d.letter) };
-        let mut t = q.cut_top(20.0);
-        ui.right(&format!("{} {} · {} {}", percent(d.busy), tr("active"), bytes(d.free), tr("free")), t.cut_right(190.0), font::SMALL, 400, c.dim);
-        ui.text(&name, t, font::BODY, 400, c.text);
-        meter(ui, rect(q.x, q.bottom() - 9.0, q.w, 6.0), 1.0 - d.free as f32 / d.total.max(1) as f32);
-        ui.spot(r.inset(0.0, space::APART), &name, ROUND, Act::Url(format!("{}:\\", d.letter))).alt = Act::Open(What::Menu(Menu::Disk(d.letter)));
+        disk(ui, &mut a, g::DISK, d, &format!(" · {} {}", percent(d.busy), tr("active")));
     }
     a.cut_top(GAP);
     let by = [(tr("Processor").to_string(), !st.top_memory, Act::TopBy(false)), (tr("Memory").to_string(), st.top_memory, Act::TopBy(true))];
