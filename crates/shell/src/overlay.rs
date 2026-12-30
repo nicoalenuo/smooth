@@ -99,6 +99,10 @@ pub enum Side {
     Here,
     /// Only the middle of it: the pill has something to say, or there are notifications, which go into it.
     Pill,
+    /// Only the apps, because a window is on its way to its icon, and the middle if there would be that without them.
+    Apps {
+        pill: bool,
+    },
     /// Nothing of it, but there is a panel in the middle of the screen.
     Bare,
     /// Nothing at all, and the window is gone too.
@@ -119,11 +123,14 @@ pub struct Scene {
     pub news: bool,
     /// There are notifications.
     pub notes: bool,
+    /// A window is being minimised.
+    pub lands: bool,
 }
 impl Side {
     pub fn of(s: Scene) -> Side {
         match s {
             _ if !s.away || s.revealed || s.used => Side::Here,
+            _ if s.lands => Side::Apps { pill: s.news || s.notes },
             _ if s.news || s.notes => Side::Pill,
             _ if s.middle => Side::Bare,
             _ => Side::Gone,
@@ -133,6 +140,7 @@ impl Side {
         match self {
             Side::Here => true,
             Side::Pill => i.central(),
+            Side::Apps { pill } => i == Island::Apps || pill && i.central(),
             Side::Bare | Side::Gone => false,
         }
     }
@@ -945,11 +953,14 @@ impl Overlay {
     /// `from`, a place along the bar, or ends there. Returns how long the last one is on its way.
     fn carry(&self, st: &State, motion: Motion, from: Option<f32>, which: impl Fn(Island) -> Option<bool>) -> Duration {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        let x = from.unwrap_or(self.ctx.w / 2.0);
+        let mut x = from.unwrap_or(self.ctx.w / 2.0);
         let dy = self.beyond(st);
         let list: Vec<_> = self.bar.iter().filter_map(|(i, s)| Some((*i, s, &self.carriers.iter().find(|c| c.0 == *i)?.1, which(*i)?))).collect();
-        // The middle alone comes out from below itself.
-        let alone = list.iter().all(|l| l.0.central());
+        // The middle alone comes out from below itself, and so do the apps.
+        let alone = list.len() == 1 || list.iter().all(|l| l.0.central());
+        if let [one] = &list[..] {
+            x = one.1.rect.cx();
+        }
         let far = |r: Rect| if alone { 0.0 } else { (r.x - x).max(x - r.right()).max(0.0) };
         let (first, last) = list.iter().map(|l| far(l.1.rect)).fold((f32::MAX, 0.0f32), |a, f| (a.0.min(f), a.1.max(f)));
         let mut longest = Duration::ZERO;
@@ -1239,6 +1250,11 @@ mod tests {
         assert_eq!(Side::of(Scene { news: true, middle: true, ..away }), Side::Pill);
         assert_eq!(Side::of(Scene { middle: true, ..away }), Side::Bare);
         assert_eq!(Side::of(Scene { notes: true, ..away }), Side::Pill, "they go into it");
+        assert_eq!(Side::of(Scene { lands: true, ..Default::default() }), Side::Here);
+        let lands = Side::of(Scene { lands: true, ..away });
+        assert!(lands.shows(Island::Apps) && !lands.shows(Island::Pill) && !lands.shows(Island::Status));
+        let both = Side::of(Scene { lands: true, news: true, ..away });
+        assert!(both.shows(Island::Apps) && both.shows(Island::Pill) && !both.shows(Island::Status));
         assert!(Side::Pill.shows(Island::Pill) && Side::Pill.shows(Island::Music) && !Side::Pill.shows(Island::Apps));
     }
 }

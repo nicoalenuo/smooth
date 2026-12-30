@@ -14,6 +14,8 @@ fn pinned(mut v: Vec<String>, id: String, on: bool) -> Vec<String> {
 
 /// How long Windows takes to have a minimised window at its icon.
 const ARRIVES: u64 = 220;
+/// How long a hidden bar shows the apps for that.
+const LANDS: u64 = 1100;
 
 impl App {
     pub fn windows_of(&self, id: &str, monitor: isize) -> Vec<isize> {
@@ -87,7 +89,7 @@ impl App {
     }
     /// Let the icon of an app feel something, wherever it can be seen.
     pub fn poke(&mut self, id: &str, p: Poke) {
-        for s in self.screens.iter_mut().filter(|s| s.side == Side::Here) {
+        for s in self.screens.iter_mut().filter(|s| s.side.shows(Island::Apps)) {
             let _ = s.with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, id, p));
         }
     }
@@ -222,10 +224,14 @@ impl App {
         // These may come before the window is in the list.
         st.signs.retain(|s| wins::exists(s.0));
         let away = list.iter().filter(|w| w.minimized && st.wins.iter().any(|o| o.hwnd == w.hwnd && !o.minimized));
-        self.arriving.extend(away.map(|w| owner[&w.hwnd].clone()));
+        for w in away {
+            self.arriving.push(owner[&w.hwnd].clone());
+            self.landing = Some(w.monitor);
+        }
         (st.wins, st.owner, st.tasks) = (list, owner, tasks);
         if !self.arriving.is_empty() {
             self.after(Tick::Arrive, ARRIVES);
+            self.later(Tick::Landed, LANDS);
         }
         self.join_players();
         self.activated();

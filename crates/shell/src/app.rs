@@ -89,6 +89,8 @@ pub enum Tick {
     Hop,
     /// Windows that were minimised reach their icons.
     Arrive,
+    /// They have been there for a moment.
+    Landed,
     /// Nothing has been playing for a moment.
     Silent,
     Apps,
@@ -206,6 +208,8 @@ pub struct App {
     reached: Vec<isize>,
     /// The screen where the pointer called the bar back.
     pub revealed: Option<isize>,
+    /// The window that got the keyboard back when a panel was closed. That it is full screen is nothing new then.
+    given: isize,
     /// What Claude Code said last about its limits.
     claude: Option<usage::Plan>,
     /// Someone is dragging a window of another program.
@@ -232,6 +236,8 @@ pub struct App {
     starting: Vec<(String, usize, u32)>,
     /// Apps with a window on its way to their icon.
     arriving: Vec<String>,
+    /// The screen of those, whose apps are to be seen for that.
+    landing: Option<isize>,
     // What waits in the pill; see `clips`.
     pub flight: Option<crate::clips::Flight>,
     pub shots: smooth_core::stash::ShotOffers,
@@ -323,6 +329,7 @@ impl App {
             covered: vec![],
             reached: vec![],
             revealed: None,
+            given: 0,
             claude: None,
             held: false,
             dropped: false,
@@ -337,6 +344,7 @@ impl App {
             tray_click: None,
             starting: vec![],
             arriving: vec![],
+            landing: None,
             flight: None,
             shots: Default::default(),
             sketch: None,
@@ -700,6 +708,15 @@ impl App {
             Tick::Arrive => {
                 for id in std::mem::take(&mut self.arriving) {
                     self.poke(&id, Poke::Dip);
+                }
+            }
+            Tick::Landed => {
+                // The apps do not leave from under the pointer.
+                if matches!(self.hover, Some((_, Slot::Bar(Island::Apps), _))) {
+                    self.after(Tick::Landed, 400);
+                } else {
+                    self.landing = None;
+                    self.aside();
                 }
             }
             Tick::Silent => self.track_now(None),
@@ -1198,11 +1215,11 @@ impl App {
         }
         if let Some(m) = self.revealed {
             // Shown by the pointer at the edge; hidden again once the pointer is elsewhere, or something has just gone full screen.
-            let fresh = covered.contains(&m) && !self.covered.contains(&m);
+            let fresh = covered.contains(&m) && !self.covered.contains(&m) && front != self.given;
             let near = !fresh && self.screens.iter().any(|s| s.m.id == m && self.near(s));
             let busy = self.panel_in_use() || self.shown.menu.is_some() || !matches!(self.grab, crate::input::Grab::None) || self.tray_shows();
             if !near && !busy {
-                self.revealed = None;
+                (self.revealed, self.given) = (None, 0);
             } else {
                 self.after(Tick::Look, 400);
             }
@@ -1274,6 +1291,7 @@ impl App {
                 middle: panel == Some(true) || cargo,
                 news: pointed || shot || self.st.news(),
                 notes: self.st.notifies(full),
+                lands: self.landing == Some(id),
             });
             if s.side != side {
                 // Out of sight the time stood still.
@@ -1488,7 +1506,8 @@ impl App {
         self.shown.tip = None;
         let Some(p) = self.shown.panel.take() else { return };
         // Over something full screen a panel brings the bar with it. That stays as long as the pointer is there, as elsewhere.
-        if self.covered.contains(&p.monitor) && self.screen(p.monitor).is_some_and(|s| s.side == Side::Here && self.near(s)) {
+        // A game may not count as full screen until it has the keyboard back.
+        if (back || self.covered.contains(&p.monitor)) && self.screen(p.monitor).is_some_and(|s| s.side == Side::Here && self.near(s)) {
             self.revealed = Some(p.monitor);
             self.after(Tick::Look, 400);
         }
@@ -1508,6 +1527,7 @@ impl App {
             // The window that was in front may be the one that was just closed.
             let next = || self.st.wins.iter().filter(|w| !w.minimized).map(|w| w.hwnd).find(|w| wins::exists(*w));
             if let Some(w) = Some(self.before).filter(|w| wins::exists(*w)).or_else(next) {
+                self.given = w;
                 wins::activate(w);
             }
         }
