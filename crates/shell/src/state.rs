@@ -866,17 +866,18 @@ impl State {
         (self.volume_until, self.hint) = (None, None);
         self.shot = Some(s);
     }
+    /// What it says goes when App::pill_expires takes it away and not by the clock, or it would be gone for a moment each time that
+    /// it gets to stay longer.
     pub fn pill(&self) -> Pill {
-        let now = Instant::now();
         if self.catching.is_some() {
             Pill::Catch
-        } else if self.volume_until.is_some_and(|t| t > now) {
+        } else if self.volume_until.is_some() {
             Pill::Volume
-        } else if self.hint.as_ref().is_some_and(|h| h.until > now) {
+        } else if self.hint.is_some() {
             Pill::Hint
         } else if self.alarm.is_some() {
             Pill::Alarm
-        } else if self.shot.is_some_and(|s| s.until > now) {
+        } else if self.shot.is_some() {
             Pill::Shot
         } else {
             Pill::Idle
@@ -1132,6 +1133,8 @@ mod tests {
         assert_eq!(st.pill(), Pill::Shot);
         st.say(hint());
         assert_eq!(st.pill(), Pill::Hint);
+        st.say(Hint { until: Instant::now(), ..hint() });
+        assert_eq!(st.pill(), Pill::Hint, "until it is taken away, as it may get to stay longer");
         st.hint = None;
         assert_eq!(st.pill(), Pill::Shot, "back again, unlike what only said something");
         st.alarm = Some(hint());

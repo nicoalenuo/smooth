@@ -614,19 +614,7 @@ impl App {
         } else if self.panel() == Some(&What::Music) && self.st.players.iter().any(|p| p.playing) {
             self.after(Tick::Second, 1000);
         }
-        // When does what the pill shows run out?
-        let ends = [
-            self.st.volume_until,
-            self.st.hint.as_ref().map(|h| h.until),
-            self.st.alarm.as_ref().map(|h| h.until),
-            self.st.told().iter().map(|t| t.until).min(),
-            self.st.sinking,
-            self.st.shot.map(|s| s.until),
-        ];
-        if let Some(t) = ends.into_iter().flatten().min() {
-            self.cancel(Tick::Pill);
-            self.at(Tick::Pill, t);
-        }
+        self.pill_due();
         let playing = self.st.track.as_ref().is_some_and(|t| t.playing);
         let dance = self.visible && playing && !self.motion.reduced && self.screens.iter().any(|s| s.has_wave());
         let player = self.st.track.as_ref().filter(|_| dance).map(|t| t.app.clone());
@@ -641,6 +629,22 @@ impl App {
                     s.levels(&self.st.levels, Duration::from_millis(250));
                 }
             }
+        }
+    }
+
+    /// Look again when what the pill shows runs out.
+    pub fn pill_due(&mut self) {
+        let ends = [
+            self.st.volume_until,
+            self.st.hint.as_ref().map(|h| h.until),
+            self.st.alarm.as_ref().map(|h| h.until),
+            self.st.told().iter().map(|t| t.until).min(),
+            self.st.sinking,
+            self.st.shot.map(|s| s.until),
+        ];
+        if let Some(t) = ends.into_iter().flatten().min() {
+            self.cancel(Tick::Pill);
+            self.at(Tick::Pill, t);
         }
     }
 

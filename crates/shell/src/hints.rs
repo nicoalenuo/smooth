@@ -254,6 +254,8 @@ impl App {
             self.dirty |= topic::PILL | topic::NOTES;
         }
         self.shot_expires();
+        // What stays longer is not painted again for that.
+        self.pill_due();
     }
     /// Say it, unless what it leads to is open already.
     pub fn hint(&mut self, shows: impl Into<Shows>, text: &str, more: &str, act: Act) {
