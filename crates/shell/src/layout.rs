@@ -26,7 +26,7 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     ctx.main = grown.map(|g| g.0).filter(|i| i.central()).or(st.ongoing().first().copied());
     // What opens takes them in.
     let opens = grown.is_some_and(|g| g.0.central());
-    let circles = if opens { vec![] } else { st.circles(ctx.main, ctx.alone) };
+    let circles = if opens { vec![] } else { st.circles(ctx.main) };
     let main = ctx.main.map(|i| (i, open(i).unwrap_or_else(|| bar::size(st, sh, *ctx, i))));
     // How far the middle reaches to either side. With nothing there the others are next to each other.
     let reach = |n: usize| main.map_or(-GAP / 2.0, |m| m.1 .0 / 2.0 + if circles.len() > n { GAP + bar::H } else { 0.0 });
@@ -153,7 +153,7 @@ mod tests {
     use smooth_compose::Gfx;
     fn screen(w: f32, h: f32) -> (Ctx, State) {
         let look = smooth_platform::util::SystemLook::default();
-        (Ctx { apps: 0, main: None, alone: false, monitor: 0, w, h }, State::new(Default::default(), look))
+        (Ctx { apps: 0, main: None, monitor: 0, w, h }, State::new(Default::default(), look))
     }
     fn shared() -> Shared {
         Gfx::fonts().unwrap()
@@ -317,7 +317,7 @@ mod tests {
         st.timers.push(Timer { id: 1, total: 600, ends: soon, paused: None, focus: false });
         check(&st, &[Island::Timer, Island::Music]);
         st.volume_until = Some(soon);
-        check(&st, &[Island::Timer, Island::Pill]);
+        check(&st, &[Island::Pill]);
         st.catching = Some(crate::state::Catch { open: 0.0, takes: false, count: 1 });
         check(&st, &[Island::Pill]);
         // What opens has the middle to itself as well.

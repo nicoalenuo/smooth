@@ -95,7 +95,7 @@ const _: () = assert!(FEELS / 2.0 + REACH > views::bar::LONGEST / 2.0);
 /// next to the pill would be an egg meanwhile. And the most of it in pixels: from about 7.5 on Windows blurs a smaller picture,
 /// and the edge of the glass would jump by two pixels on the way there and back.
 const FEEL: f32 = layout::GAP / 2.0;
-/// The same while a notification goes into the pill and no circle is there. With more of it pieces at rest would touch.
+/// The same while no circle is there, or none that stays. With more of it pieces at rest would touch.
 const SOAK: f32 = layout::GAP * 0.68;
 const FEEL_MOST: f32 = 7.0;
 /// How much room they need around them for that: for swinging, and for their shadow.
@@ -257,7 +257,7 @@ impl Overlay {
             root.Children()?.InsertAbove(&g.rim, &bars)?;
         }
         let o = Overlay {
-            ctx: Ctx { apps: 0, main: None, alone: false, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
+            ctx: Ctx { apps: 0, main: None, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
             m: m.clone(),
             scale,
             show,
@@ -388,7 +388,6 @@ impl Overlay {
         if dirty == 0 {
             return Ok(());
         }
-        self.ctx.alone = self.side != Side::Here;
         let places = layout::islands(st, &self.gfx.shared, &mut self.ctx, None);
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
         for (i, s) in &mut self.bar {
@@ -413,7 +412,6 @@ impl Overlay {
     /// Bring everything on this screen in line with the state.
     pub fn refresh(&mut self, st: &State, motion: Motion, shown: &Shown, dirty: u32) -> Result<()> {
         let sh = self.gfx.shared.clone();
-        self.ctx.alone = self.side != Side::Here;
         self.behind = None;
         let dirty = dirty | std::mem::take(&mut self.missed);
         let mine = |p: &Option<Panel>| p.clone().filter(|p| p.monitor == self.m.id);
@@ -635,15 +633,11 @@ impl Overlay {
             };
             self.notes.push((*k, s, c, id));
         }
-        let mut soaks = false;
         for (_, s, c, id) in old {
             // One that stays in the list goes back into the pill, straight up. What was dismissed just goes.
             let stays = st.notes.iter().any(|n| n.id == id);
             let time = match host {
-                Some(host) if stays => {
-                    soaks = true;
-                    join(Way::In, host, (&s.glass, &c), motion, self.scale, turned)?
-                }
+                Some(host) if stays => join(Way::In, host, (&s.glass, &c), motion, self.scale, turned)?,
                 None if below.is_empty() => {
                     c.leave(over, motion.sink(), Duration::ZERO, motion.sinking())?;
                     motion.sinking()
@@ -713,7 +707,8 @@ impl Overlay {
             self.pictures(motion);
         }
         if moves {
-            self.flow(motion, was.iter().chain(&now).map(|p| p.1), if soaks { SOAK } else { FEEL }, Duration::ZERO);
+            let circles = self.bar.iter().filter(|b| b.0.central()).count() > 1;
+            self.flow(motion, was.iter().chain(&now).map(|p| p.1), if circles { FEEL } else { SOAK }, Duration::ZERO);
         }
         self.mask(st);
         Ok(())
@@ -1015,7 +1010,7 @@ impl Overlay {
             return;
         }
         let body = self.body;
-        let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i) && (!on || st.comes(i, body, side != Side::Here))));
+        let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i) && (!on || st.comes(i, body))));
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));

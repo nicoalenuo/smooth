@@ -112,7 +112,7 @@ pub fn circle(ctx: Ctx, i: Island) -> bool {
 }
 /// The second circle stands for all that is left, if there is more: what that is.
 pub fn more(st: &State, ctx: Ctx, i: Island) -> Option<Vec<Island>> {
-    let all = st.circles(ctx.main, ctx.alone);
+    let all = st.circles(ctx.main);
     (circle(ctx, i) && all.len() > 2 && all[1] == i).then(|| all[1..].to_vec())
 }
 /// One of those in the menu that lists them: its sign, and what its circle would say and do.

@@ -63,7 +63,7 @@ const LINE: f32 = 1.0;
 /// How much of the feeling is there at rest, which changes no shape.
 const REST: f32 = 0.1;
 /// The parts of the time after which it is all drawn here, no more felt, and drawn by the pieces again.
-const TAKEN: f32 = 0.1;
+const TAKEN: f32 = 0.05;
 const OVER: f32 = 0.8;
 const GIVEN: f32 = 0.95;
 

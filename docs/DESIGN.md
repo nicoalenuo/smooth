@@ -71,8 +71,8 @@ These move on layers of their own, so that they never have to know about each ot
   its near end is inside first, its sides draw in, and its far end hangs out until it is drawn up. The host puts out a round lip for it just
   where the two will meet, before it is there, while the rest of that side stays; it swells a little all around as it takes it in, and settles.
   The lip is one more shape of the host in the goo, and the swelling is four more numbers of its glass, one for each side, so neither gets in the way
-  of a change of size. Notifications, circles, screenshots and dropped files all use it. A host that grows over a guest anyway, as the pill does for a
-  notice, just runs over it. The blur that makes the neck, and the line around both, are in `compose/goo.rs`.
+  of a change of size. Notifications, circles, screenshots and dropped files all use it. When the pill grows over its circles anyway, as it does for
+  any notice, they go to meet it. The blur that makes the neck, and the line around both, are in `compose/goo.rs`.
 - The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards.
 
 To put a moving value somewhere *at once*, start an animation of a millisecond (`glass::put`). Stopping the old one and setting the value looks right

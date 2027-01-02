@@ -503,7 +503,7 @@ fn unfolded_messages_are_there_in_full() {
 fn everyone_who_listens_is_named() {
     let look = smooth_platform::util::SystemLook::default();
     let mut st = State::new(Default::default(), look);
-    let ctx = Ctx { apps: 10, main: None, alone: false, monitor: 1, w: 1920.0, h: 1080.0 };
+    let ctx = Ctx { apps: 10, main: None, monitor: 1, w: 1920.0, h: 1080.0 };
     let quiet = size(&st, ctx).1;
     assert!(uses(&st).is_empty());
     st.apps = vec![smooth_platform::apps::App { id: "Phone_8wek!App".into(), name: "Phone".into(), ..Default::default() }];

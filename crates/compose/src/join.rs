@@ -129,10 +129,11 @@ pub fn join(way: Way, host: (&Glass, &Carrier), guest: (&Glass, &Carrier), motio
     let (glass, carrier) = guest;
     let (now, h, there) = (host.0.shape(Instant::now()).rect, host.0.target().rect, glass.target());
     if way == Way::In && covers(now, h, there.rect) {
-        // It only waits to be run over, lower than what comes or it would be a wave on top of that, and what is on it is gone by then, or it would be seen through the other.
+        // It goes to meet the other one, lower than that or it would be a wave on top of it. What is on it is gone by then, or it
+        // would be seen through what comes.
         if let Some(flow) = motion.soak() {
-            let r = there.rect;
-            glass.flow_to(Shape { rect: r.inset(r.w / 4.0, r.h / 4.0), radius: there.radius }, flow, true)?;
+            let side = Side::of(now, there.rect);
+            glass.flow_to(Shape { rect: drop_in(now, there.rect, side, k), radius: there.radius }, flow, side.sideways())?;
         }
         carrier.merge(motion.soaking(), motion.content_out())?;
         return Ok(motion.soaking());
