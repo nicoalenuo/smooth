@@ -884,9 +884,9 @@ impl State {
     pub fn news(&self) -> bool {
         self.pill() != Pill::Idle
     }
-    /// Are there notifications to show? Those of other programs are not shown over something full screen.
-    pub fn notifies(&self, full: bool) -> bool {
-        self.toasts.iter().any(|t| !full || t.ours()) || self.sinking.is_some()
+    /// Are there notifications to show?
+    pub fn notifies(&self) -> bool {
+        !self.toasts.is_empty() || self.sinking.is_some()
     }
     /// The timer that ends first; one that is paused only if no other runs.
     pub fn timer(&self) -> Option<&Timer> {
@@ -1083,10 +1083,10 @@ mod tests {
         assert_eq!([(phone, "Chat"), (phone, "Bank"), (7, "Bank")].map(|(id, app)| st.opens(&from(id, app))), [true, false, true]);
     }
     #[test]
-    fn only_notifications_wait_until_nothing_is_full_screen() {
+    fn notifications_are_not_news_of_the_pill() {
         let mut st = State::new(Config::default(), os::util::SystemLook::default());
         let soon = Instant::now() + std::time::Duration::from_secs(60);
-        assert!(!st.news() && !st.notifies(false));
+        assert!(!st.news() && !st.notifies());
         let note = |id, aumid: &str| os::notify::Note {
             id,
             app: "x".into(),
@@ -1103,11 +1103,8 @@ mod tests {
         for n in [note(7, "chat"), note(7, ""), note(0, "tray")] {
             st.toasts.clear();
             st.toast(n, HOUR);
-            assert!(st.notifies(false) && !st.notifies(true) && !st.news());
+            assert!(st.notifies() && !st.news());
         }
-        st.toasts.clear();
-        st.toast(note(0, ""), HOUR);
-        assert!(st.notifies(true), "Smooth's own");
         st.toasts.clear();
         st.volume_until = Some(soon);
         assert!(st.news());

@@ -61,7 +61,8 @@ impl App {
             return;
         }
         let secs = Duration::from_secs(self.st.look.seconds as u64);
-        if self.st.cfg.alerts.in_pill && !self.st.quiet && !self.full() {
+        // Whether they come during a game or over a film is up to Windows, which turns do not disturb on for that.
+        if self.st.cfg.alerts.in_pill && !self.st.quiet {
             let windows = n.in_windows();
             self.st.toast(n, secs);
             self.dirty |= topic::NOTES;

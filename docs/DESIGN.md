@@ -185,8 +185,8 @@ reaches it), whether the pointer called it back, whether something of it is open
 - What has just changed on the computer (`shell/hints.rs`) is said by the pill like the volume: another output, the microphone muted, a
   Bluetooth device or a drive, the internet, the next song, Caps Lock. Windows reports all of it; nothing is asked for in a loop. A device
   that runs low is a notification instead.
-- Over something full screen, a game or a video, the pill says all of that too. Only notifications of programs wait in the list, as
-  Windows has it.
+- Over something full screen, a game or a video, the pill says all of that too. Notifications do what those of Windows do:
+  it turns do not disturb on for that by itself, if the user lets it, and then they wait in the list.
 - A pill that has nothing to say is not in the row at all. It turns into the stash for what is dragged close to the middle. The place that
   feels it (`Overlay::catcher`) always has the same size, whatever is there: the pill must not lose it by getting narrower.
 - With nothing to show, the window is hidden too, so the system can hand the screen to a video or a game directly.

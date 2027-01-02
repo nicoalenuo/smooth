@@ -14,10 +14,9 @@ const SETTINGS: GUID = GUID::from_u128(0xf53321fa_34f8_4b7f_b9a3_361877cb94cf);
 const OFF: PCWSTR = w!("Microsoft.QuietHoursProfile.Unrestricted");
 const ON: PCWSTR = w!("Microsoft.QuietHoursProfile.PriorityOnly");
 
-/// The state Windows announces to whoever asked, and its value while only what matters gets through. While something
-/// covers the screen it is 2 by itself; that is no choice of the user, and the shell looks for such windows on its own.
+/// The state Windows announces to whoever asked: how much it holds back. That is 1 or 2 by itself during a game or while something
+/// covers the screen, unless the user has told Windows not to do that, and 0 while everything gets through.
 const STATE: u64 = 0x0D83_063E_A3BF_1C75;
-const PRIORITY: u32 = 1;
 
 /// So that the last answer is also the newest.
 static ASKING: Mutex<()> = Mutex::new(());
@@ -38,7 +37,7 @@ pub fn watch(post: Post<bool>) {
         let post = post.clone();
         thread("quiet", move || {
             let _one = ASKING.lock();
-            post(value == PRIORITY || settings().ok().and_then(|s| chosen(&s)).unwrap_or(false));
+            post(value != 0 || settings().ok().and_then(|s| chosen(&s)).unwrap_or(false));
         });
     });
 }

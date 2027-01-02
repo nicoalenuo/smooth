@@ -468,8 +468,8 @@ impl App {
         self.hush();
         self.ring();
         self.check_reply();
-        // Shown twice they would be a nuisance. Those we cannot read Windows has to show, and over something full screen it decides.
-        os::banner::hide(self.st.cfg.alerts.in_pill && !self.st.notes_denied && !self.full());
+        // Shown twice they would be a nuisance. Those we cannot read Windows has to show.
+        os::banner::hide(self.st.cfg.alerts.in_pill && !self.st.notes_denied);
         let now = Instant::now();
         if self.screens.iter().any(|s| s.behind.is_some_and(|t| now >= t)) {
             self.dirty |= topic::CLOCK;
@@ -1245,15 +1245,7 @@ impl App {
         if matches!(&self.shown.panel, Some(Panel { what: What::Settings(_), monitor, .. }) if self.covered.contains(monitor)) && !self.panel_in_use() {
             self.close(false);
         }
-        if self.full() && self.st.toasts.iter().any(|t| !t.ours()) {
-            self.st.keep_toasts(|t| t.ours());
-            self.dirty |= topic::NOTES;
-        }
         self.aside();
-    }
-    /// Is every screen covered? Notifications wait in the list then, like those of Windows.
-    fn full(&self) -> bool {
-        !self.screens.is_empty() && self.screens.iter().all(|s| self.covered.contains(&s.m.id))
     }
     /// Has a tray icon put a menu on the screen? The bar waits for it, though the pointer is over the menu and not the bar.
     pub fn tray_open(&self) -> bool {
@@ -1307,7 +1299,7 @@ impl App {
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
                 middle: panel == Some(true) || cargo,
                 news: pointed || shot || self.st.news(),
-                notes: self.st.notifies(full),
+                notes: self.st.notifies(),
                 lands: self.landing == Some(id),
             });
             if s.side != side {
