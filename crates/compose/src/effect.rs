@@ -4,7 +4,7 @@ use windows::core::*;
 use windows::Foundation::{IPropertyValue, PropertyValue};
 use windows::Graphics::Effects::{IGraphicsEffect, IGraphicsEffectSource, IGraphicsEffectSource_Impl, IGraphicsEffect_Impl};
 use windows::Win32::Foundation::E_INVALIDARG;
-use windows::Win32::Graphics::Direct2D::Common::D2D1_COMPOSITE_MODE_SOURCE_OVER;
+use windows::Win32::Graphics::Direct2D::Common::{D2D1_COMPOSITE_MODE_SOURCE_OUT, D2D1_COMPOSITE_MODE_SOURCE_OVER};
 use windows::Win32::Graphics::Direct2D::*;
 use windows::Win32::System::WinRT::Graphics::Direct2D::*;
 
@@ -45,7 +45,11 @@ impl Effect {
     }
     /// What keeps the half where it is with that slope.
     pub fn offset(slope: f32) -> f32 {
-        0.5 - slope / 2.0
+        Effect::offset_at(0.5, slope)
+    }
+    /// What puts the edge where there is that much of it.
+    pub fn offset_at(part: f32, slope: f32) -> f32 {
+        0.5 - slope * part
     }
     pub fn color(rgba: [f32; 4]) -> IGraphicsEffect {
         Effect { name: HSTRING::new(), id: CLSID_D2D1Flood, values: vec![Value::Color(rgba)], sources: vec![] }.into()
@@ -53,6 +57,10 @@ impl Effect {
     /// One picture on another.
     pub fn over(below: IGraphicsEffectSource, above: IGraphicsEffectSource) -> IGraphicsEffect {
         Effect { name: HSTRING::new(), id: CLSID_D2D1Composite, values: vec![Value::U32(D2D1_COMPOSITE_MODE_SOURCE_OVER.0 as u32)], sources: vec![below, above] }.into()
+    }
+    /// What there is of one picture where there is nothing of the other.
+    pub fn without(picture: IGraphicsEffectSource, other: IGraphicsEffectSource) -> IGraphicsEffect {
+        Effect { name: HSTRING::new(), id: CLSID_D2D1Composite, values: vec![Value::U32(D2D1_COMPOSITE_MODE_SOURCE_OUT.0 as u32)], sources: vec![other, picture] }.into()
     }
     /// As much of a picture as there is of `mask`.
     pub fn masked(source: IGraphicsEffectSource, mask: IGraphicsEffectSource) -> IGraphicsEffect {

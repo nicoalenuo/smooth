@@ -6,7 +6,8 @@
 //!
 //! How far they feel each other grows from nearly nothing and goes back to it, and there the two look the same. Glass is never
 //! half there: its layers would let more light through than all of it does, which is a flash. So that of the pieces comes and
-//! goes at once, while the body is still below it, and only rims fade. Every piece keeps its own shadow all the time. So nobody
+//! goes at once, while the body is still below it, and only rims fade. The body has a rim of its own all around, also along the
+//! necks: dark glass on something dark is told by nothing else. Every piece keeps its own shadow all the time. So nobody
 //! sees when one takes the place of the other.
 use crate::effect::Effect;
 use crate::gfx::Gfx;
@@ -31,6 +32,7 @@ pub struct Goo {
     /// The body of all, which is only there while something moves.
     pool: ContainerVisual,
     body: SpriteVisual,
+    rim: SpriteVisual,
     /// The shapes, which are never on the screen themselves.
     shapes: ContainerVisual,
     picture: CompositionVisualSurface,
@@ -40,6 +42,8 @@ pub struct Goo {
     state: CompositionPropertySet,
     /// `None` until there is a style that works.
     brush: RefCell<Option<CompositionEffectBrush>>,
+    /// The same for its rim, without which it does as well.
+    line: RefCell<Option<CompositionEffectBrush>>,
     size: (f32, f32),
     sigma: f32,
 }
@@ -49,6 +53,11 @@ pub struct Goo {
 const SLOPE: [f32; 2] = [9.0, 2.2];
 /// The numbers that change: how far the pieces feel each other, and the two that make the edge.
 const NUMBERS: [&str; 3] = ["Feel.BlurAmount", "Firm.AlphaOffset", "Firm.AlphaSlope"];
+/// The same for the rim, which is what is there of the shape without a slightly smaller one.
+const RIM: [&str; 6] = ["Feel.BlurAmount", "Firm.AlphaOffset", "Firm.AlphaSlope", "Inner.BlurAmount", "Less.AlphaOffset", "Less.AlphaSlope"];
+/// How wide it is in pixels, and how much of the color of a rim it has: that one gets fainter from top to bottom.
+const LINE: f32 = 1.3;
+const FAINT: f32 = 0.8;
 /// How much of the feeling is there at rest, which changes no shape.
 const REST: f32 = 0.1;
 /// The parts of the time after which it is all drawn here, no more felt, and drawn by the pieces again.
@@ -105,9 +114,12 @@ impl Goo {
         let body = c.CreateSpriteVisual()?;
         body.SetSize(whole)?;
         pool.Children()?.InsertAtTop(&body)?;
+        let rim = c.CreateSpriteVisual()?;
+        rim.SetSize(whole)?;
+        pool.Children()?.InsertAtTop(&rim)?;
         let state = c.CreatePropertySet()?;
         state.InsertScalar(h!("on"), 0.0)?;
-        Ok(Goo { gfx: gfx.clone(), visual, own, pool, body, shapes, picture, mask, clip, state, brush: RefCell::new(None), size, sigma })
+        Ok(Goo { gfx: gfx.clone(), visual, own, pool, body, rim, shapes, picture, mask, clip, state, brush: RefCell::new(None), line: RefCell::new(None), size, sigma })
     }
 
     /// The same glass as that of the pieces.
@@ -136,7 +148,19 @@ impl Goo {
         }
         self.body.SetBrush(&brush)?;
         self.brush.replace(Some(brush));
+        self.line.replace(self.outlined(p.rim.alpha(p.rim.a * FAINT)).ok());
         Ok(())
+    }
+    fn outlined(&self, col: Color) -> Result<CompositionEffectBrush> {
+        let shapes: IGraphicsEffectSource = CompositionEffectSourceParameter::Create(h!("shapes"))?.cast()?;
+        let part = |feel: &str, firm: &str| -> Result<IGraphicsEffectSource> { Effect::firm(firm, Effect::soft(feel, shapes.clone(), self.sigma * REST).cast()?, SLOPE[1]).cast() };
+        let line = Effect::without(part("Feel", "Firm")?, part("Inner", "Less")?);
+        let flood = Effect::color([col.r, col.g, col.b, col.a]);
+        let numbers: IIterable<HSTRING> = RIM.map(HSTRING::from).to_vec().into();
+        let brush = self.gfx.compositor.CreateEffectFactoryWithProperties(&Effect::masked(flood.cast()?, line.cast()?), &numbers)?.CreateBrush()?;
+        brush.SetSourceParameter(h!("shapes"), &self.mask)?;
+        self.rim.SetBrush(&brush)?;
+        Ok(brush)
     }
 
     /// A visual that goes wherever `v` goes, and is as much there as `opacity` says.
@@ -208,6 +232,13 @@ impl Goo {
         let all = [there(sigma, self.sigma * REST)?, there(Effect::offset(on), Effect::offset(off))?, there(on, off)?];
         let numbers = brush.Properties()?;
         NUMBERS.iter().zip(&all).try_for_each(|(n, x)| numbers.StartAnimation(&HSTRING::from(*n), x))?;
+        if let Some(line) = &*self.line.borrow() {
+            // That far from the edge there is so much more of a blurred shape.
+            let more = (0.5 + LINE * 0.4 / sigma).min(0.9);
+            let less = there(Effect::offset_at(more, on), Effect::offset(off))?;
+            let numbers = line.Properties()?;
+            RIM.iter().zip([&all[0], &all[1], &all[2], &all[0], &less, &all[2]]).try_for_each(|(n, x)| numbers.StartAnimation(&HSTRING::from(*n), x))?;
+        }
         self.body.StartAnimation(h!("Opacity"), &run(&[(0.0, 1.0), (GIVEN, 1.0), (1.0, 0.0)])?)?;
         self.state.StartAnimation(h!("on"), &run(&[(TAKEN, 1.0), (OVER, 1.0), (GIVEN, 0.0), (1.0, 0.0)])?)?;
         Ok(true)

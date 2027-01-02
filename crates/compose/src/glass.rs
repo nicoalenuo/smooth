@@ -113,17 +113,26 @@ pub struct Glass {
 }
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
+/// How far each side is out of its place for a moment, see `join`: left, top, right, bottom.
+const OUT: [&HSTRING; 4] = [h!("ol"), h!("ot"), h!("or"), h!("ob")];
+/// Where the glass is on the screen, in the words of the compositor. What is on it does not follow `OUT`.
+const LEFT: &str = "(g.px - g.w * g.ax - g.ol)";
+const TOP: &str = "(g.py - g.h * g.ay - g.ot)";
+const WIDE: &str = "Max(g.w + g.ol + g.or, 0)";
+const TALL: &str = "Max(g.h + g.ot + g.ob, 0)";
+/// What is round at its ends stays that.
+const ROUND: &str = "(g.r > g.h / 2 - 1 ? Max(g.h + g.ot + g.ob, 0) / 2 : Min(g.r, Max(g.h + g.ot + g.ob, 0) / 2))";
 
 impl Glass {
     pub fn new(gfx: &Rc<Gfx>, overlay: (f32, f32)) -> Result<Glass> {
         let c = &gfx.compositor;
         let props = c.CreatePropertySet()?;
-        for n in NAMES.iter().chain(&[h!("ax"), h!("ay")]) {
+        for n in NAMES.iter().chain(&OUT).chain(&[h!("ax"), h!("ay")]) {
             props.InsertScalar(n, 0.0)?;
         }
         let expr = |e: &HSTRING| about(c, &props, e);
-        let pos3 = expr(&HSTRING::from("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?;
-        let size = expr(h!("Vector2(g.w, g.h)"))?;
+        let pos3 = expr(&corner())?;
+        let size = expr(&extent())?;
         let geo = outline(c, &props)?;
 
         let root = c.CreateContainerVisual()?;
@@ -144,9 +153,9 @@ impl Glass {
         let rim = c.CreateShapeVisual()?;
         rim.SetSize(Vector2 { X: overlay.0, Y: overlay.1 })?;
         let line = c.CreateRoundedRectangleGeometry()?;
-        line.StartAnimation(h!("Offset"), &expr(h!("Vector2(g.px - g.w * g.ax + 0.5, g.py - g.h * g.ay + 0.5)"))?)?;
-        line.StartAnimation(h!("Size"), &expr(h!("Vector2(Max(g.w - 1, 0), Max(g.h - 1, 0))"))?)?;
-        line.StartAnimation(h!("CornerRadius"), &expr(h!("Vector2(Min(g.r, g.h / 2) - 0.5, Min(g.r, g.h / 2) - 0.5)"))?)?;
+        line.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector2({LEFT} + 0.5, {TOP} + 0.5)")))?)?;
+        line.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(Max({WIDE} - 1, 0), Max({TALL} - 1, 0))")))?)?;
+        line.StartAnimation(h!("CornerRadius"), &expr(&HSTRING::from(format!("Vector2({ROUND} - 0.5, {ROUND} - 0.5)")))?)?;
         let shape = c.CreateSpriteShapeWithGeometry(&line)?;
         shape.SetStrokeThickness(1.0)?;
         rim.Shapes()?.Append(&shape)?;
@@ -182,8 +191,8 @@ impl Glass {
     /// without this the text underneath would shine through. Call it before `style`.
     pub fn over(&self) -> Result<()> {
         let v = self.gfx.compositor.CreateSpriteVisual()?;
-        v.StartAnimation(h!("Offset"), &self.expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
-        v.StartAnimation(h!("Size"), &self.expr(h!("Vector2(g.w, g.h)"))?)?;
+        v.StartAnimation(h!("Offset"), &self.expr(&corner())?)?;
+        v.StartAnimation(h!("Size"), &self.expr(&extent())?)?;
         self.backdrop.Parent()?.Children()?.InsertAbove(&v, &self.backdrop)?;
         self.frost.replace(Some(v));
         Ok(())
@@ -241,8 +250,8 @@ impl Glass {
             self.backdrop.SetOffset(Vector3::default())?;
             self.backdrop.SetSize(self.rim.Size()?)?;
         } else {
-            self.backdrop.StartAnimation(h!("Offset"), &expr(h!("Vector3(g.px - g.w * g.ax, g.py - g.h * g.ay, 0)"))?)?;
-            self.backdrop.StartAnimation(h!("Size"), &expr(h!("Vector2(g.w, g.h)"))?)?;
+            self.backdrop.StartAnimation(h!("Offset"), &expr(&corner())?)?;
+            self.backdrop.StartAnimation(h!("Size"), &expr(&extent())?)?;
         }
         self.tint.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.tint))?)?;
 
@@ -255,8 +264,8 @@ impl Glass {
 
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;
-        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3(g.px - g.w * g.ax - {r}, g.py - g.h * g.ay - {r} + {}, 0)", (r * BELOW).round())))?)?;
-        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2(g.w + {}, g.h + {})", r * 2.0, r * 2.0)))?)
+        self.shadow.StartAnimation(h!("Offset"), &expr(&HSTRING::from(format!("Vector3({LEFT} - {r}, {TOP} - {r} + {}, 0)", (r * BELOW).round())))?)?;
+        self.shadow.StartAnimation(h!("Size"), &expr(&HSTRING::from(format!("Vector2({WIDE} + {}, {TALL} + {})", r * 2.0, r * 2.0)))?)
     }
 
     pub fn resize_overlay(&self, w: f32, h: f32) -> Result<()> {
@@ -315,28 +324,40 @@ impl Glass {
         }
         Ok(())
     }
-    /// Head for a shape with every part at its own pace, as what goes into something else or comes out of it.
-    pub fn flow_to(&self, s: Shape, by: Flow) -> Result<()> {
+    /// Head for a shape with every part at its own pace, as what goes into something else or comes out of it, that way or `sideways`.
+    pub(crate) fn flow_to(&self, s: Shape, by: Flow, sideways: bool) -> Result<()> {
         let now = Instant::now();
-        let paces = [by.sides, by.near, by.sides, by.tall, by.sides];
+        let paces = if sideways { [by.near, by.sides, by.tall, by.sides, by.sides] } else { [by.sides, by.near, by.sides, by.tall, by.sides] };
         let (target, mut vals) = (self.numbers(s), self.values.borrow_mut());
         for (i, a) in vals.iter_mut().enumerate() {
             drive(&self.gfx.compositor, &self.props, NAMES[i], a, target[i], Some(paces[i]), now)?;
         }
         Ok(())
     }
-    /// Get larger for a moment, taller more than wider, as it takes something in.
-    pub fn swell(&self, on: Option<Spring>, after: Duration) -> Result<()> {
-        let Some(s) = on else { return Ok(()) };
+    /// Let its sides, in the order of `OUT`, go out of their places and come back. Each step is a part of the time and a distance.
+    pub(crate) fn bulge(&self, sides: [Vec<(f32, f32)>; 4], after: Duration, time: Duration) -> Result<()> {
+        let c = &self.gfx.compositor;
+        let sway = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.35, Y: 0.0 }, Vector2 { X: 0.4, Y: 1.0 })?;
+        for (name, steps) in OUT.iter().zip(sides) {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            steps.iter().try_for_each(|(t, v)| a.InsertKeyFrameWithEasingFunction(*t, *v, &sway))?;
+            a.SetDuration(span(time))?;
+            a.SetDelayTime(span(after))?;
+            self.props.StartAnimation(name, &a)?;
+        }
+        Ok(())
+    }
+    /// What is on it gets larger for a moment too, and less so the larger it is.
+    pub(crate) fn swell(&self, on: Spring, after: Duration, k: f32) -> Result<()> {
         let r = self.target().rect;
         self.root.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 })?;
-        for (n, k) in SIDES.iter().zip([0.09, 0.28]) {
+        for n in SIDES {
             let a = self.gfx.compositor.CreateSpringScalarAnimation()?;
-            a.SetDampingRatio(s.zeta)?;
-            a.SetPeriod(span(s.period()))?;
+            a.SetDampingRatio(on.zeta)?;
+            a.SetPeriod(span(on.period()))?;
             a.SetInitialValue(&single(1.0)?)?;
             a.SetFinalValue(&single(1.0)?)?;
-            a.SetInitialVelocity(k * s.omega)?;
+            a.SetInitialVelocity(0.08 * on.omega * (40.0 * k / r.h.max(1.0)).min(1.0))?;
             a.SetDelayTime(span(after))?;
             self.root.StartAnimation(n, &a)?;
         }
@@ -439,6 +460,13 @@ impl Glass {
     }
 }
 
+/// Its upper left corner and its size.
+fn corner() -> HSTRING {
+    HSTRING::from(format!("Vector3({LEFT}, {TOP}, 0)"))
+}
+fn extent() -> HSTRING {
+    HSTRING::from(format!("Vector2({WIDE}, {TALL})"))
+}
 /// A formula in which `g` is the shape.
 fn about(c: &Compositor, props: &CompositionPropertySet, e: &HSTRING) -> Result<ExpressionAnimation> {
     let x = c.CreateExpressionAnimationWithExpression(e)?;
@@ -447,9 +475,9 @@ fn about(c: &Compositor, props: &CompositionPropertySet, e: &HSTRING) -> Result<
 }
 fn outline(c: &Compositor, props: &CompositionPropertySet) -> Result<CompositionRoundedRectangleGeometry> {
     let geo = c.CreateRoundedRectangleGeometry()?;
-    geo.StartAnimation(h!("Offset"), &about(c, props, h!("Vector2(g.px - g.w * g.ax, g.py - g.h * g.ay)"))?)?;
-    geo.StartAnimation(h!("Size"), &about(c, props, h!("Vector2(g.w, g.h)"))?)?;
-    geo.StartAnimation(h!("CornerRadius"), &about(c, props, h!("Vector2(Min(g.r, g.h / 2), Min(g.r, g.h / 2))"))?)?;
+    geo.StartAnimation(h!("Offset"), &about(c, props, &HSTRING::from(format!("Vector2({LEFT}, {TOP})")))?)?;
+    geo.StartAnimation(h!("Size"), &about(c, props, &extent())?)?;
+    geo.StartAnimation(h!("CornerRadius"), &about(c, props, &HSTRING::from(format!("Vector2({ROUND}, {ROUND})")))?)?;
     Ok(geo)
 }
 

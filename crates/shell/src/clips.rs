@@ -172,9 +172,7 @@ impl App {
         s.away = false;
         self.dirty |= topic::PILL;
         for screen in &mut self.screens {
-            if screen.end_flight() {
-                screen.land(Island::Pill, self.motion);
-            }
+            screen.end_flight();
         }
     }
 

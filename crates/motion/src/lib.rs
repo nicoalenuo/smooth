@@ -210,16 +210,8 @@ impl Motion {
     pub fn wave(&self, far: f32) -> Duration {
         self.time((far / 8.0).clamp(0.0, 120.0))
     }
-    /// One piece going into another. No slower than the other gets smaller, or it would still hang on its side.
-    pub fn merge(&self) -> Option<Spring> {
-        self.spring(16.0, 1.0)
-    }
-    /// How long that takes until nothing of it is left.
-    pub fn merging(&self) -> Duration {
-        self.time(340.0)
-    }
-    /// A notification going into the pill like a drop that is drawn up: its near end is there first, then it gets narrow, and the
-    /// far end still hangs below.
+    /// One piece going into another like a drop that is drawn up: its near end is there first, then it gets narrow, and the
+    /// far end still hangs out.
     pub fn soak(&self) -> Option<Flow> {
         Some(Flow { near: self.spring(13.0, 1.0)?, sides: self.spring(15.0, 1.0)?, tall: self.spring(7.0, 1.0)? })
     }
@@ -231,13 +223,17 @@ impl Motion {
     pub fn pour(&self) -> Option<Flow> {
         Some(Flow { near: self.spring(10.0, 1.0)?, sides: self.spring(11.0, 0.8)?, tall: self.spring(15.0, 0.8)? })
     }
-    /// What has taken something in, or let it out, swells for a moment.
+    /// What is on the piece that has taken something in swells for a moment.
     pub fn gulp(&self) -> Option<Spring> {
         self.spring(16.0, 0.38)
     }
-    /// When most of it is in: of a notification, or of a circle, which has less of a way.
-    pub fn gulping(&self, note: bool) -> Duration {
-        self.time(if note { 280.0 } else { 160.0 })
+    /// When most of it is in.
+    pub fn gulping(&self) -> Duration {
+        self.time(280.0)
+    }
+    /// How long the other one is busy with it, until all its sides are back in their places.
+    pub fn answering(&self) -> Duration {
+        self.time(780.0)
     }
     /// How long one takes to come out of another, with what is on it.
     pub fn dripping(&self) -> Duration {
@@ -245,7 +241,7 @@ impl Motion {
     }
     /// How long pieces may move that part or run together, whichever way.
     pub fn flowing(&self) -> Duration {
-        let all = [self.panel().map(|s| s.down(true)), self.retreat(), self.emerge(1.0), self.sink(), self.merge(), self.soak().map(|f| f.tall)];
+        let all = [self.panel().map(|s| s.down(true)), self.retreat(), self.emerge(1.0), self.sink(), self.soak().map(|f| f.tall)];
         Duration::from_secs_f32(all.into_iter().flatten().map(|s| s.settle(0.01)).fold(0.0, f32::max))
     }
     /// Something small that was let go, or has just appeared.

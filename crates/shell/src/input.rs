@@ -1495,12 +1495,17 @@ impl App {
         self.close(false);
         wins::activate(w);
     }
-    pub fn dropped(&mut self, _h: isize, files: Vec<String>, text: Option<String>) {
+    pub fn dropped(&mut self, h: isize, files: Vec<String>, text: Option<String>) {
         use smooth_core::stash::StashKind;
         crate::drop::TAKES.store(false, Relaxed);
         let kind = if files.is_empty() { text.filter(|t| !t.trim().is_empty()).map(StashKind::Text) } else { Some(StashKind::Files(files)) };
         self.after(Tick::Astray, 0);
         if let Some(k) = kind {
+            if let Some(s) = self.index(h).map(|n| &self.screens[n]) {
+                let (x, y) = util::cursor();
+                let at = s.point(x - s.m.x, y - s.m.y);
+                s.takes(Island::Pill, smooth_core::rect(at.0, at.1, 0.0, 0.0), self.motion, Duration::ZERO);
+            }
             self.keep(k);
             if let Some((id, name)) = self.st.stash.items.first().map(|i| (i.id, views::clips::title(i))) {
                 // The pill says so, and leads to it.

@@ -73,16 +73,16 @@ impl Carrier {
         scale(&self.visual, start(from.scale), 1.0, on, after)
     }
     /// Come out of another piece. What is on it can be seen once it is clear of what is on the other.
-    pub fn drip(&self, from: Away, on: Option<Spring>, time: Duration) -> Result<()> {
+    pub(crate) fn drip(&self, time: Duration) -> Result<()> {
         let hidden = self.hidden();
         self.gone.set(None);
-        self.come(from, hidden, on, Duration::ZERO)?;
+        self.come(Away { x: 0.0, y: 0.0, scale: 1.0 }, hidden, None, Duration::ZERO)?;
         fade(&self.visual, hidden.then_some(0.0), 1.0, time / 2, if hidden { time / 2 } else { Duration::ZERO })
     }
-    /// Go into another piece: what is on it goes first, the drop itself is there until the two are one.
-    pub fn merge(&self, to: Away, on: Option<Spring>, time: Duration) -> Result<()> {
-        self.leave(to, on, Duration::ZERO, time)?;
-        fade(&self.visual, None, 0.0, time / 2, Duration::ZERO)
+    /// Go into another piece: what is on it is gone after `first`, the drop itself is there until the two are one.
+    pub(crate) fn merge(&self, time: Duration, first: Duration) -> Result<()> {
+        self.leave(Away { x: 0.0, y: 0.0, scale: 1.0 }, None, Duration::ZERO, time)?;
+        fade(&self.visual, None, 0.0, first, Duration::ZERO)
     }
     /// Go there and disappear.
     pub fn leave(&self, to: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {
