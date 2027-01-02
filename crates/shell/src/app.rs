@@ -63,6 +63,8 @@ pub enum Tick {
     Activities,
     /// A device has stayed away.
     Gone,
+    /// The device that has just come has had time to say how full its battery is.
+    Charged,
     /// Something has joined the pill, and is told now.
     Joined,
     /// The pointer left a preview.
@@ -699,6 +701,11 @@ impl App {
             Tick::Activities => self.activities_look(),
             Tick::Joined => self.joined(),
             Tick::Gone => self.devices_gone(),
+            Tick::Charged => {
+                let net = self.st.net.clone();
+                self.charge_known(&net, true);
+                self.low_batteries(&net);
+            }
             Tick::Tip => self.show_tip(),
             Tick::Unhover => {
                 if self.soft && self.kept.is_none() {

@@ -478,6 +478,8 @@ impl Overlay {
                 }
             }
         }
+        // What makes room for one that grows keeps its pace, or that would run over it.
+        let pushed = places.iter().any(|(i, r)| old.iter().any(|b| b.0 == *i && (r.w > b.1.rect.w || r.h > b.1.rect.h)));
         for (i, r) in &places {
             let what = panel.as_ref().map(|p| &p.what).filter(|_| grown.is_some_and(|(owner, _)| owner == *i)).cloned().unwrap_or(What::Island(*i));
             match old.iter().position(|b| b.0 == *i) {
@@ -506,6 +508,7 @@ impl Overlay {
                     // Growing swings a little. Going back does not, or a circle would be narrower than it is tall for a moment.
                     let spring = match panel {
                         _ if held => None,
+                        _ if pushed && (r.w, r.h) == (s.rect.w, s.rect.h) => motion.panel(),
                         _ if matches!(what, What::Island(_)) && r.w <= s.rect.w && r.h <= s.rect.h => motion.retreat(),
                         _ => motion.panel(),
                     };

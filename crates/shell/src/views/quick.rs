@@ -382,7 +382,9 @@ fn bluetooth(ui: &mut Ui, mut a: Rect) {
     let st = ui.st;
     let on = st.net.bluetooth.unwrap_or(false);
     head(ui, &mut a, "Bluetooth", st.net.bluetooth.map(|on| (on, Act::Bluetooth(!on))), (tr("Bluetooth settings"), "ms-settings:bluetooth"));
-    if !on {
+    if st.net.broken {
+        ui.empty(a, g::BLUETOOTH, tr("The Bluetooth adapter does not respond"), tr("Shut the computer down and turn it on again"));
+    } else if !on {
         ui.empty(a, g::BLUETOOTH, tr("Bluetooth is off"), "");
     } else if st.net.devices.is_empty() {
         ui.empty(a, g::BLUETOOTH, tr("No paired devices"), "");

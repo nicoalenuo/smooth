@@ -76,6 +76,8 @@ pub struct Net {
     /// `None`: this computer has no such radio.
     pub wifi: Option<bool>,
     pub bluetooth: Option<bool>,
+    /// Windows has given up on the Bluetooth adapter. What is paired with it still is.
+    pub broken: bool,
     pub networks: Vec<Wifi>,
     /// Windows wants the location permission before it lists networks. Until then `networks` are the saved ones,
     /// near or not.
@@ -318,6 +320,25 @@ fn watch(tx: &Sender<Cmd>, due: &Arc<AtomicBool>) -> Vec<DeviceWatcher> {
     .collect()
 }
 
+/// Has Windows stopped a Bluetooth adapter because of a problem? One that somebody has switched off has none.
+fn broken() -> bool {
+    use windows::Win32::Devices::DeviceAndDriverInstallation::*;
+    unsafe {
+        let Ok(all) = SetupDiGetClassDevsW(Some(&GUID_DEVCLASS_BLUETOOTH), None, None, DIGCF_PRESENT) else { return false };
+        let nth = |n: u32| {
+            let mut d = SP_DEVINFO_DATA { cbSize: size_of::<SP_DEVINFO_DATA>() as u32, ..Default::default() };
+            SetupDiEnumDeviceInfo(all, n, &mut d).is_ok().then_some(d)
+        };
+        let found = (0..).map_while(nth).any(|d| {
+            let (mut status, mut problem) = (CM_DEVNODE_STATUS_FLAGS(0), CM_PROB(0));
+            let asked = CM_Get_DevNode_Status(&mut status, &mut problem, d.DevInst, 0) == CR_SUCCESS;
+            asked && status.contains(DN_HAS_PROBLEM) && problem != CM_PROB_DISABLED
+        });
+        let _ = SetupDiDestroyDeviceInfoList(all);
+        found
+    }
+}
+
 fn paired() -> Vec<Bluetooth> {
     const CONTAINER: &HSTRING = h!("System.Devices.Aep.ContainerId");
     const CATEGORY: &HSTRING = h!("System.Devices.Aep.Category");
@@ -492,6 +513,7 @@ pub fn start(post: Post<Net>) -> Sender<Cmd> {
             } else if devices || net.bluetooth == Some(false) {
                 (net.devices, net.listed) = (vec![], true);
             }
+            net.broken = net.devices.is_empty() && broken();
             if last.as_ref() != Some(&net) {
                 last = Some(net.clone());
                 post(net.clone());

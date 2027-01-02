@@ -95,6 +95,8 @@ pub struct Told {
     caps: bool,
     songs: Songs,
     links: Links,
+    /// The device that has just come, and how full Windows believes it is: as full as it was the last time.
+    came: Option<(String, Option<u8>)>,
     joined: Arrivals<Joined>,
     /// Those that have joined and wait for the pill.
     next: VecDeque<Joined>,
@@ -167,6 +169,10 @@ impl Links {
         self.0.iter().flatten().any(|(name, came)| output.contains(name.as_str()) && came.is_some_and(|t| now - t < Self::SOUND))
     }
 }
+/// How full a device is that has just come, if that can be told yet.
+fn charge(was: Option<u8>, now: Option<u8>, waited: bool) -> Option<u8> {
+    now.filter(|_| waited || was != now)
+}
 /// The devices whose battery has just run low.
 fn emptied<'a>(new: &'a Net, told: &mut HashSet<String>) -> Vec<(&'a str, u8)> {
     let mut out = vec![];
@@ -202,6 +208,8 @@ impl Songs {
 
 /// How long the pill shows something that needs no answer, whether the bar is there or not.
 pub const GLANCE: Duration = Duration::from_secs(2);
+/// By then a device has said how full its battery is. Less than `GLANCE`, as it is told where its name is still to be seen.
+const CHARGED: Duration = Duration::from_millis(1800);
 /// The same for something that is done or needs the user, who may be looking elsewhere.
 pub const TOLD: Duration = Duration::from_secs(6);
 /// A browser says that it is done with a download, and its folder says so better, with the name of the file. The one waits this
@@ -292,16 +300,17 @@ impl App {
     pub fn net_changes(&mut self, new: &Net) {
         let (came, away) = self.told.links.look(new, Instant::now());
         for d in came {
-            self.device_hint(d, &d.battery.map_or(tr("Connected").into(), |b| format!("{b}%")));
+            self.device_hint(d, tr("Connected"));
+            self.told.came = Some((d.name.clone(), d.battery));
+            self.after(Tick::Charged, CHARGED.as_millis() as u64);
         }
+        self.charge_known(new, false);
         if away {
             self.after(Tick::Gone, Links::AWAY.as_millis() as u64);
         } else {
             self.cancel(Tick::Gone);
         }
-        for (name, b) in emptied(new, &mut self.told.empty) {
-            self.say(tr("Low battery"), &format!("{name}: {b}%"));
-        }
+        self.low_batteries(new);
         if self.told.online.replace(new.online).is_some_and(|was| was != new.online) {
             let (glyph, text, more) = match new.name.as_str() {
                 _ if !new.online => (g::OFFLINE, tr("No internet"), ""),
@@ -309,6 +318,30 @@ impl App {
                 name => (if new.wireless { g::WIFI[4] } else { g::ETHERNET }, name, tr("Connected")),
             };
             self.hint(glyph, text, more, Act::Toggle(What::Quick(Quick::Wifi)));
+        }
+    }
+    pub fn low_batteries(&mut self, net: &Net) {
+        if self.told.came.is_some() {
+            // What is known of that one is from the last time.
+            return;
+        }
+        for (name, b) in emptied(net, &mut self.told.empty) {
+            self.say(tr("Low battery"), &format!("{name}: {b}%"));
+        }
+    }
+    /// Say how full the device is that has just come, once that is another number than before, or `waited` for long enough.
+    pub fn charge_known(&mut self, net: &Net, waited: bool) {
+        let Some((name, was)) = &self.told.came else { return };
+        let d = net.devices.iter().find(|d| d.connected && d.name == *name);
+        let told = d.and_then(|d| Some((d.clone(), charge(*was, d.battery, waited)?)));
+        if !waited && told.is_none() {
+            return;
+        }
+        self.told.came = None;
+        self.cancel(Tick::Charged);
+        // Something else may have been told since.
+        if let Some((d, b)) = told.filter(|t| self.st.hint.as_ref().is_some_and(|h| h.text == t.0.name)) {
+            self.device_hint(&d, &format!("{b}%"));
         }
     }
     pub fn devices_gone(&mut self) {
@@ -538,6 +571,14 @@ mod tests {
         assert!(l.brought("Headphones (H)", now + Duration::from_secs(5)));
         assert!(!l.brought("Headphones (H)", now + Duration::from_secs(60)), "chosen by the user");
         assert!(!l.brought("Speakers (Old)", now) && !l.brought("Screen", now));
+    }
+    #[test]
+    fn the_battery_of_last_time_is_not_told_at_once() {
+        assert_eq!(charge(Some(30), Some(30), false), None);
+        assert_eq!(charge(Some(30), Some(55), false), Some(55));
+        assert_eq!(charge(Some(30), Some(30), true), Some(30));
+        assert_eq!((charge(None, Some(55), false), charge(None, None, true)), (Some(55), None));
+        assert!(CHARGED < GLANCE);
     }
     #[test]
     fn a_low_battery_is_told_once_until_it_is_charged() {
