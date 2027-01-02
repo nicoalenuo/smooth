@@ -428,6 +428,10 @@ impl Glass {
         }
         go(&self.root, h!("Offset.Y"), None, dy, on, Duration::ZERO)
     }
+    /// How far it has risen towards the pointer, or is about to.
+    pub fn lifted(&self) -> f32 {
+        self.lifted.get()
+    }
     /// The point that stays while the glass grows, for expressions about it.
     pub(crate) fn rest(&self, v: &Visual) -> Result<()> {
         let x = self.gfx.compositor.CreateExpressionAnimationWithExpression(h!("Vector3(g.px, g.py, 0)"))?;

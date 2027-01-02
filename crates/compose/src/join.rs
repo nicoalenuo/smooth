@@ -128,6 +128,8 @@ fn covers(now: Rect, then: Rect, guest: Rect) -> bool {
 pub fn join(way: Way, host: (&Glass, &Carrier), guest: (&Glass, &Carrier), motion: Motion, k: f32, turns: bool) -> Result<Duration> {
     let (glass, carrier) = guest;
     let (now, h, there) = (host.0.shape(Instant::now()).rect, host.0.target().rect, glass.target());
+    // The host may have risen towards the pointer, and they have to meet where it is.
+    glass.lift(host.0.lifted(), motion.follow().filter(|_| !carrier.hidden()))?;
     if way == Way::In && covers(now, h, there.rect) {
         // It goes to meet the other one, lower than that or it would be a wave on top of it. What is on it is gone by then, or it
         // would be seen through what comes.

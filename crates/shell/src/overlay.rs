@@ -570,6 +570,7 @@ impl Overlay {
             let (s, c) = (self.bar.iter().find(|b| b.0 == i), self.carriers.iter().find(|c| c.0 == i));
             if let (Some(host), Some(s), Some(c)) = (host, s, c) {
                 join(Way::Out, host, (&s.1.glass, &c.1), motion, self.scale, turned)?;
+                s.1.glass.lift(0.0, motion.follow())?;
             }
         }
         for (i, s, c) in gone {
@@ -1079,12 +1080,17 @@ impl Overlay {
             })
         })
     }
-    /// An island or a notification rises to meet the pointer.
+    /// An island or a notification rises to meet the pointer. What hangs on the pill or is on its way into it goes along.
     pub fn lift(&self, st: &State, slot: Slot, up: bool, motion: Motion) {
         let own = |s: &&Surface| matches!(slot, Slot::Bar(_) | Slot::Note(_)) && (!up || matches!(s.what, What::Island(_) | What::Note(_)));
         let Some(s) = self.surface(slot).filter(own) else { return };
         let dy = if st.cfg.bar.edge == Edge::Bottom { -3.0 } else { 3.0 } * self.scale;
-        let _ = s.glass.lift(if up && !motion.reduced { dy.round() } else { 0.0 }, motion.follow());
+        let dy = if up && !motion.reduced { dy.round() } else { 0.0 };
+        let goes = |s: &&Surface| matches!(s.what, What::Note(_)) || matches!(s.what, What::Island(i) if i.central());
+        let along = self.notes.iter().map(|n| &n.1).chain(self.leaving.iter().map(|l| &l.0).filter(goes));
+        for s in std::iter::once(s).chain(along.filter(|_| matches!(slot, Slot::Bar(i) if Some(i) == self.body))) {
+            let _ = s.glass.lift(dy, motion.follow());
+        }
     }
     /// Where the pill is or would be, if the middle can be seen and nothing has grown out of it.
     pub fn catcher(&self, st: &State) -> Option<Rect> {
