@@ -8,7 +8,7 @@ use crate::views;
 use crate::win;
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Goo, Layer, Thumbs};
+use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Goo, Layer, Shape, Thumbs};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -90,7 +90,11 @@ const _: () = assert!(FEELS / 2.0 + REACH > views::bar::LONGEST / 2.0);
 /// next to the pill would be an egg meanwhile. And the most of it in pixels: from about 7.5 on Windows blurs a smaller picture,
 /// and the edge of the glass would jump by two pixels on the way there and back.
 const FEEL: f32 = layout::GAP / 2.0;
+/// The same while a notification goes into the pill and no circle is there. With more of it pieces at rest would touch.
+const SOAK: f32 = layout::GAP * 0.68;
 const FEEL_MOST: f32 = 7.0;
+/// How large a notification is when it is a drop inside the pill.
+const DROP: (f32, f32) = (44.0, 6.0);
 /// How much room they need around them for that: for swinging, and for their shadow.
 const SWAY: f32 = 48.0;
 
@@ -298,7 +302,7 @@ impl Overlay {
         self.flows.is_some()
     }
     /// Pieces in the middle are about to move, from and to these places.
-    fn flow(&mut self, motion: Motion, places: impl Iterator<Item = Rect>) {
+    fn flow(&mut self, motion: Motion, places: impl Iterator<Item = Rect>, feel: f32) {
         let Some(g) = self.goo.as_ref().filter(|_| self.side.shows(Island::Pill)) else { return };
         // Some may still be on their way from the last time.
         let all = places.map(|r| px(r.inset(-SWAY, -SWAY), self.scale)).chain(self.flows.map(|f| f.0));
@@ -306,7 +310,7 @@ impl Overlay {
         let (x, y) = (all.x.max(0.0), all.y.max(0.0));
         let area = rect(x, y, all.right().min(self.m.w as f32) - x, all.bottom().min(self.m.h as f32) - y);
         let time = motion.flowing();
-        self.flows = g.flow(area, time).unwrap_or(false).then(|| (area, Instant::now() + time));
+        self.flows = g.flow(area, time, (feel * self.scale).min(FEEL_MOST)).unwrap_or(false).then(|| (area, Instant::now() + time));
     }
     fn shadow(st: &State) -> f32 {
         if st.pal.dark {
@@ -449,8 +453,10 @@ impl Overlay {
         // What comes up in the middle comes out of the pill, and what is over goes back into it.
         // It shrinks towards its own middle, not towards the edge it stands at, or it would be a bump on one side of the pill.
         let drop = |r: Rect| {
-            let (scale, inwards) = (0.3, if bottom { -1.0 } else { 1.0 });
-            main.map(|m| Away { x: (m.cx() - r.cx()) * self.scale, y: inwards * r.h * (1.0 - scale) / 2.0 * self.scale, scale })
+            let (scale, inwards) = (0.5, if bottom { -1.0 } else { 1.0 });
+            // Just inside its near end, where it can be seen to go in.
+            let end = |m: Rect| m.h.min(m.w) / 2.0;
+            main.map(|m| Away { x: (r.cx().clamp(m.x + end(m), m.right() - end(m)) - r.cx()) * self.scale, y: inwards * r.h * (1.0 - scale) / 2.0 * self.scale, scale })
         };
         let settled = self.bar.iter().any(|b| b.0.central());
 
@@ -560,6 +566,7 @@ impl Overlay {
         for (i, s) in old {
             gone.push((i, s, taken(&mut self.carriers, i)));
         }
+        let mut gulp = None;
         for (i, s, c) in gone {
             if let Some(c) = c.as_ref().filter(|c| self.side.shows(i) && matches!(s.what, What::Island(_)) && c.leaving().is_none()) {
                 if i.central() {
@@ -567,7 +574,10 @@ impl Overlay {
                     self.bars.Children()?.InsertAtBottom(&c.visual)?;
                 }
                 match drop(s.rect).filter(|_| i.central()) {
-                    Some(to) => c.merge(to, motion.merge(), motion.merging())?,
+                    Some(to) => {
+                        gulp = Some(motion.gulping(false));
+                        c.merge(to, motion.merge(), motion.merging())?
+                    }
                     None => c.leave(Away { x: 0.0, y: self.beyond(st), scale: 0.3 }, motion.sink(), Duration::ZERO, motion.sinking())?,
                 }
             }
@@ -586,13 +596,9 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         let mut old = std::mem::take(&mut self.notes);
-        // From a notification to the middle of an island.
-        let into = |s: Rect, i: Island| {
-            let r = places.iter().find(|p| p.0 == i)?.1;
-            let up = if bottom { r.cy() - s.bottom() } else { r.cy() - s.y };
-            Some(Away { x: (r.cx() - s.cx()) * self.scale, y: up * self.scale, scale: 0.12 })
-        };
-        let pill = ctx.main.filter(|_| main.is_some());
+        // A notification as a drop inside the pill, and what its place does then: nothing, as its glass goes there by itself.
+        let drop = |m: Rect| Shape { rect: px(rect(m.cx() - DROP.0 / 2.0, if bottom { m.cy() - DROP.1 } else { m.cy() }, DROP.0, DROP.1), self.scale), radius: space::GLASS * self.scale };
+        let still = Away { x: 0.0, y: 0.0, scale: 1.0 };
         let (none, over) = (old.is_empty(), Away { x: 0.0, y: self.beyond(st), scale: 0.3 });
         for (k, r) in &below {
             let what = What::Note(*k);
@@ -613,8 +619,14 @@ impl Overlay {
                         // The first one comes out of the pill, or over the edge if there is none.
                         c.stow()?;
                         s.glass.show()?;
-                        match pill.and_then(|i| into(*r, i)) {
-                            Some(from) => c.drip(from, motion.panel(), motion.dripping())?,
+                        match main.zip(motion.pour()) {
+                            Some((m, pour)) => {
+                                let there = s.glass.target();
+                                s.glass.move_to(drop(m), None)?;
+                                s.glass.flow_to(there, pour)?;
+                                c.drip(still, None, motion.dripping())?;
+                                gulp = Some(Duration::ZERO);
+                            }
                             None => c.enter(over, motion.emerge(1.0), Duration::ZERO, motion.content_out())?,
                         }
                     } else {
@@ -626,13 +638,17 @@ impl Overlay {
             };
             self.notes.push((*k, s, c, id));
         }
+        let mut soaks = false;
         for (_, s, c, id) in old {
             // One that stays in the list goes back into the pill, straight up. What was dismissed just goes.
             let stays = st.notes.iter().any(|n| n.id == id);
-            let time = match pill.and_then(|i| into(s.rect, i)) {
-                Some(to) if stays => {
-                    c.merge(to, motion.merge(), motion.merging())?;
-                    motion.merging()
+            let time = match main.zip(motion.soak()) {
+                Some((m, soak)) if stays => {
+                    s.glass.flow_to(drop(m), soak)?;
+                    c.merge(still, None, motion.soaking())?;
+                    soaks = true;
+                    gulp = Some(motion.gulping(true));
+                    motion.soaking()
                 }
                 None if below.is_empty() => {
                     c.leave(over, motion.sink(), Duration::ZERO, motion.sinking())?;
@@ -645,6 +661,11 @@ impl Overlay {
             };
             s.glass.pop_out(time)?;
             self.leaving.push((s, Some(c)));
+        }
+
+        // The pill takes it in, or lets it out, and can be seen to.
+        if let Some((after, s)) = gulp.zip(self.bar.iter().find(|b| Some(b.0) == ctx.main).map(|b| &b.1)).filter(|g| matches!(g.1.what, What::Island(_))) {
+            s.glass.swell(motion.gulp(), after)?;
         }
 
         let now = middle(self);
@@ -703,7 +724,7 @@ impl Overlay {
             self.pictures(motion);
         }
         if moves {
-            self.flow(motion, was.iter().chain(&now).map(|p| p.1));
+            self.flow(motion, was.iter().chain(&now).map(|p| p.1), if soaks { SOAK } else { FEEL });
         }
         self.mask(st);
         Ok(())

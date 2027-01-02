@@ -4,7 +4,7 @@
 //! compositor, and everything else is an expression of them, so no part can lag behind another.
 use crate::effect::Effect;
 use crate::gfx::Gfx;
-use smooth_motion::{Animated, Spring};
+use smooth_motion::{Animated, Flow, Spring};
 use smooth_shapes::color::{Color, Palette};
 use smooth_shapes::{rect, Rect};
 use std::cell::{Cell, RefCell};
@@ -312,6 +312,33 @@ impl Glass {
             }
             let spring = if matches!(i, 1 | 3) { spring.map(|s| s.down(taller > 0.0)) } else { spring };
             drive(&self.gfx.compositor, &self.props, NAMES[i], a, target[i], spring, now)?;
+        }
+        Ok(())
+    }
+    /// Head for a shape with every part at its own pace, as what goes into something else or comes out of it.
+    pub fn flow_to(&self, s: Shape, by: Flow) -> Result<()> {
+        let now = Instant::now();
+        let paces = [by.sides, by.near, by.sides, by.tall, by.sides];
+        let (target, mut vals) = (self.numbers(s), self.values.borrow_mut());
+        for (i, a) in vals.iter_mut().enumerate() {
+            drive(&self.gfx.compositor, &self.props, NAMES[i], a, target[i], Some(paces[i]), now)?;
+        }
+        Ok(())
+    }
+    /// Get larger for a moment, taller more than wider, as it takes something in.
+    pub fn swell(&self, on: Option<Spring>, after: Duration) -> Result<()> {
+        let Some(s) = on else { return Ok(()) };
+        let r = self.target().rect;
+        self.root.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 })?;
+        for (n, k) in SIDES.iter().zip([0.09, 0.28]) {
+            let a = self.gfx.compositor.CreateSpringScalarAnimation()?;
+            a.SetDampingRatio(s.zeta)?;
+            a.SetPeriod(span(s.period()))?;
+            a.SetInitialValue(&single(1.0)?)?;
+            a.SetFinalValue(&single(1.0)?)?;
+            a.SetInitialVelocity(k * s.omega)?;
+            a.SetDelayTime(span(after))?;
+            self.root.StartAnimation(n, &a)?;
         }
         Ok(())
     }

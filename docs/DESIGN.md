@@ -59,7 +59,7 @@ the compositor, whose answer would be a frame old.
 Measured, because the documentation says otherwise: what the Windows spring animation calls `Period` is `1/ω`, not the time of one
 oscillation.
 
-Three things move on layers of their own, so that they never have to know about each other:
+These move on layers of their own, so that they never have to know about each other:
 
 - An island sits in a *carrier* (`compose/play.rs`) that takes it over the edge of the screen and back. All islands set out from the pointer: the delay grows
   with the distance to it, and what is close starts smaller and is damped less, so it swings further. That is why the bar looks fullest where the
@@ -67,6 +67,9 @@ Three things move on layers of their own, so that they never have to know about 
   and fade only once they have moved. Until they are out of sight they keep what they showed; what changed meanwhile is painted afterwards.
 - An app icon is two visuals. The outer one glides along the bar and grows under the pointer, by an expression; the inner one is squashed by a click
   and hops.
+- A notification that goes into the pill is a drop (`Motion::soak`): its near end is in there first, its sides draw in, and its far end hangs below until
+  it is drawn up. Then the pill swells for a moment (`Glass::swell`). It comes out the same way backwards (`Motion::pour`), and circles go in at the near
+  end of the pill, not in its middle, where nobody would see it. The blur that joins them is in `compose/goo.rs`.
 - The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards.
 
 To put a moving value somewhere *at once*, start an animation of a millisecond (`glass::put`). Stopping the old one and setting the value looks right

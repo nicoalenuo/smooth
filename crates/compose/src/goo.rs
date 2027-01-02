@@ -183,8 +183,8 @@ impl Goo {
         carrier.bead.replace(Some(Bead { shapes: self.shapes.clone(), visual: v, body, own: self.own.clone(), below, shadow, root: glass.root.clone() }));
         Ok(())
     }
-    /// Run together within this part of the overlay for this long. `false`: there is nothing to do it with.
-    pub fn flow(&self, a: Rect, time: Duration) -> Result<bool> {
+    /// Run together within this part of the overlay for this long, feeling each other from `sigma` away. `false`: there is nothing to do it with.
+    pub fn flow(&self, a: Rect, time: Duration, sigma: f32) -> Result<bool> {
         let brush = self.brush.borrow();
         let Some(brush) = brush.as_ref().filter(|_| !time.is_zero()) else { return Ok(false) };
         let at = Vector2 { X: a.x, Y: a.y };
@@ -203,9 +203,9 @@ impl Goo {
             Ok(x)
         };
         // From where it is, as they may be running together already.
-        let there = |on: f32, off: f32| run(&[(TAKEN * 1.5, on), (0.4, on), (OVER, off), (1.0, off)]);
+        let there = |on: f32, off: f32| run(&[(TAKEN * 1.5, on), (0.6, on), (OVER, off), (1.0, off)]);
         let [on, off] = SLOPE;
-        let all = [there(self.sigma, self.sigma * REST)?, there(Effect::offset(on), Effect::offset(off))?, there(on, off)?];
+        let all = [there(sigma, self.sigma * REST)?, there(Effect::offset(on), Effect::offset(off))?, there(on, off)?];
         let numbers = brush.Properties()?;
         NUMBERS.iter().zip(&all).try_for_each(|(n, x)| numbers.StartAnimation(&HSTRING::from(*n), x))?;
         self.body.StartAnimation(h!("Opacity"), &run(&[(0.0, 1.0), (GIVEN, 1.0), (1.0, 0.0)])?)?;

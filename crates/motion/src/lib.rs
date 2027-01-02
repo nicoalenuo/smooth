@@ -76,6 +76,14 @@ impl Spring {
     }
 }
 
+/// How the parts of a drop move: the end near what it goes into or comes out of, its sides, and how tall it is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Flow {
+    pub near: Spring,
+    pub sides: Spring,
+    pub tall: Spring,
+}
+
 /// A value on a spring. Mirrors what the compositor runs, so a new target can start
 /// from the exact position and velocity on screen.
 #[derive(Clone, Copy, Debug)]
@@ -204,11 +212,32 @@ impl Motion {
     }
     /// One piece going into another. No slower than the other gets smaller, or it would still hang on its side.
     pub fn merge(&self) -> Option<Spring> {
-        self.spring(19.0, 1.0)
+        self.spring(16.0, 1.0)
     }
     /// How long that takes until nothing of it is left.
     pub fn merging(&self) -> Duration {
-        self.time(260.0)
+        self.time(340.0)
+    }
+    /// A notification going into the pill like a drop that is drawn up: its near end is there first, then it gets narrow, and the
+    /// far end still hangs below.
+    pub fn soak(&self) -> Option<Flow> {
+        Some(Flow { near: self.spring(13.0, 1.0)?, sides: self.spring(15.0, 1.0)?, tall: self.spring(7.0, 1.0)? })
+    }
+    /// How long that takes until nothing of it is left.
+    pub fn soaking(&self) -> Duration {
+        self.time(460.0)
+    }
+    /// The way out: it runs down and spreads, and its near end lets go last.
+    pub fn pour(&self) -> Option<Flow> {
+        Some(Flow { near: self.spring(10.0, 1.0)?, sides: self.spring(11.0, 0.8)?, tall: self.spring(15.0, 0.8)? })
+    }
+    /// What has taken something in, or let it out, swells for a moment.
+    pub fn gulp(&self) -> Option<Spring> {
+        self.spring(16.0, 0.38)
+    }
+    /// When most of it is in: of a notification, or of a circle, which has less of a way.
+    pub fn gulping(&self, note: bool) -> Duration {
+        self.time(if note { 280.0 } else { 160.0 })
     }
     /// How long one takes to come out of another, with what is on it.
     pub fn dripping(&self) -> Duration {
@@ -216,7 +245,7 @@ impl Motion {
     }
     /// How long pieces may move that part or run together, whichever way.
     pub fn flowing(&self) -> Duration {
-        let all = [self.panel().map(|s| s.down(true)), self.retreat(), self.emerge(1.0), self.sink(), self.merge()];
+        let all = [self.panel().map(|s| s.down(true)), self.retreat(), self.emerge(1.0), self.sink(), self.merge(), self.soak().map(|f| f.tall)];
         Duration::from_secs_f32(all.into_iter().flatten().map(|s| s.settle(0.01)).fold(0.0, f32::max))
     }
     /// Something small that was let go, or has just appeared.
@@ -310,6 +339,18 @@ mod tests {
         assert!(m.emerge(1.0).unwrap().overshoot() > m.emerge(0.0).unwrap().overshoot());
     }
 
+    #[test]
+    fn a_drop_hangs_from_the_pill_before_it_is_in_there() {
+        let (m, at) = (Motion::default(), |s: Spring, from, to, t| s.sample(from, 0.0, to, t).0);
+        let f = m.soak().unwrap();
+        // A pill down to 48, and a notification from 56 to 116 below it.
+        let drop = |t| (at(f.near, 56.0, 28.0, t), at(f.tall, 60.0, 6.0, t), at(f.sides, 370.0, 44.0, t));
+        let (top, tall, wide) = drop(0.2);
+        assert!(top < 40.0 && top + tall > 65.0 && wide < 150.0, "it holds on, still hangs down and is narrow: {top} {tall} {wide}");
+        let (top, tall, _) = drop(m.soaking().as_secs_f32());
+        assert!(top + tall < 48.0, "nothing of it is left to be cut off");
+        assert!(m.flowing() > m.soaking());
+    }
     #[test]
     fn what_leaves_is_out_before_it_has_faded() {
         let m = Motion::default();
