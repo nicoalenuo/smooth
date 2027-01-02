@@ -1074,7 +1074,27 @@ fn windows_takes_what_makes_pieces_run_together() {
     let gfx = Gfx::new().unwrap();
     let st = State::new(Default::default(), smooth_platform::util::SystemLook::default());
     let g = smooth_compose::Goo::new(&gfx, (800.0, 600.0), 4.0).unwrap();
-    g.style(&GlassStyle::new(&gfx, smooth_compose::Backdrop::Solid, 1.0, 1.0).unwrap(), &st.pal).unwrap();
+    let style = GlassStyle::new(&gfx, smooth_compose::Backdrop::Solid, 1.0, 1.0).unwrap();
+    g.style(&style, &st.pal).unwrap();
+    let piece = |r: Rect| {
+        use smooth_compose::{play::Carrier, Shape};
+        let glass = Glass::new(&gfx, (800.0, 600.0)).unwrap();
+        glass.style(&style, &st.pal).unwrap();
+        glass.move_to(Shape { rect: r, radius: 20.0 }, None).unwrap();
+        let carrier = Carrier::new(&gfx, &glass).unwrap();
+        g.join(&glass, &carrier).unwrap();
+        (glass, carrier)
+    };
+    use smooth_compose::join::{join, Way};
+    let pill = piece(rect(100.0, 8.0, 230.0, 40.0));
+    for r in [rect(30.0, 56.0, 370.0, 60.0), rect(338.0, 8.0, 40.0, 40.0)] {
+        let guest = piece(r);
+        for way in [Way::Out, Way::In] {
+            assert!(!join(way, (&pill.0, &pill.1), (&guest.0, &guest.1), Motion::default(), 1.0, false).unwrap().is_zero());
+        }
+    }
+    // Another look at the same glass keeps its rim.
+    pill.0.style(&style, &st.pal).unwrap();
     assert!(g.flow(rect(0.0, 0.0, 400.0, 200.0), std::time::Duration::from_millis(600), 5.4).unwrap());
 }
 #[test]

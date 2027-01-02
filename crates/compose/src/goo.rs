@@ -11,7 +11,7 @@
 //! sees when one takes the place of the other.
 use crate::effect::Effect;
 use crate::gfx::Gfx;
-use crate::glass::{put, span, ui_color, Backdrop, Glass, GlassStyle};
+use crate::glass::{put, span, ui_color, Backdrop, Glass, GlassStyle, MEAN};
 use crate::play::Carrier;
 use smooth_shapes::color::{Color, Palette};
 use smooth_shapes::Rect;
@@ -32,13 +32,15 @@ pub struct Goo {
     /// The body of all, which is only there while something moves.
     pool: ContainerVisual,
     body: SpriteVisual,
-    rim: SpriteVisual,
+    /// The rim of that. It belongs above what is on the pieces, like their own.
+    pub rim: SpriteVisual,
+    rim_clip: InsetClip,
     /// The shapes, which are never on the screen themselves.
     shapes: ContainerVisual,
     picture: CompositionVisualSurface,
     mask: CompositionSurfaceBrush,
     clip: InsetClip,
-    /// `on`: how much of the glass is drawn here, and not by the pieces.
+    /// `on`: how much of the glass is drawn here, and not by the pieces. `rim`: how much of the rims.
     state: CompositionPropertySet,
     /// `None` until there is a style that works.
     brush: RefCell<Option<CompositionEffectBrush>>,
@@ -55,10 +57,9 @@ const SLOPE: [f32; 2] = [9.0, 2.2];
 const NUMBERS: [&str; 3] = ["Feel.BlurAmount", "Firm.AlphaOffset", "Firm.AlphaSlope"];
 /// The same for the rim, which is what is there of the shape without a slightly smaller one.
 const RIM: [&str; 6] = ["Feel.BlurAmount", "Firm.AlphaOffset", "Firm.AlphaSlope", "Inner.BlurAmount", "Less.AlphaOffset", "Less.AlphaSlope"];
-/// How wide it is in pixels, and how much of the color of a rim it has. A rim at rest gets fainter from top to bottom, and this is
-/// as bright as that is on average: nobody is to see that there is another one while something moves.
+/// How wide it is in pixels. It is as bright as those of the pieces (`Glass::even`): nobody is to see that there is another one
+/// while something moves.
 const LINE: f32 = 1.0;
-const MEAN: f32 = 0.6;
 /// How much of the feeling is there at rest, which changes no shape.
 const REST: f32 = 0.1;
 /// The parts of the time after which it is all drawn here, no more felt, and drawn by the pieces again.
@@ -70,6 +71,8 @@ const GIVEN: f32 = 0.95;
 pub struct Bead {
     shapes: ContainerVisual,
     visual: ContainerVisual,
+    /// What it puts out towards another piece, somewhere inside of it otherwise.
+    lip: CompositionRoundedRectangleGeometry,
     body: [Visual; 3],
     /// Where the shadow is meanwhile, and the glass it belongs to.
     own: ContainerVisual,
@@ -80,6 +83,28 @@ pub struct Bead {
 impl Bead {
     pub(crate) fn show(&self, on: bool) -> Result<()> {
         self.visual.SetIsVisible(on)
+    }
+    /// Put out a round lip that is `r` while it is inside, as far as `steps` say, which are parts of the time and of `way`.
+    pub(crate) fn reach(&self, r: Rect, way: (f32, f32), steps: &[(f32, f32)], after: Duration, time: Duration) -> Result<()> {
+        let c = self.visual.Compositor()?;
+        let sway = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.35, Y: 0.0 }, Vector2 { X: 0.4, Y: 1.0 })?;
+        let round = r.w.min(r.h) / 2.0;
+        self.lip.SetCornerRadius(Vector2 { X: round, Y: round })?;
+        let run = |name: &HSTRING, keys: &mut dyn Iterator<Item = (f32, f32)>| -> Result<()> {
+            let a = c.CreateScalarKeyFrameAnimation()?;
+            for (t, v) in keys {
+                a.InsertKeyFrameWithEasingFunction(t, v, &sway)?;
+            }
+            a.SetDuration(span(time))?;
+            a.SetDelayTime(span(after))?;
+            a.SetDelayBehavior(AnimationDelayBehavior::SetInitialValueBeforeDelay)?;
+            self.lip.StartAnimation(name, &a)
+        };
+        run(h!("Offset.X"), &mut std::iter::once((0.0, r.x)).chain(steps.iter().map(|(t, v)| (*t, r.x + way.0 * v))))?;
+        run(h!("Offset.Y"), &mut std::iter::once((0.0, r.y)).chain(steps.iter().map(|(t, v)| (*t, r.y + way.1 * v))))?;
+        // Nothing of it stays, as the piece may be smaller the next time.
+        run(h!("Size.X"), &mut [(0.0, r.w), (0.9, r.w), (1.0, 0.0)].into_iter())?;
+        run(h!("Size.Y"), &mut [(0.0, r.h), (0.9, r.h), (1.0, 0.0)].into_iter())
     }
 }
 impl Drop for Bead {
@@ -117,10 +142,13 @@ impl Goo {
         pool.Children()?.InsertAtTop(&body)?;
         let rim = c.CreateSpriteVisual()?;
         rim.SetSize(whole)?;
-        pool.Children()?.InsertAtTop(&rim)?;
+        let rim_clip = c.CreateInsetClip()?;
+        rim.SetClip(&rim_clip)?;
+        rim.SetIsVisible(false)?;
         let state = c.CreatePropertySet()?;
         state.InsertScalar(h!("on"), 0.0)?;
-        Ok(Goo { gfx: gfx.clone(), visual, own, pool, body, rim, shapes, picture, mask, clip, state, brush: RefCell::new(None), line: RefCell::new(None), size, sigma })
+        state.InsertScalar(h!("rim"), 0.0)?;
+        Ok(Goo { gfx: gfx.clone(), visual, own, pool, body, rim, rim_clip, shapes, picture, mask, clip, state, brush: RefCell::new(None), line: RefCell::new(None), size, sigma })
     }
 
     /// The same glass as that of the pieces.
@@ -192,7 +220,12 @@ impl Goo {
         let s = c.CreateSpriteShapeWithGeometry(&glass.outline()?)?;
         s.SetFillBrush(&c.CreateColorBrushWithColor(ui_color(Color { r: 1.0, g: 1.0, b: 1.0, a: 1.0 }))?)?;
         shape.Shapes()?.Append(&s)?;
+        let lip = c.CreateRoundedRectangleGeometry()?;
+        let l = c.CreateSpriteShapeWithGeometry(&lip)?;
+        l.SetFillBrush(&s.FillBrush()?)?;
+        shape.Shapes()?.Append(&l)?;
         own.Children()?.InsertAtTop(&shape)?;
+        glass.even()?;
         self.shapes.Children()?.InsertAtTop(&v)?;
         let body = glass.body()?;
         let from = |formula: &HSTRING| -> Result<ExpressionAnimation> {
@@ -200,7 +233,7 @@ impl Goo {
             x.SetReferenceParameter(h!("s"), &self.state)?;
             Ok(x)
         };
-        let (rest, whole) = (from(h!("1 - s.on"))?, from(h!("s.on > 0.5 ? 0.0 : 1.0"))?);
+        let (rest, whole) = (from(h!("1 - s.rim"))?, from(h!("s.on > 0.5 ? 0.0 : 1.0"))?);
         let [backdrop, tint, rim] = &body;
         for (v, x) in [(backdrop, &whole), (tint, &whole), (rim, &rest)] {
             v.StartAnimation(h!("Opacity"), x)?;
@@ -210,7 +243,7 @@ impl Goo {
         inner.Children()?.InsertAtTop(&shadow)?;
         below.Children()?.InsertAtTop(&inner)?;
         self.own.Children()?.InsertAtTop(&below)?;
-        carrier.bead.replace(Some(Bead { shapes: self.shapes.clone(), visual: v, body, own: self.own.clone(), below, shadow, root: glass.root.clone() }));
+        carrier.bead.replace(Some(Bead { shapes: self.shapes.clone(), visual: v, lip, body, own: self.own.clone(), below, shadow, root: glass.root.clone() }));
         Ok(())
     }
     /// Run together within this part of the overlay for this long, feeling each other from `sigma` away. `false`: there is nothing to do it with.
@@ -221,11 +254,14 @@ impl Goo {
         self.picture.SetSourceOffset(at)?;
         self.picture.SetSourceSize(Vector2 { X: a.w, Y: a.h })?;
         self.mask.SetOffset(at)?;
-        self.clip.SetLeftInset(a.x)?;
-        self.clip.SetTopInset(a.y)?;
-        self.clip.SetRightInset(self.size.0 - a.right())?;
-        self.clip.SetBottomInset(self.size.1 - a.bottom())?;
+        for c in [&self.clip, &self.rim_clip] {
+            c.SetLeftInset(a.x)?;
+            c.SetTopInset(a.y)?;
+            c.SetRightInset(self.size.0 - a.right())?;
+            c.SetBottomInset(self.size.1 - a.bottom())?;
+        }
         self.pool.SetIsVisible(true)?;
+        self.rim.SetIsVisible(self.line.borrow().is_some())?;
         let run = |keys: &[(f32, f32)]| -> Result<ScalarKeyFrameAnimation> {
             let x = self.gfx.compositor.CreateScalarKeyFrameAnimation()?;
             keys.iter().try_for_each(|(t, v)| x.InsertKeyFrame(*t, *v))?;
@@ -247,11 +283,15 @@ impl Goo {
         }
         self.body.StartAnimation(h!("Opacity"), &run(&[(0.0, 1.0), (GIVEN, 1.0), (1.0, 0.0)])?)?;
         self.state.StartAnimation(h!("on"), &run(&[(TAKEN, 1.0), (OVER, 1.0), (GIVEN, 0.0), (1.0, 0.0)])?)?;
+        // One rim goes as the other comes, or there would be a flicker.
+        self.state.StartAnimation(h!("rim"), &there(1.0, 0.0)?)?;
         Ok(true)
     }
     /// It is over. At rest it would only cost something.
     pub fn stop(&self) -> Result<()> {
         put(&self.state, h!("on"), 0.0)?;
+        put(&self.state, h!("rim"), 0.0)?;
+        self.rim.SetIsVisible(false)?;
         self.pool.SetIsVisible(false)
     }
 }

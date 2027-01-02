@@ -1501,10 +1501,10 @@ impl App {
         let kind = if files.is_empty() { text.filter(|t| !t.trim().is_empty()).map(StashKind::Text) } else { Some(StashKind::Files(files)) };
         self.after(Tick::Astray, 0);
         if let Some(k) = kind {
-            if let Some(s) = self.index(h).map(|n| &self.screens[n]) {
+            if let Some(s) = self.index(h).map(|n| &mut self.screens[n]) {
                 let (x, y) = util::cursor();
                 let at = s.point(x - s.m.x, y - s.m.y);
-                s.takes(Island::Pill, smooth_core::rect(at.0, at.1, 0.0, 0.0), self.motion, Duration::ZERO);
+                s.takes(smooth_core::rect(at.0, at.1, 0.0, 0.0), self.motion, Duration::ZERO);
             }
             self.keep(k);
             if let Some((id, name)) = self.st.stash.items.first().map(|i| (i.id, views::clips::title(i))) {

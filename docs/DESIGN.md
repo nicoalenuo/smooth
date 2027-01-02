@@ -68,9 +68,10 @@ These move on layers of their own, so that they never have to know about each ot
 - An app icon is two visuals. The outer one glides along the bar and grows under the pointer, by an expression; the inner one is squashed by a click
   and hops.
 - Whatever goes into another piece or comes out of it does so in `compose/join.rs`, and there it always takes two. The guest turns into a drop:
-  its near end is inside first, its sides draw in, and its far end hangs out until it is drawn up. The host reaches out for it on that side before
-  it is there, swells all around as it takes it in, and settles. That is done by four more numbers of the glass, one for each side, so it does not get
-  in the way of a change of size. Notifications, circles, screenshots and dropped files all use it. A host that grows over a guest anyway, as the pill does for a
+  its near end is inside first, its sides draw in, and its far end hangs out until it is drawn up. The host puts out a round lip for it just
+  where the two will meet, before it is there, while the rest of that side stays; it swells a little all around as it takes it in, and settles.
+  The lip is one more shape of the host in the goo, and the swelling is four more numbers of its glass, one for each side, so neither gets in the way
+  of a change of size. Notifications, circles, screenshots and dropped files all use it. A host that grows over a guest anyway, as the pill does for a
   notice, just runs over it. The blur that makes the neck, and the line around both, are in `compose/goo.rs`.
 - The highlight of a button is squeezed, and a round light clipped to the button spreads from the click. It is thrown away afterwards.
 

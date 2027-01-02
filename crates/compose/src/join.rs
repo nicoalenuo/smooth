@@ -1,5 +1,5 @@
 //! One piece going into another, or coming out of it. Everything in the shell that does either does it here, so it always takes
-//! two: the one that goes hangs on the other like a drop, and the other reaches out for it, swells with it and settles.
+//! two: the one that goes hangs on the other like a drop, and the other puts out a lip for it, swells with it and settles.
 //!
 //! The neck between them is not made here but by `goo`, for all pieces that have joined it.
 use crate::glass::{Glass, Shape};
@@ -40,26 +40,49 @@ impl Side {
     }
 }
 
-/// How far the side next to the other piece reaches out for it: more than the gap between them. And how far
-/// the others go out as it is taken in: less than what is left to the edge of the screen and to a circle.
-const REACH: f32 = 12.0;
+/// How far the lip it puts out reaches for the other piece: more than the gap between them. Only there does it leave its shape,
+/// like a drop. And how far all its sides go out as it takes the other in: less than what is left to the edge of the screen and to a
+/// circle.
+const REACH: f32 = 15.0;
 const SWELL: f32 = 3.0;
+/// How large the lip is at most, along the side it comes out of and across.
+const LIP: (f32, f32) = (64.0, 30.0);
 /// How deep inside a drop ends, if the other is deep enough, and how large it is there.
 const DEEP: f32 = 20.0;
 const DROP: (f32, f32) = (44.0, 6.0);
 
-/// What each side does, as parts of the time and of how far it goes at most: the near one, and the others.
-fn steps(way: Way, near: bool) -> &'static [(f32, f32)] {
-    match (way, near) {
-        // It is there first, holds on, and springs back with what it has got.
-        (Way::In, true) => &[(0.14, 1.0), (0.34, 0.9), (0.48, 0.65), (0.67, -0.25), (0.84, 0.08), (1.0, 0.0)],
+/// What the lip and the sides do, as parts of the time and of how far they go at most.
+fn steps(way: Way, lip: bool) -> &'static [(f32, f32)] {
+    match (way, lip) {
+        // It is there first, holds on, and goes back with what it has got.
+        (Way::In, true) => &[(0.14, 1.0), (0.32, 0.85), (0.56, 0.0), (1.0, 0.0)],
         (Way::In, false) => &[(0.28, 0.0), (0.48, 1.0), (0.67, -0.35), (0.84, 0.12), (1.0, 0.0)],
-        // It is squeezed out at one side, and that springs back once it has let go.
-        (Way::Out, true) => &[(0.14, 1.0), (0.34, 0.8), (0.58, -0.3), (0.8, 0.1), (1.0, 0.0)],
+        // It is squeezed out, and goes back once it has let go.
+        (Way::Out, true) => &[(0.14, 1.0), (0.3, 0.8), (0.56, 0.0), (1.0, 0.0)],
         (Way::Out, false) => &[(0.16, -0.6), (0.42, 0.4), (0.7, -0.12), (1.0, 0.0)],
     }
 }
 
+/// The lip of `host` while it is inside, right behind that side, and which way it goes. `at`: the middle of what it is for.
+fn lip(host: Rect, at: (f32, f32), side: Side, k: f32) -> (Rect, (f32, f32)) {
+    let (long, high) = (LIP.0 * k, LIP.1 * k);
+    if side.sideways() {
+        let d = high.min(host.h * 0.7).min(host.w);
+        let y = (at.1 - d / 2.0).clamp(host.y, (host.bottom() - d).max(host.y));
+        return match side {
+            Side::Left => (rect(host.x, y, d, d), (-REACH * k, 0.0)),
+            _ => (rect(host.right() - d, y, d, d), (REACH * k, 0.0)),
+        };
+    }
+    // Clear of the round ends, where it would stick out.
+    let (w, h) = (long.min(host.w - host.h.min(host.w / 2.0)), high.min(host.h));
+    let end = (host.h / 2.0).min((host.w - w) / 2.0);
+    let x = (at.0 - w / 2.0).clamp(host.x + end, host.right() - end - w);
+    match side {
+        Side::Top => (rect(x, host.y, w, h), (0.0, -REACH * k)),
+        _ => (rect(x, host.bottom() - h, w, h), (0.0, REACH * k)),
+    }
+}
 /// The drop inside `host` which `guest` turns into, or comes from. `k`: pixels per unit.
 fn drop_in(host: Rect, guest: Rect, side: Side, k: f32) -> Rect {
     let deep = |all: f32| (all / 2.0).min(DEEP * k);
@@ -74,22 +97,27 @@ fn drop_in(host: Rect, guest: Rect, side: Side, k: f32) -> Rect {
     rect(x, if side == Side::Top { host.y + deep(host.h) - h } else { host.bottom() - deep(host.h) }, w, h)
 }
 
-/// What `host` does as something goes into it or comes out of it at that side. `after`: when that sets out.
-pub fn answer(way: Way, host: &Glass, side: Side, motion: Motion, k: f32, after: Duration) -> Result<()> {
+/// What `host` does as `guest`, in pixels, goes into it or comes out of it. `after`: when that sets out.
+pub fn answer(way: Way, host: (&Glass, &Carrier), guest: Rect, motion: Motion, k: f32, after: Duration) -> Result<()> {
     let Some(spring) = motion.gulp() else { return Ok(()) };
+    let (glass, carrier) = host;
+    let r = glass.target().rect;
+    let side = Side::of(r, guest);
     let all = [Side::Left, Side::Top, Side::Right, Side::Bottom].map(|s| {
         // What is beside it is as high, and would stick out above it if that got any lower.
         let least = if side.sideways() && !s.sideways() { 0.0 } else { f32::MIN };
-        let most = if s == side { REACH } else { SWELL };
-        steps(way, s == side).iter().map(|(t, v)| (*t, (v * most * k).max(least))).collect()
+        steps(way, false).iter().map(|(t, v)| (*t, (v * SWELL * k).max(least))).collect()
     });
-    host.bulge(all, after, motion.answering())?;
+    glass.bulge(all, after, motion.answering())?;
+    if let Some(b) = &*carrier.bead.borrow() {
+        let (r, to) = lip(r, (guest.cx(), guest.cy()), side, k);
+        b.reach(r, to, steps(way, true), after, motion.answering())?;
+    }
     if way == Way::In {
-        host.swell(spring, after + motion.gulping(), k)?;
+        glass.swell(spring, after + motion.gulping(), k)?;
     }
     Ok(())
 }
-
 /// Does one that turns from `now` into `then` run over `guest` by itself?
 fn covers(now: Rect, then: Rect, guest: Rect) -> bool {
     then.contains(guest.cx(), guest.cy()) && !now.contains(guest.cx(), guest.cy())
@@ -97,9 +125,9 @@ fn covers(now: Rect, then: Rect, guest: Rect) -> bool {
 
 /// `guest` goes into `host`, or comes out of it to where it belongs. Says how long that takes. `turns`: the host turns into
 /// something else at the same time, and has enough to do with that.
-pub fn join(way: Way, host: &Glass, guest: (&Glass, &Carrier), motion: Motion, k: f32, turns: bool) -> Result<Duration> {
+pub fn join(way: Way, host: (&Glass, &Carrier), guest: (&Glass, &Carrier), motion: Motion, k: f32, turns: bool) -> Result<Duration> {
     let (glass, carrier) = guest;
-    let (now, h, there) = (host.shape(Instant::now()).rect, host.target().rect, glass.target());
+    let (now, h, there) = (host.0.shape(Instant::now()).rect, host.0.target().rect, glass.target());
     if way == Way::In && covers(now, h, there.rect) {
         // It only waits to be run over, lower than what comes or it would be a wave on top of that, and what is on it is gone by then, or it would be seen through the other.
         if let Some(flow) = motion.soak() {
@@ -113,7 +141,7 @@ pub fn join(way: Way, host: &Glass, guest: (&Glass, &Carrier), motion: Motion, k
     let r = drop_in(h, there.rect, side, k);
     let inside = Shape { rect: r, radius: there.radius };
     if !turns && (now.w - h.w).abs().max((now.h - h.h).abs()) <= REACH * k {
-        answer(way, host, side, motion, k, Duration::ZERO)?;
+        answer(way, host, there.rect, motion, k, Duration::ZERO)?;
     }
     match way {
         Way::In => {
@@ -159,6 +187,17 @@ mod tests {
         }
     }
     #[test]
+    fn a_lip_is_hidden_until_it_comes_out_where_the_other_is() {
+        for guest in [rect(30.0, 56.0, 370.0, 60.0), rect(300.0, -60.0, 370.0, 60.0), rect(52.0, 8.0, 40.0, 40.0), rect(338.0, 8.0, 40.0, 40.0)] {
+            let side = Side::of(PILL, guest);
+            let (r, (dx, dy)) = lip(PILL, (guest.cx(), guest.cy()), side, 1.0);
+            assert_eq!(PILL.union(r), PILL);
+            let out = r.offset(dx, dy);
+            assert!(out.w < PILL.w / 3.0 && PILL.union(out) != PILL);
+            assert_eq!(Side::of(PILL, out), if side.sideways() { side } else { Side::of(PILL, PILL.offset(0.0, dy * 4.0)) });
+        }
+    }
+    #[test]
     fn a_notice_runs_over_the_circles_beside_the_pill() {
         let (notice, circle) = (rect(20.0, 8.0, 390.0, 40.0), rect(52.0, 8.0, 40.0, 40.0));
         assert!(covers(PILL, notice, circle));
@@ -167,12 +206,12 @@ mod tests {
     #[test]
     fn both_take_part_and_all_sides_end_where_they_were() {
         for way in [Way::In, Way::Out] {
-            for near in [true, false] {
-                let s = steps(way, near);
+            for lip in [true, false] {
+                let s = steps(way, lip);
                 assert_eq!(s.last(), Some(&(1.0, 0.0)));
                 assert!(s.windows(2).all(|w| w[0].0 < w[1].0));
             }
-            assert_eq!(steps(way, true)[0].1, 1.0, "the near side sets out first");
+            assert_eq!(steps(way, true)[0].1, 1.0, "the lip sets out first");
         }
         let m = Motion::default();
         let arrives = m.gulping().as_secs_f32() / m.answering().as_secs_f32();

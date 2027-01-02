@@ -110,7 +110,10 @@ pub struct Glass {
     origin: Cell<(f32, f32)>,
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
+    even: Cell<bool>,
 }
+/// How much of its color an even rim has: as much as one that gets fainter from top to bottom has on average.
+pub(crate) const MEAN: f32 = 0.6;
 
 const NAMES: [&HSTRING; 5] = [h!("px"), h!("py"), h!("w"), h!("h"), h!("r")];
 /// How far each side is out of its place for a moment, see `join`: left, top, right, bottom.
@@ -184,9 +187,21 @@ impl Glass {
             fade_until: Cell::new(None),
             origin: Cell::new((0.0, 0.0)),
             frost: RefCell::new(None),
+            even: Cell::new(false),
         })
     }
 
+    /// From now on its rim is as bright at the bottom as at the top, as one around several pieces has to be.
+    pub(crate) fn even(&self) -> Result<()> {
+        self.even.set(true);
+        let brush = self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.StrokeBrush()?;
+        let stops = brush.cast::<CompositionGradientBrush>()?.ColorStops()?;
+        let (first, last) = (stops.GetAt(0)?, stops.GetAt(1)?);
+        let c = first.Color()?;
+        let c = windows::UI::Color { A: (c.A as f32 * MEAN).round() as u8, ..c };
+        first.SetColor(c)?;
+        last.SetColor(c)
+    }
     /// For glass that lies on other glass. The live backdrop only knows what is behind the window, so
     /// without this the text underneath would shine through. Call it before `style`.
     pub fn over(&self) -> Result<()> {
@@ -261,6 +276,9 @@ impl Glass {
         rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(0.0, ui_color(p.rim))?)?;
         rim.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(1.0, ui_color(p.rim.alpha(p.rim.a * 0.3)))?)?;
         self.rim.Shapes()?.GetAt(0)?.cast::<CompositionSpriteShape>()?.SetStrokeBrush(&rim)?;
+        if self.even.get() {
+            self.even()?;
+        }
 
         self.shadow.SetBrush(&s.shadow)?;
         let r = s.shadow_reach;

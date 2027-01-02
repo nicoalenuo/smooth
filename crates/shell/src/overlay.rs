@@ -6,10 +6,10 @@ use crate::surface::{px, Cx, Place, Surface};
 use crate::ui::{space, Ctx, Spot};
 use crate::views;
 use crate::win;
-use smooth_compose::join::{self, answer, join, Way};
+use smooth_compose::join::{answer, join, Way};
 use smooth_compose::parts::{Frame, Lens};
 use smooth_compose::play::{Away, Carrier, Held};
-use smooth_compose::{Backdrop, Bitmap, Gfx, GlassStyle, Goo, Layer, Thumbs};
+use smooth_compose::{Backdrop, Bitmap, Gfx, Glass, GlassStyle, Goo, Layer, Thumbs};
 use smooth_core::config::{Edge, Island};
 use smooth_core::{rect, Rect};
 use smooth_motion::Motion;
@@ -75,6 +75,10 @@ pub fn panel_owner(w: &What) -> Option<Island> {
         What::Widget(i) => Some(*i),
         _ => None,
     }
+}
+/// What is in the middle in full, which takes in what goes into it.
+fn whole<'a>(body: Option<Island>, bar: &'a [(Island, Surface)], carriers: &'a [(Island, Carrier)]) -> Option<(&'a Glass, &'a Carrier)> {
+    Some((&bar.iter().find(|b| Some(b.0) == body)?.1.glass, &carriers.iter().find(|c| Some(c.0) == body)?.1))
 }
 pub fn in_the_middle(w: &What) -> bool {
     matches!(w, What::Settings(_) | What::Welcome(_))
@@ -250,6 +254,7 @@ impl Overlay {
         let goo = Goo::new(gfx, size, (FEEL * scale).min(FEEL_MOST)).ok();
         if let Some(g) = &goo {
             root.Children()?.InsertAtBottom(&g.visual)?;
+            root.Children()?.InsertAbove(&g.rim, &bars)?;
         }
         let o = Overlay {
             ctx: Ctx { apps: 0, main: None, alone: false, monitor: m.id, w: m.w as f32 / scale, h: m.h as f32 / scale },
@@ -300,15 +305,15 @@ impl Overlay {
     pub fn flows(&self) -> bool {
         self.flows.is_some()
     }
-    /// Pieces in the middle are about to move, from and to these places.
-    fn flow(&mut self, motion: Motion, places: impl Iterator<Item = Rect>, feel: f32) {
+    /// Pieces in the middle are about to move, from and to these places, the last of them `after` a while.
+    fn flow(&mut self, motion: Motion, places: impl Iterator<Item = Rect>, feel: f32, after: Duration) {
         let Some(g) = self.goo.as_ref().filter(|_| self.side.shows(Island::Pill)) else { return };
         // Some may still be on their way from the last time.
         let all = places.map(|r| px(r.inset(-SWAY, -SWAY), self.scale)).chain(self.flows.map(|f| f.0));
         let Some(all) = all.reduce(|a, b| a.union(b)) else { return };
         let (x, y) = (all.x.max(0.0), all.y.max(0.0));
         let area = rect(x, y, all.right().min(self.m.w as f32) - x, all.bottom().min(self.m.h as f32) - y);
-        let time = motion.flowing();
+        let time = motion.flowing().max(after + motion.answering());
         self.flows = g.flow(area, time, (feel * self.scale).min(FEEL_MOST)).unwrap_or(false).then(|| (area, Instant::now() + time));
     }
     fn shadow(st: &State) -> f32 {
@@ -562,7 +567,7 @@ impl Overlay {
         for (i, s) in old {
             gone.push((i, s, taken(&mut self.carriers, i)));
         }
-        let host = self.bar.iter().find(|b| Some(b.0) == ctx.main && main.is_some()).map(|b| &b.1.glass);
+        let host = whole(self.body, &self.bar, &self.carriers).filter(|_| main.is_some());
         for i in drips {
             let (s, c) = (self.bar.iter().find(|b| b.0 == i), self.carriers.iter().find(|c| c.0 == i));
             if let (Some(host), Some(s), Some(c)) = (host, s, c) {
@@ -595,8 +600,8 @@ impl Overlay {
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
 
         let mut old = std::mem::take(&mut self.notes);
-        let host = self.bar.iter().find(|b| Some(b.0) == ctx.main && main.is_some()).map(|b| &b.1.glass);
-        let led = self.carriers.iter().find(|c| Some(c.0) == ctx.main && host.is_some()).map(|c| &c.1);
+        let host = whole(self.body, &self.bar, &self.carriers).filter(|_| main.is_some());
+        let led = host.map(|h| h.1);
         let over = Away { x: 0.0, y: self.beyond(st), scale: 0.3 };
         for (k, r) in &below {
             let what = What::Note(*k);
@@ -617,7 +622,7 @@ impl Overlay {
                     c.stow()?;
                     s.glass.show()?;
                     // It comes out of the one before it, the first one out of the pill, or over the edge if there is none.
-                    match self.notes.last().map(|n| &n.1.glass).or(host) {
+                    match self.notes.last().map(|n| (&n.1.glass, &n.2)).or(host) {
                         Some(host) => {
                             join(Way::Out, host, (&s.glass, &c), motion, self.scale, turned)?;
                             // The pill may have to come first.
@@ -708,7 +713,7 @@ impl Overlay {
             self.pictures(motion);
         }
         if moves {
-            self.flow(motion, was.iter().chain(&now).map(|p| p.1), if soaks { SOAK } else { FEEL });
+            self.flow(motion, was.iter().chain(&now).map(|p| p.1), if soaks { SOAK } else { FEEL }, Duration::ZERO);
         }
         self.mask(st);
         Ok(())
@@ -1152,14 +1157,15 @@ impl Overlay {
         self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
         self.shot_flight = Some(v);
         // The pill reaches out as it comes near.
-        self.takes(Island::Pill, px(from, 1.0 / k), motion, time.saturating_sub(motion.gulping()));
+        self.takes(px(from, 1.0 / k), motion, time.saturating_sub(motion.gulping()));
         Some(time)
     }
-    /// An island takes in something that is no glass itself and comes from `from`. `after`: when it begins to reach out for it.
-    pub fn takes(&self, i: Island, from: Rect, motion: Motion, after: Duration) {
-        if let Some(s) = self.surface(Slot::Bar(i)).filter(|_| self.side.shows(i)) {
-            let _ = answer(Way::In, &s.glass, join::Side::of(s.rect, from), motion, self.scale, after);
-        }
+    /// The pill takes in something that is no glass itself and comes from `from`. `after`: when it begins to reach out for it.
+    pub fn takes(&mut self, from: Rect, motion: Motion, after: Duration) {
+        let Some(host) = whole(self.body, &self.bar, &self.carriers).filter(|_| self.side.shows(Island::Pill)) else { return };
+        let _ = answer(Way::In, host, px(from, self.scale), motion, self.scale, after);
+        let place = self.bar.iter().find(|b| Some(b.0) == self.body).map(|b| b.1.rect);
+        self.flow(motion, place.into_iter(), FEEL, after);
     }
 
     /// Finish what was scheduled. Returns when to look again.

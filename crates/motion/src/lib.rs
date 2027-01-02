@@ -213,7 +213,7 @@ impl Motion {
     /// One piece going into another like a drop that is drawn up: its near end is there first, then it gets narrow, and the
     /// far end still hangs out.
     pub fn soak(&self) -> Option<Flow> {
-        Some(Flow { near: self.spring(13.0, 1.0)?, sides: self.spring(15.0, 1.0)?, tall: self.spring(7.0, 1.0)? })
+        Some(Flow { near: self.spring(12.0, 1.0)?, sides: self.spring(18.0, 1.0)?, tall: self.spring(7.0, 1.0)? })
     }
     /// How long that takes until nothing of it is left.
     pub fn soaking(&self) -> Duration {
