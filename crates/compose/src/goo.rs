@@ -55,9 +55,10 @@ const SLOPE: [f32; 2] = [9.0, 2.2];
 const NUMBERS: [&str; 3] = ["Feel.BlurAmount", "Firm.AlphaOffset", "Firm.AlphaSlope"];
 /// The same for the rim, which is what is there of the shape without a slightly smaller one.
 const RIM: [&str; 6] = ["Feel.BlurAmount", "Firm.AlphaOffset", "Firm.AlphaSlope", "Inner.BlurAmount", "Less.AlphaOffset", "Less.AlphaSlope"];
-/// How wide it is in pixels, and how much brighter than a rim at rest: it shows where the two are one.
-const LINE: f32 = 1.3;
-const BRIGHT: f32 = 1.8;
+/// How wide it is in pixels, and how much of the color of a rim it has. A rim at rest gets fainter from top to bottom, and this is
+/// as bright as that is on average: nobody is to see that there is another one while something moves.
+const LINE: f32 = 1.0;
+const MEAN: f32 = 0.6;
 /// How much of the feeling is there at rest, which changes no shape.
 const REST: f32 = 0.1;
 /// The parts of the time after which it is all drawn here, no more felt, and drawn by the pieces again.
@@ -149,7 +150,7 @@ impl Goo {
         self.body.SetBrush(&brush)?;
         self.brush.replace(Some(brush));
         self.line.replace(None);
-        self.line.replace(Some(self.outlined(p.rim.alpha((p.rim.a * BRIGHT).min(1.0)))?));
+        self.line.replace(Some(self.outlined(p.rim.alpha(p.rim.a * MEAN))?));
         Ok(())
     }
     fn outlined(&self, col: Color) -> Result<CompositionEffectBrush> {

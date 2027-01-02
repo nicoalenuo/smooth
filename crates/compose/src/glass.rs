@@ -357,7 +357,7 @@ impl Glass {
             a.SetPeriod(span(on.period()))?;
             a.SetInitialValue(&single(1.0)?)?;
             a.SetFinalValue(&single(1.0)?)?;
-            a.SetInitialVelocity(0.08 * on.omega * (40.0 * k / r.h.max(1.0)).min(1.0))?;
+            a.SetInitialVelocity(0.06 * on.omega * (40.0 * k / r.h.max(1.0)).min(1.0))?;
             a.SetDelayTime(span(after))?;
             self.root.StartAnimation(n, &a)?;
         }

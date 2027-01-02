@@ -43,7 +43,7 @@ impl Side {
 /// How far the side next to the other piece reaches out for it: more than the gap between them. And how far
 /// the others go out as it is taken in: less than what is left to the edge of the screen and to a circle.
 const REACH: f32 = 12.0;
-const SWELL: f32 = 3.5;
+const SWELL: f32 = 3.0;
 /// How deep inside a drop ends, if the other is deep enough, and how large it is there.
 const DEEP: f32 = 20.0;
 const DROP: (f32, f32) = (44.0, 6.0);
