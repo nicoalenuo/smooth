@@ -240,7 +240,9 @@ impl App {
             Some((_, Slot::Bar(Island::Pill), _)) => !note,
             _ => false,
         };
-        pointed || self.shown.menu.is_some() || !self.soft && self.panel().is_some_and(|w| !in_the_middle(w))
+        // What was dragged out of the pill may come back.
+        let out = !note && self.taking.as_ref().is_some_and(|t| t.from == Island::Pill);
+        pointed || out || self.shown.menu.is_some() || !self.soft && self.panel().is_some_and(|w| !in_the_middle(w))
     }
     /// The time of something in the pill or of a notification is up.
     pub fn pill_expires(&mut self) {

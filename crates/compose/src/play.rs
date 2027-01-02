@@ -192,10 +192,17 @@ impl Held {
     pub fn lean(&self, degrees: f32, spring: Option<Spring>) -> Result<()> {
         go(&self.body, h!("RotationAngleInDegrees"), None, degrees, spring, Duration::ZERO)
     }
-    /// It goes into what it was dropped on.
-    pub fn leave(&self, spring: Option<Spring>, time: Duration) -> Result<()> {
-        scale(&self.body, None, 0.35, spring, Duration::ZERO)?;
-        fade(&self.body, None, 0.0, time, Duration::ZERO)
+    /// It goes into what it was dropped on, or all the way back `to` where it came from.
+    pub fn leave(&self, to: Option<(f32, f32)>, spring: Option<Spring>, time: Duration) -> Result<()> {
+        let Some((x, y)) = to else {
+            scale(&self.body, None, 0.35, spring, Duration::ZERO)?;
+            return fade(&self.body, None, 0.0, time, Duration::ZERO);
+        };
+        go(&self.root, h!("Offset.X"), None, x, spring, Duration::ZERO)?;
+        go(&self.root, h!("Offset.Y"), None, y, spring, Duration::ZERO)?;
+        scale(&self.body, None, 0.12, spring, Duration::ZERO)?;
+        // It can be seen until it is nearly there.
+        fade(&self.body, None, 0.0, time / 2, time / 2)
     }
 }
 

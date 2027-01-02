@@ -76,7 +76,7 @@ pub fn panel_owner(w: &What) -> Option<Island> {
         _ => None,
     }
 }
-/// What is in the middle in full, which takes in what goes into it.
+/// The glass of an island that takes in what goes into it, mostly of what is in the middle in full.
 fn whole<'a>(body: Option<Island>, bar: &'a [(Island, Surface)], carriers: &'a [(Island, Carrier)]) -> Option<(&'a Glass, &'a Carrier)> {
     Some((&bar.iter().find(|b| Some(b.0) == body)?.1.glass, &carriers.iter().find(|c| Some(c.0) == body)?.1))
 }
@@ -1119,12 +1119,24 @@ impl Overlay {
         v.at((at.0 - self.m.x) as f32, (at.1 - self.m.y) as f32)?;
         v.lean(lean, motion.swing())
     }
-    /// The button is up. What was held goes into the program below, or is gone at once.
-    pub fn let_go(&mut self, motion: Motion, gently: bool) {
+    /// The button is up. What was held goes into the program below, or is gone at once. `home`: nobody took it, so it returns to
+    /// the island it came from, if that is there.
+    pub fn let_go(&mut self, motion: Motion, gently: bool, home: Option<(Island, (i32, i32))>) {
         let Some(v) = self.held.take() else { return };
-        let time = if gently { motion.popover() } else { Duration::ZERO };
+        let home = home.and_then(|(i, at)| {
+            let i = self.taker(i)?;
+            Some((i, self.bar.iter().find(|b| b.0 == i)?.1.rect, self.point(at.0 - self.m.x, at.1 - self.m.y)))
+        });
+        let time = match home {
+            Some(_) => motion.soaking(),
+            None if gently => motion.popover(),
+            None => Duration::ZERO,
+        };
         if !time.is_zero() {
-            let _ = v.leave(motion.retreat(), time);
+            let _ = v.leave(home.map(|h| (h.1.cx() * self.scale, h.1.cy() * self.scale)), motion.retreat(), time);
+        }
+        if let Some((i, _, (x, y))) = home {
+            self.takes(rect(x, y, 0.0, 0.0), i, motion, time.saturating_sub(motion.gulping()));
         }
         self.fading_drags.push((v.root, Instant::now() + time));
     }
@@ -1153,14 +1165,20 @@ impl Overlay {
         self.panels.Children().and_then(|c| c.InsertAtTop(&v)).ok()?;
         self.shot_flight = Some(v);
         // The pill reaches out as it comes near.
-        self.takes(px(from, 1.0 / k), motion, time.saturating_sub(motion.gulping()));
+        self.takes(px(from, 1.0 / k), Island::Pill, motion, time.saturating_sub(motion.gulping()));
         Some(time)
     }
-    /// The pill takes in something that is no glass itself and comes from `from`. `after`: when it begins to reach out for it.
-    pub fn takes(&mut self, from: Rect, motion: Motion, after: Duration) {
-        let Some(host) = whole(self.body, &self.bar, &self.carriers).filter(|_| self.side.shows(Island::Pill)) else { return };
+    /// What takes in something for an island: itself, or what has the middle if it is not there.
+    fn taker(&self, i: Island) -> Option<Island> {
+        let there = |i: &Island| self.side.shows(*i) && self.bar.iter().any(|b| b.0 == *i);
+        Some(i).filter(there).or(self.body.filter(there))
+    }
+    /// An island takes in something that is no glass itself and comes from `from`. `after`: when it begins to reach out for it.
+    pub fn takes(&mut self, from: Rect, into: Island, motion: Motion, after: Duration) {
+        let into = self.taker(into);
+        let Some(host) = whole(into, &self.bar, &self.carriers) else { return };
         let _ = answer(Way::In, host, px(from, self.scale), motion, self.scale, after);
-        let place = self.bar.iter().find(|b| Some(b.0) == self.body).map(|b| b.1.rect);
+        let place = self.bar.iter().find(|b| Some(b.0) == into).map(|b| b.1.rect);
         self.flow(motion, place.into_iter(), FEEL, after);
     }
 

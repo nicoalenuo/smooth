@@ -3,7 +3,7 @@
 use crate::app::{file, App, Tick};
 use crate::icons::BIG;
 use crate::jobs::Snapped;
-use crate::overlay::Slot;
+use crate::overlay::{panel_owner, Slot};
 use crate::state::*;
 use crate::take::{self, Load};
 use crate::ui::{space, Ui};
@@ -22,6 +22,8 @@ use std::time::{Duration, Instant};
 /// On the pointer, on its way into another program.
 pub struct Taking {
     id: u64,
+    /// Where it was taken from, and returns to if nobody wants it.
+    pub from: Island,
     /// What hangs on the pointer, and how large.
     look: Rc<Bitmap>,
     pub size: (f32, f32),
@@ -220,7 +222,11 @@ impl App {
 
     // Dragging it into another program.
 
-    pub fn take_out(&mut self, take: Take, scale: f32) {
+    pub fn take_out(&mut self, take: Take, slot: Slot, scale: f32) {
+        let from = match slot {
+            Slot::Bar(i) => i,
+            _ => self.panel().and_then(panel_owner).unwrap_or(Island::Pill),
+        };
         let item = match take {
             Take::Kept(id) => self.st.stash.get(id).cloned(),
             // It is not in the stash, but looks the same on the pointer. Nothing in there has this number.
@@ -273,7 +279,7 @@ impl App {
             self.stop_flight();
             self.dirty |= topic::PILL;
         }
-        self.taking = Some(Taking { id, look: Bitmap::new(pw, ph, bgra), size: (w, h), face, at: util::cursor(), when: Instant::now(), speed: 0.0, lean: 0.0 });
+        self.taking = Some(Taking { id, from, look: Bitmap::new(pw, ph, bgra), size: (w, h), face, at: util::cursor(), when: Instant::now(), speed: 0.0, lean: 0.0 });
         self.aside();
         self.hang();
         if !take::start(&self.link, load) {
@@ -320,8 +326,15 @@ impl App {
         let shot = self.st.shot.filter(|s| s.id == t.id);
         // A screenshot nobody wanted returns to the pill.
         let back = t.face.filter(|_| shot.is_some() && !yes && !self.motion.flight().is_zero());
+        let (at, calm) = (util::cursor(), self.motion.soaking().is_zero());
+        let here = util::monitor_at(at.0, at.1);
         for s in &mut self.screens {
-            s.let_go(self.motion, back.is_none());
+            let home = (!yes && !calm && back.is_none() && s.m.id == here).then_some((t.from, at));
+            s.let_go(self.motion, back.is_none(), home);
+        }
+        // What the pill said about it stays for another look.
+        if let Some(h) = self.st.hint.as_mut().filter(|_| !yes && t.from == Island::Pill) {
+            h.until = h.until.max(Instant::now() + LINGER);
         }
         if let Some(s) = shot {
             if yes {

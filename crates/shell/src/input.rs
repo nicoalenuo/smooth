@@ -153,7 +153,7 @@ impl App {
                     self.squeeze(n, slot, false);
                     self.feel(n, slot, place, None);
                     self.point(n, None);
-                    self.take_out(take, scale);
+                    self.take_out(take, slot, scale);
                 }
             }
             Grab::Press { slot, place, x: px, y: py, tile: Some(tile), button: Button::Left, .. } if (x - px).hypot(y - py) > TILE_DRAG => {
@@ -1504,7 +1504,7 @@ impl App {
             if let Some(s) = self.index(h).map(|n| &mut self.screens[n]) {
                 let (x, y) = util::cursor();
                 let at = s.point(x - s.m.x, y - s.m.y);
-                s.takes(smooth_core::rect(at.0, at.1, 0.0, 0.0), self.motion, Duration::ZERO);
+                s.takes(smooth_core::rect(at.0, at.1, 0.0, 0.0), Island::Pill, self.motion, Duration::ZERO);
             }
             self.keep(k);
             if let Some((id, name)) = self.st.stash.items.first().map(|i| (i.id, views::clips::title(i))) {

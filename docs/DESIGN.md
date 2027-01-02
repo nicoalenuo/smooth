@@ -144,6 +144,7 @@ goes back to where it was before Start.
 `core/stash.rs` keeps the list, `shell/clips.rs` does everything with it. Screenshots are saved the way they were taken, each in a folder
 of its own, so that the file can have a name that says something wherever it is dragged to. The folder is named after the
 picture, so the same one is never there twice. There is room for 60 pictures and 150 other things; what is kept for good does not count.
+Whatever is dragged out and let go of where nobody takes it returns to the piece it came from.
 
 Programs hand screenshots over on the clipboard. When it changes, Smooth asks which program did it, and goes on only if that one takes
 screenshots, or right after the keys for one. Texts and files are not opened even then. The picture flies from
