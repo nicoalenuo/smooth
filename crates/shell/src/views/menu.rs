@@ -139,8 +139,8 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             if !v.is_empty() {
                 v.push(None);
             }
-            if !n.aumid.is_empty() && !st.cfg.alerts.muted.contains(&n.aumid) {
-                // The settings have a list of them, with a button to undo it.
+            if n.from_phone() && !st.cfg.alerts.muted.contains(&n.aumid) {
+                // The settings have a list of them, with a button to undo it. For programs of this computer Windows has one, see below.
                 let from = n.aumid.clone();
                 v.push(i(g::BELL, &tr("Do not show those of {}").replace("{}", &n.app), Act::Set(Rc::new(move |c| c.alerts.muted.push(from.clone())))));
             }

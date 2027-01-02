@@ -222,7 +222,6 @@ fn rows(l: &mut List, p: Page) {
     match p {
         Page::General => {
             l.section(tr("Basics"));
-            l.pick(tr("Language"), "", picks!(cfg.general.language, general.language; tr("Automatic") => Lang::Auto, "English" => Lang::En, "Español" => Lang::Es));
             l.field(tr("What to call you"), "", Field::Name, st.user.split(' ').next().unwrap_or(""));
             l.pick(tr("Size"), "", picks!(cfg.general.size, general.size; tr("Small") => Size::Small, tr("Normal") => Size::Normal, tr("Large") => Size::Large, tr("Larger") => Size::Larger));
             l.section("Windows");
@@ -253,7 +252,6 @@ fn rows(l: &mut List, p: Page) {
         }
         Page::Look => {
             l.section(tr("Glass"));
-            l.pick(tr("Theme"), "", picks!(cfg.look.theme, look.theme; tr("Dark") => Theme::Dark, tr("Light") => Theme::Light, tr("Like Windows") => Theme::Auto));
             l.pick(
                 tr("Background"),
                 tr("Live blurs what is behind; wallpaper costs less"),
@@ -344,8 +342,8 @@ fn rows(l: &mut List, p: Page) {
             l.toggle(tr("Screenshots"), tr("They wait in the pill for a moment, to be dragged where you need them"), cfg.alerts.shots, |c| c.alerts.shots ^= true);
             l.toggle(tr("Stash"), tr("Keeps screenshots and what you drop on the pill"), cfg.home.stash, |c| c.home.stash ^= true);
             l.toggle(tr("From your phone"), tr("Over Bluetooth, with the Smooth app on it"), cfg.alerts.phone, |c| c.alerts.phone ^= true);
-            if st.notes_denied || !cfg.alerts.muted.is_empty() {
-                l.section(tr("From other programs"));
+            if !cfg.alerts.muted.is_empty() {
+                l.section(tr("Muted on the phone"));
             }
             for id in &cfg.alerts.muted {
                 let k = id.clone();

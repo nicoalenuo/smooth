@@ -1,5 +1,6 @@
 //! Notification-area icons. Programs send them to whatever window is called `Shell_TrayWnd`;
-//! this one stands in front of Explorer's, keeps a copy, and passes every message on.
+//! this one stands in front of Explorer's, keeps a copy, and passes every message on. What they say in a balloon Windows turns into
+//! a notification, which comes to us like any other.
 use crate::image::{self, Pixels};
 use crate::util::{hwnd, id, reg_bytes, reg_keys, reg_set_u32, reg_text, reg_u32, reg_volatile, text};
 use crate::Post;
@@ -68,12 +69,6 @@ pub enum Event {
     Icons(Vec<Icon>),
     /// A program says something about one of its windows.
     Task(crate::band::Sign),
-    /// An old-style balloon: icon owner, title, text.
-    Balloon {
-        hwnd: isize,
-        title: String,
-        body: String,
-    },
 }
 
 /// One request to add, change or remove an icon, as it travels between processes.
@@ -88,9 +83,7 @@ struct Request {
     tip: String,
     state: u32,
     mask: u32,
-    info: String,
     version: u32,
-    title: String,
     guid: u128,
 }
 fn parse(b: &[u8]) -> Option<Request> {
@@ -111,9 +104,7 @@ fn parse(b: &[u8]) -> Option<Request> {
         tip: s(N + 24, 128),
         state: u(N + 280).unwrap_or(0),
         mask: u(N + 284).unwrap_or(0),
-        info: s(N + 288, 256),
         version: u(N + 800).unwrap_or(0),
-        title: s(N + 804, 64),
         guid: b.get(N + 936..N + 952).map_or(0, |x| u128::from_le_bytes(x.try_into().unwrap())),
     })
 }
@@ -407,9 +398,6 @@ unsafe extern "system" fn proc(h: HWND, m: u32, w: WPARAM, l: LPARAM) -> LRESULT
                     if let Some(i) = host.icons.iter().find(|i| i.guid == 0 && i.callback != 0 && (i.hwnd, i.uid) == (r.hwnd, r.uid)).filter(|i| noted.insert((i.hwnd, i.uid, i.callback, i.version))) {
                         let path = crate::util::process_path(crate::wins::pid(hwnd(i.hwnd))).unwrap_or_default();
                         remember(&path.to_lowercase(), i.uid, (i.callback, i.version));
-                    }
-                    if r.what <= MODIFY && r.flags & NIF_INFO.0 != 0 && !r.info.is_empty() {
-                        events.push((host.post.clone(), Event::Balloon { hwnd: r.hwnd, title: r.title.clone(), body: r.info.clone() }));
                     }
                 });
                 for (p, e) in events {

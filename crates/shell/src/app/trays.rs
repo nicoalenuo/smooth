@@ -122,26 +122,6 @@ impl App {
                 self.st.tray = v;
                 self.dirty |= topic::TRAY;
             }
-            tray::Event::Balloon { hwnd, title, body } => {
-                let exe = self.st.tray.iter().find(|i| i.hwnd == hwnd).and_then(|i| util::process_path(tray::owner_pid(i))).unwrap_or_default();
-                let id = self.st.apps.iter().find(|a| a.target.eq_ignore_ascii_case(&exe)).map_or(exe, |a| a.id.clone());
-                if !self.st.cfg.alerts.muted.contains(&id) {
-                    let app = self.st.app_name(&id);
-                    self.toast(notify::Note {
-                        id: 0,
-                        app,
-                        aumid: id,
-                        title,
-                        body,
-                        at: util::now(),
-                        face: None,
-                        lasts: Default::default(),
-                        offer: Default::default(),
-                        later: Default::default(),
-                        said: vec![],
-                    });
-                }
-            }
         }
     }
 

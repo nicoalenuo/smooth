@@ -19,7 +19,8 @@ impl App {
                 // Pictures of people go when their messages do.
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
-                let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
+                let muted = |n: &notify::Note| n.from_phone() && self.st.cfg.alerts.muted.contains(&n.aumid);
+                let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !muted(n)).cloned().collect();
                 // Those of the phone keep their number when somebody writes more.
                 for t in self.st.toasts.iter_mut().filter(|t| t.note.from_phone()) {
                     if let Some(n) = self.st.notes.iter().find(|n| n.id == t.note.id && **n != t.note) {
@@ -46,8 +47,7 @@ impl App {
     }
     /// Show a notification.
     pub fn toast(&mut self, n: notify::Note) {
-        // The same thing said twice: by a program and by the phone, or as a balloon that Windows
-        // turns into a notification.
+        // The same thing said twice: by a program and by the phone.
         let text = format!("{}\n{}", n.title, n.body);
         let again = self.said.0 == text && self.said.1.elapsed() < Duration::from_secs(4);
         self.said = (text, Instant::now());

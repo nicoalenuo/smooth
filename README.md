@@ -61,7 +61,7 @@ brightness (external monitors too), power mode, and the icons other programs kee
 
 ![Light theme: weather, home panel and Start](docs/images/light.jpg)
 
-Colours follow the wallpaper. There is a dark and a light theme, English and Spanish, keyboard control everywhere, names
+Colours follow the wallpaper. It is dark or light, English or Spanish, as Windows is. There is keyboard control everywhere, names
 and values for screen readers, and no movement when Windows is told to show no animations.
 
 | Keys | |

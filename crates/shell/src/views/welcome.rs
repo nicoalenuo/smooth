@@ -1,7 +1,7 @@
 //! The first run: three short questions and nothing else.
 use crate::state::*;
 use crate::ui::*;
-use smooth_core::config::{Edge, Theme};
+use smooth_core::config::Edge;
 use smooth_core::i18n::tr;
 use smooth_core::{rect, Rect};
 use std::rc::Rc;
@@ -38,16 +38,7 @@ pub fn draw(ui: &mut Ui, step: u8) {
             ui.button(next, None, tr("Continue"), Kind::Primary, Act::Open(What::Welcome(1)));
         }
         1 => {
-            head(ui, &mut a, tr("How should it look?"), tr("You can change all of this later in settings."));
-            ui.text(tr("Theme"), a.cut_top(26.0), font::SMALL, 600, c.dim);
-            let t = st.cfg.look.theme;
-            let set = |t: Theme| Act::Set(Rc::new(move |c| c.look.theme = t));
-            ui.segments(
-                a.cut_top(42.0),
-                &[(tr("Dark").into(), t == Theme::Dark, set(Theme::Dark)), (tr("Light").into(), t == Theme::Light, set(Theme::Light)), (tr("Like Windows").into(), t == Theme::Auto, set(Theme::Auto))],
-            );
-            a.cut_top(14.0);
-            ui.text(tr("Place on the screen"), a.cut_top(26.0), font::SMALL, 600, c.dim);
+            head(ui, &mut a, tr("Where should the bar be?"), tr("You can change all of this later in settings."));
             let e = st.cfg.bar.edge;
             let set = |e: Edge| Act::Set(Rc::new(move |c| c.bar.edge = e));
             ui.segments(a.cut_top(42.0), &[(tr("Bottom").into(), e == Edge::Bottom, set(Edge::Bottom)), (tr("Top").into(), e == Edge::Top, set(Edge::Top))]);

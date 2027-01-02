@@ -46,9 +46,7 @@ choice!(
     DiskShows { Free, Activity }
 );
 choice!(Glass { Live, Wallpaper, Solid });
-choice!(Theme { Dark, Light, Auto });
 choice!(MotionSpeed { Normal, Relaxed, Snappy });
-choice!(Lang { Auto, En, Es });
 choice!(Size { Normal, Small, Large, Larger });
 choice!(
     /// The parts of the home panel, from the top: who uses the microphone or the camera, and the calendar.
@@ -146,7 +144,6 @@ pub struct Config {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct General {
-    pub language: Lang,
     pub name: String,
     pub size: Size,
     pub replace_taskbar: bool,
@@ -158,7 +155,6 @@ pub struct General {
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Look {
-    pub theme: Theme,
     pub glass: Glass,
     /// 0.3 (clear) – 0.95 (nearly solid).
     pub tint: f32,
@@ -272,6 +268,7 @@ pub struct Alerts {
     pub shots: bool,
     /// Those of the phone too, if the app for it is there.
     pub phone: bool,
+    /// Apps of the phone that are not shown. For those of this computer Windows has a switch.
     pub muted: Vec<String>,
 }
 
@@ -290,12 +287,12 @@ pub struct Ai {
 
 impl Default for General {
     fn default() -> Self {
-        Self { language: Lang::Auto, name: String::new(), size: Size::Normal, replace_taskbar: true, win_key: true, media_keys: true, welcomed: false }
+        Self { name: String::new(), size: Size::Normal, replace_taskbar: true, win_key: true, media_keys: true, welcomed: false }
     }
 }
 impl Default for Look {
     fn default() -> Self {
-        Self { theme: Theme::Auto, glass: Glass::Live, tint: 0.62, accent: String::new(), font: String::new(), speed: MotionSpeed::Normal, marquee: true, album_colour: true }
+        Self { glass: Glass::Live, tint: 0.62, accent: String::new(), font: String::new(), speed: MotionSpeed::Normal, marquee: true, album_colour: true }
     }
 }
 impl Default for Bar {
@@ -490,7 +487,7 @@ mod tests {
     }
     #[test]
     fn settings_that_are_gone_do_no_harm() {
-        let c = Config::parse("[home]\ntimer = false\ncards = [\"timer\", \"calendar\"]\nmedia = false\ntodo = false\ncalendar = false\n[search]\nengine = \"bing\"\nrecent = false\n");
+        let c = Config::parse("[home]\ntimer = false\ncards = [\"timer\", \"calendar\"]\nmedia = false\ntodo = false\ncalendar = false\n[general]\nlanguage = \"en\"\n[look]\ntheme = \"light\"\n[search]\nengine = \"bing\"\nrecent = false\n");
         assert_eq!((c.home.calendar, c.search.files), (false, true));
         assert_eq!(c.home.cards, [Card::Calendar, Card::Lists]);
         // An island that is gone does not take the arrangement of the others with it.

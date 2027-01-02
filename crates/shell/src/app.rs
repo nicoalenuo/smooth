@@ -20,7 +20,7 @@ use crate::win::{self, Call, Ev};
 use acts::At;
 use smooth_compose::{Bitmap, Gfx};
 use smooth_core::color::{Color, Palette};
-use smooth_core::config::{Config, Edge, Glass, Hide, Island, Lang, MotionSpeed, Seat, Theme};
+use smooth_core::config::{Config, Edge, Glass, Hide, Island, MotionSpeed, Seat};
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
 use smooth_core::store;
@@ -1064,17 +1064,7 @@ impl App {
     /// Everything about how it looks: language, colours, motion.
     pub fn look(&mut self) {
         let (cfg, sys) = (&self.st.cfg, self.st.look);
-        use smooth_core::i18n;
-        i18n::set(match cfg.general.language {
-            Lang::Auto => sys.lang,
-            Lang::En => i18n::Lang::En,
-            Lang::Es => i18n::Lang::Es,
-        });
-        let dark = match cfg.look.theme {
-            Theme::Dark => true,
-            Theme::Light => false,
-            Theme::Auto => sys.dark,
-        };
+        smooth_core::i18n::set(sys.lang);
         let accent = match cfg.look.accent.as_str() {
             "windows" => sys.accent.map(|c| smooth_core::color::readable(smooth_core::color::rgb(c))),
             c => Color::parse(c),
@@ -1088,7 +1078,7 @@ impl App {
             },
             reduced: !sys.animations,
         };
-        self.st.pal = Palette::new(dark, accent, cfg.look.tint);
+        self.st.pal = Palette::new(sys.dark, accent, cfg.look.tint);
     }
     /// Without transparency in Windows there is nothing to blur.
     fn solid(&self) -> bool {
@@ -1624,7 +1614,7 @@ impl App {
         }
         self.unsaved.config = true;
         self.after(Tick::Save, 400);
-        if was.look != now.look || was.general.language != now.general.language {
+        if was.look != now.look {
             if was.look.font != now.look.font {
                 self.gfx.shared.set_family(&now.look.font);
             }
