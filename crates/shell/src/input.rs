@@ -321,7 +321,7 @@ impl App {
             self.unlight(w);
         }
         if let Some((_, slot, place)) = hit {
-            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+            let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, &s.glass, place));
             if was.is_none_or(|w| (w.0, w.1) != (win, slot)) {
                 self.screens[n].lift(&self.st, slot, true, self.motion);
             }
@@ -341,7 +341,7 @@ impl App {
     }
     fn unlight(&mut self, (w, slot, _): (isize, Slot, Option<Place>)) {
         let Some(n) = self.index(w) else { return };
-        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, None));
+        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, &s.glass, None));
         self.screens[n].lift(&self.st, slot, false, self.motion);
         if slot == Slot::Bar(Island::Apps) {
             self.screens[n].magnify(None, self.motion);
@@ -1283,7 +1283,7 @@ impl App {
                 // Its number may be that of something else now.
                 self.kept.as_mut().unwrap().at.2 = None;
             } else if let Some(n) = self.index(w) {
-                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+                let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, &s.glass, place));
             }
         }
         if std::mem::take(&mut self.focus_tray) && self.panel() == Some(&What::Home) && self.shown.menu.is_none() {
@@ -1303,7 +1303,7 @@ impl App {
                 let hit = self.under(n, x, y).map(|(s, p)| (w, s, p));
                 if hit == over {
                     if let Some((_, slot, place)) = over {
-                        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, place));
+                        let _ = self.screens[n].with(&self.st, self.motion, slot, |cx, s| s.page.hover(cx, &s.glass, place));
                     }
                 } else {
                     self.point(n, Some((x, y)));

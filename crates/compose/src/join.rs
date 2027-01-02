@@ -35,8 +35,16 @@ impl Side {
             false => Side::Bottom,
         }
     }
-    fn sideways(self) -> bool {
+    pub(crate) fn sideways(self) -> bool {
         matches!(self, Side::Left | Side::Right)
+    }
+    fn opposite(self) -> Side {
+        match self {
+            Side::Left => Side::Right,
+            Side::Top => Side::Bottom,
+            Side::Right => Side::Left,
+            Side::Bottom => Side::Top,
+        }
     }
 }
 
@@ -50,6 +58,9 @@ const LIP: (f32, f32) = (64.0, 30.0);
 /// How deep inside a drop ends, if the other is deep enough, and how large it is there.
 const DEEP: f32 = 20.0;
 const DROP: (f32, f32) = (44.0, 6.0);
+
+/// Over how much of a piece its light fades towards one that has none.
+const DIM: f32 = 40.0;
 
 /// What the lip and the sides do, as parts of the time and of how far they go at most.
 fn steps(way: Way, lip: bool) -> &'static [(f32, f32)] {
@@ -103,6 +114,7 @@ pub fn answer(way: Way, host: (&Glass, &Carrier), guest: Rect, motion: Motion, k
     let (glass, carrier) = host;
     let r = glass.target().rect;
     let side = Side::of(r, guest);
+    glass.dim(side, DIM * k, after, motion.answering())?;
     let all = [Side::Left, Side::Top, Side::Right, Side::Bottom].map(|s| {
         // What is beside it is as high, and would stick out above it if that got any lower.
         let least = if side.sideways() && !s.sideways() { 0.0 } else { f32::MIN };
@@ -135,6 +147,8 @@ pub fn join(way: Way, host: (&Glass, &Carrier), guest: (&Glass, &Carrier), motio
         // would be seen through what comes.
         if let Some(flow) = motion.soak() {
             let side = Side::of(now, there.rect);
+            host.0.dim(side, DIM * k, Duration::ZERO, motion.answering())?;
+            glass.dim(side.opposite(), DIM * k, Duration::ZERO, motion.answering())?;
             glass.flow_to(Shape { rect: drop_in(now, there.rect, side, k), radius: there.radius }, flow, side.sideways())?;
         }
         carrier.merge(motion.soaking(), motion.content_out())?;
@@ -145,6 +159,11 @@ pub fn join(way: Way, host: (&Glass, &Carrier), guest: (&Glass, &Carrier), motio
     let inside = Shape { rect: r, radius: there.radius };
     if !turns && (now.w - h.w).abs().max((now.h - h.h).abs()) <= REACH * k {
         answer(way, host, there.rect, motion, k, Duration::ZERO)?;
+    } else if motion.gulp().is_some() {
+        host.0.dim(side, DIM * k, Duration::ZERO, motion.answering())?;
+    }
+    if motion.gulp().is_some() {
+        glass.dim(side.opposite(), DIM * k, Duration::ZERO, motion.answering())?;
     }
     match way {
         Way::In => {

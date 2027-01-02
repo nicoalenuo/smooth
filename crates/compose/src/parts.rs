@@ -126,16 +126,10 @@ pub struct Light {
     now: Cell<usize>,
 }
 impl Light {
-    /// For places within `area`, and up to `room` outside of it.
-    pub fn new(gfx: &Gfx, area: (f32, f32), room: f32, col: Color) -> Result<Light> {
+    /// For places within `area`.
+    pub fn new(gfx: &Gfx, area: (f32, f32), col: Color) -> Result<Light> {
         let visual = gfx.compositor.CreateContainerVisual()?;
-        let all = (area.0 + room * 2.0, area.1 + room * 2.0);
-        let frames = [Frame::new(gfx, all, 0.0, col)?, Frame::new(gfx, all, 0.0, col)?];
-        for f in &frames {
-            // What it draws is cut off at its own corner, so that is further out.
-            f.visual.SetOffset(v3(-room, -room))?;
-            f.shape.SetOffset(v2(room, room))?;
-        }
+        let frames = [Frame::new(gfx, area, 0.0, col)?, Frame::new(gfx, area, 0.0, col)?];
         frames.iter().try_for_each(|f| visual.Children()?.InsertAtTop(&f.visual))?;
         Ok(Light { visual, frames, now: Cell::new(0) })
     }

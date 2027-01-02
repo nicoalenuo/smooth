@@ -85,7 +85,7 @@ fn thumb(view: f32, total: f32) -> (f32, f32) {
 /// Over how much of it a list fades at an end where it goes on.
 const SOFT: f32 = 26.0;
 
-/// How far the light of a whole page goes beyond it: more than a pill grows when it turns into another.
+/// How far the light from a click on a whole page goes beyond it: more than a pill grows when it turns into another.
 const ROOM: f32 = 400.0;
 
 /// How long it takes a light behind something to come up, and to go out.
@@ -110,7 +110,7 @@ impl Body {
         }
         let scroller = c.CreateContainerVisual()?;
         view.Children()?.InsertAtTop(&scroller)?;
-        let hover = Light::new(cx.gfx, (a.w, total * k), 0.0, cx.st.pal.glow)?;
+        let hover = Light::new(cx.gfx, (a.w, total * k), cx.st.pal.glow)?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
         let thumb = c.CreateSpriteVisual()?;
         thumb.SetBrush(&c.CreateColorBrushWithColor(smooth_compose::glass::ui_color(cx.st.pal.faint))?)?;
@@ -180,7 +180,7 @@ impl Body {
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
-                    let f = Light::new(cx.gfx, (self.area.w * k, self.total * k), 0.0, cx.st.pal.track)?;
+                    let f = Light::new(cx.gfx, (self.area.w * k, self.total * k), cx.st.pal.track)?;
                     kids.InsertAtTop(&f.visual)?;
                     self.ring = Some(f);
                 }
@@ -426,7 +426,7 @@ impl Page {
         }
         if swap {
             // Places have new numbers: no frame may stay on the place it had.
-            self.hover(cx, None)?;
+            self.hover(cx, glass, None)?;
             self.focus(cx, w, None)?;
         }
         Ok(())
@@ -438,7 +438,7 @@ impl Page {
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
-                    let f = Light::new(cx.gfx, area, 0.0, pal.track)?;
+                    let f = Light::new(cx.gfx, area, pal.track)?;
                     kids.InsertAtTop(&f.visual)?;
                     self.ring = Some(f);
                 }
@@ -707,7 +707,9 @@ impl Page {
             (Place::Body(_), Some(b)) => (b.scroller.clone(), b.hover.visual.cast()?, x - b.area.x, y - b.area.y + b.seen.value(Instant::now())),
             _ => (self.root.clone(), self.chrome.visual.cast()?, x, y),
         };
-        let (r, q) = if matches!(p, Place::Chrome(_)) { self.lit(r, q, k) } else { (px(r, k), q * k) };
+        // The glass cuts it off.
+        let room = if matches!(p, Place::Chrome(_)) && self.whole(r, k) { ROOM * k } else { 0.0 };
+        let (r, q) = (px(r, k).inset(-room, -room), if room > 0.0 { 0.0 } else { q * k });
         let v = play::bloom(cx.gfx, r, q, (x * k, y * k), light, time)?;
         host.Children()?.InsertAbove(&v, &above)?;
         self.gone.push((host, v.cast()?, Instant::now() + time));
@@ -796,30 +798,27 @@ impl Page {
         })
     }
 
-    /// Where the light of a place is, in pixels. One that is all of the page is larger than that, as the glass cuts it off: while
-    /// the glass turns into something else, all of it has the same color.
-    fn lit(&self, r: Rect, q: f32, k: f32) -> (Rect, f32) {
+    /// Is this all of the page? Then it is the glass that is lit, and all of it while it turns into something else.
+    fn whole(&self, r: Rect, k: f32) -> bool {
         let r = px(r, k);
-        match r.w >= self.size.w && r.h >= self.size.h {
-            true => (r.inset(-ROOM * k, -ROOM * k), 0.0),
-            false => (r, q * k),
-        }
+        r.w >= self.size.w && r.h >= self.size.h
     }
-    pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
+    pub fn hover(&mut self, cx: &Cx, glass: &Glass, p: Option<Place>) -> Result<()> {
         let k = cx.scale;
         let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
         let time = lighting(cx);
+        let all = matches!(glow, Some((Place::Chrome(_), r, _)) if self.whole(r, k));
+        glass.light(all, time)?;
         let mut done = [false; 2];
         match glow {
-            Some((Place::Chrome(_), r, q)) => {
+            Some((Place::Chrome(_), r, q)) if !all => {
                 if self.hover.is_none() {
-                    let f = Light::new(cx.gfx, (self.size.w, self.size.h), ROOM * k, cx.st.pal.glow)?;
+                    let f = Light::new(cx.gfx, (self.size.w, self.size.h), cx.st.pal.glow)?;
                     self.root.Children()?.InsertAbove(&f.visual, &self.chrome.visual)?;
                     self.hover = Some(f);
                 }
                 let f = self.hover.as_ref().unwrap();
-                let (r, q) = self.lit(r, q, k);
-                f.go(r, q, time)?;
+                f.go(px(r, k), q * k, time)?;
                 done[0] = true;
             }
             Some((Place::Body(_), r, q)) => {
@@ -828,7 +827,7 @@ impl Page {
                     done[1] = true;
                 }
             }
-            None => {}
+            _ => {}
         }
         if let Some(f) = self.hover.as_ref().filter(|_| !done[0]) {
             f.hide(time)?;
@@ -992,6 +991,7 @@ impl Surface {
             let (change, larger) = turns(self.rect.h, r.h);
             let (out, into) = (cx.motion.content_out().mul_f32(1.0 + change), cx.motion.content_in().mul_f32(1.0 + change));
             let was = std::mem::replace(&mut self.page, next);
+            self.glass.light(false, lighting(cx))?;
             if !into.is_zero() {
                 for v in [&self.page.root, &self.page.above] {
                     fade(v, Some(0.0), 1.0, into, out.mul_f32(0.5))?;
@@ -1019,7 +1019,7 @@ impl Surface {
             b.resume(cx, &self.what, old.scroll)?;
         }
         std::mem::replace(&mut self.page, next).remove(&self.glass);
-        Ok(())
+        self.glass.light(false, Duration::ZERO)
     }
     /// A point of the overlay as a point of the page, if it is on this glass.
     pub fn local(&self, x: f32, y: f32) -> Option<(f32, f32)> {
@@ -1087,6 +1087,7 @@ fn windows_takes_what_makes_pieces_run_together() {
     };
     use smooth_compose::join::{join, Way};
     let pill = piece(rect(100.0, 8.0, 230.0, 40.0));
+    pill.0.light(true, Duration::from_millis(90)).unwrap();
     for r in [rect(30.0, 56.0, 370.0, 60.0), rect(338.0, 8.0, 40.0, 40.0)] {
         let guest = piece(r);
         for way in [Way::Out, Way::In] {

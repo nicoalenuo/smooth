@@ -4,6 +4,7 @@
 //! compositor, and everything else is an expression of them, so no part can lag behind another.
 use crate::effect::Effect;
 use crate::gfx::Gfx;
+use crate::join::Side;
 use smooth_motion::{Animated, Flow, Spring};
 use smooth_shapes::color::{Color, Palette};
 use smooth_shapes::{rect, Rect};
@@ -94,6 +95,9 @@ pub struct Glass {
     props: CompositionPropertySet,
     backdrop: SpriteVisual,
     tint: SpriteVisual,
+    /// Light all over it, while the pointer is on it and it is one single button.
+    light: SpriteVisual,
+    glow: CompositionLinearGradientBrush,
     shadow: SpriteVisual,
     rim: ShapeVisual,
     /// Clipped to the shape; its origin is the overlay's origin.
@@ -111,6 +115,7 @@ pub struct Glass {
     /// Blurs what other glass of the same window shows underneath.
     frost: RefCell<Option<SpriteVisual>>,
     even: Cell<bool>,
+    lit: Cell<bool>,
 }
 /// How much of its color an even rim has: as much as one that gets fainter from top to bottom has on average.
 pub(crate) const MEAN: f32 = 0.6;
@@ -149,6 +154,16 @@ impl Glass {
             v.StartAnimation(h!("Size"), &size)?;
             body.Children()?.InsertAtTop(v)?;
         }
+        let (light, glow) = (c.CreateSpriteVisual()?, c.CreateLinearGradientBrush()?);
+        light.StartAnimation(h!("Offset"), &pos3)?;
+        light.StartAnimation(h!("Size"), &size)?;
+        light.SetOpacity(0.0)?;
+        light.SetBrush(&glow)?;
+        // Its two ends, and from where on it is as bright as it gets.
+        for at in [0.0, 0.5, 0.5, 1.0] {
+            glow.ColorStops()?.Append(&c.CreateColorGradientStopWithOffsetAndColor(at, ui_color(Color::WHITE.alpha(0.0)))?)?;
+        }
+        body.Children()?.InsertAtTop(&light)?;
         let content = c.CreateContainerVisual()?;
         body.Children()?.InsertAtTop(&content)?;
         let above = c.CreateContainerVisual()?;
@@ -175,6 +190,8 @@ impl Glass {
             props,
             backdrop,
             tint,
+            light,
+            glow,
             shadow,
             rim,
             content,
@@ -188,6 +205,7 @@ impl Glass {
             origin: Cell::new((0.0, 0.0)),
             frost: RefCell::new(None),
             even: Cell::new(false),
+            lit: Cell::new(false),
         })
     }
 
@@ -269,6 +287,10 @@ impl Glass {
             self.backdrop.StartAnimation(h!("Size"), &expr(&extent())?)?;
         }
         self.tint.SetBrush(&c.CreateColorBrushWithColor(ui_color(p.tint))?)?;
+        for s in self.glow.ColorStops()? {
+            s.StopAnimation(h!("Color"))?;
+            s.SetColor(ui_color(p.glow))?;
+        }
 
         let rim = c.CreateLinearGradientBrush()?;
         rim.SetStartPoint(Vector2 { X: 0.0, Y: 0.0 })?;
@@ -380,6 +402,42 @@ impl Glass {
             self.root.StartAnimation(n, &a)?;
         }
         Ok(())
+    }
+    /// Light it up, or no longer.
+    pub fn light(&self, on: bool, time: Duration) -> Result<()> {
+        if self.lit.replace(on) == on {
+            return Ok(());
+        }
+        fade(&self.light, None, if on { 1.0 } else { 0.0 }, time, Duration::ZERO)
+    }
+    /// Let its light end softly within `far` of a side for a while, as another piece that has none runs together with it there.
+    pub(crate) fn dim(&self, side: Side, far: f32, after: Duration, time: Duration) -> Result<()> {
+        let c = &self.gfx.compositor;
+        let r = self.target().rect;
+        let last = matches!(side, Side::Right | Side::Bottom);
+        // There may be one on either side of it, but not both above and below.
+        let (to, from, until) = if side.sideways() {
+            let part = (far / r.w.max(1.0)).min(0.5);
+            (Vector2 { X: 1.0, Y: 0.0 }, part, 1.0 - part)
+        } else {
+            let part = (far / r.h.max(1.0)).min(1.0);
+            let at = if last { 1.0 - part } else { part };
+            (Vector2 { X: 0.0, Y: 1.0 }, at, at)
+        };
+        self.glow.SetStartPoint(Vector2::default())?;
+        self.glow.SetEndPoint(to)?;
+        let stops = self.glow.ColorStops()?;
+        stops.GetAt(1)?.SetOffset(from)?;
+        stops.GetAt(2)?.SetOffset(until)?;
+        // The ones in between always have the whole color.
+        let full = stops.GetAt(1)?.Color()?;
+        let a = c.CreateColorKeyFrameAnimation()?;
+        for (t, col) in [(0.12, windows::UI::Color { A: 0, ..full }), (0.55, windows::UI::Color { A: 0, ..full }), (1.0, full)] {
+            a.InsertKeyFrame(t, col)?;
+        }
+        a.SetDuration(span(time))?;
+        a.SetDelayTime(span(after))?;
+        stops.GetAt(if last { 3 } else { 0 })?.StartAnimation(h!("Color"), &a)
     }
     /// Where it is on screen right now.
     pub fn shape(&self, now: Instant) -> Shape {
