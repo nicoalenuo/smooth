@@ -575,7 +575,7 @@ impl Overlay {
             }
         }
         for (i, s, c) in gone {
-            if let Some(c) = c.as_ref().filter(|c| self.side.shows(i) && matches!(s.what, What::Island(_)) && c.leaving().is_none()) {
+            if let Some(c) = c.as_ref().filter(|c| self.side.shows(i) && matches!(s.what, What::Island(_)) && c.leaving().is_none() && !c.hidden()) {
                 if i.central() {
                     self.bars.Children()?.Remove(&c.visual)?;
                     self.bars.Children()?.InsertAtBottom(&c.visual)?;
@@ -1014,7 +1014,8 @@ impl Overlay {
         if was == side {
             return;
         }
-        let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i)));
+        let body = self.body;
+        let time = self.carry(st, motion, from, |i| Some(side.shows(i)).filter(|on| *on != was.shows(i) && (!on || st.comes(i, body, side != Side::Here))));
         if side == Side::Gone {
             // Gone from the screen altogether, so the system can hand it to the video or the game.
             self.hide_at = Some(Instant::now() + time + Duration::from_millis(60));

@@ -1014,6 +1014,12 @@ impl State {
         }
         self.ongoing().into_iter().filter(|i| Some(*i) != main).collect()
     }
+    /// Does an island have a place once the bar comes back? `body`: what had the middle when it went, which turns into what has it now.
+    /// The circles of that time may have none, and would only come to go again.
+    pub fn comes(&self, i: Island, body: Option<Island>, alone: bool) -> bool {
+        let main = self.ongoing().first().copied();
+        !i.central() || Some(i) == body || Some(i) == main || self.circles(main, alone).contains(&i)
+    }
     /// The devices in use that tell how full their battery is.
     pub fn charged(&self) -> impl Iterator<Item = (&os::net::Bluetooth, u8)> {
         self.net.devices.iter().filter(|d| d.connected).filter_map(|d| Some((d, d.battery?)))
@@ -1150,6 +1156,8 @@ mod tests {
         st.say_volume(None, Instant::now() + HOUR);
         assert_eq!(st.circles(Some(Island::Pill), false), [Island::Timer], "the volume leaves them alone");
         assert!(st.circles(Some(Island::Pill), true).is_empty(), "but does not bring them along");
+        let comes = |st: &State, alone| [Island::InUse, Island::Timer, Island::Apps].map(|i| st.comes(i, Some(Island::InUse), alone));
+        assert_eq!((comes(&st, true), comes(&st, false)), ([true, false, true], [true; 3]), "a hidden one stays where it is");
         st.volume_until = None;
         st.sinking = Some(Instant::now() + HOUR);
         assert!(st.circles(Some(Island::InUse), false).is_empty());
