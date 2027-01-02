@@ -85,6 +85,9 @@ fn thumb(view: f32, total: f32) -> (f32, f32) {
 /// Over how much of it a list fades at an end where it goes on.
 const SOFT: f32 = 26.0;
 
+/// How far the light of a whole page goes beyond it: more than a pill grows when it turns into another.
+const ROOM: f32 = 400.0;
+
 /// How long it takes a light behind something to come up, and to go out.
 fn lighting(cx: &Cx) -> Duration {
     cx.motion.content_in().mul_f32(0.6)
@@ -107,7 +110,7 @@ impl Body {
         }
         let scroller = c.CreateContainerVisual()?;
         view.Children()?.InsertAtTop(&scroller)?;
-        let hover = Light::new(cx.gfx, (a.w, total * k), cx.st.pal.glow)?;
+        let hover = Light::new(cx.gfx, (a.w, total * k), 0.0, cx.st.pal.glow)?;
         scroller.Children()?.InsertAtTop(&hover.visual)?;
         let thumb = c.CreateSpriteVisual()?;
         thumb.SetBrush(&c.CreateColorBrushWithColor(smooth_compose::glass::ui_color(cx.st.pal.faint))?)?;
@@ -177,7 +180,7 @@ impl Body {
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
-                    let f = Light::new(cx.gfx, (self.area.w * k, self.total * k), cx.st.pal.track)?;
+                    let f = Light::new(cx.gfx, (self.area.w * k, self.total * k), 0.0, cx.st.pal.track)?;
                     kids.InsertAtTop(&f.visual)?;
                     self.ring = Some(f);
                 }
@@ -435,7 +438,7 @@ impl Page {
         match self.out.ring {
             Some((r, q)) => {
                 if self.ring.is_none() {
-                    let f = Light::new(cx.gfx, area, pal.track)?;
+                    let f = Light::new(cx.gfx, area, 0.0, pal.track)?;
                     kids.InsertAtTop(&f.visual)?;
                     self.ring = Some(f);
                 }
@@ -704,7 +707,8 @@ impl Page {
             (Place::Body(_), Some(b)) => (b.scroller.clone(), b.hover.visual.cast()?, x - b.area.x, y - b.area.y + b.seen.value(Instant::now())),
             _ => (self.root.clone(), self.chrome.visual.cast()?, x, y),
         };
-        let v = play::bloom(cx.gfx, px(r, k), q * k, (x * k, y * k), light, time)?;
+        let (r, q) = if matches!(p, Place::Chrome(_)) { self.lit(r, q, k) } else { (px(r, k), q * k) };
+        let v = play::bloom(cx.gfx, r, q, (x * k, y * k), light, time)?;
         host.Children()?.InsertAbove(&v, &above)?;
         self.gone.push((host, v.cast()?, Instant::now() + time));
         Ok(())
@@ -792,6 +796,15 @@ impl Page {
         })
     }
 
+    /// Where the light of a place is, in pixels. One that is all of the page is larger than that, as the glass cuts it off: while
+    /// the glass turns into something else, all of it has the same color.
+    fn lit(&self, r: Rect, q: f32, k: f32) -> (Rect, f32) {
+        let r = px(r, k);
+        match r.w >= self.size.w && r.h >= self.size.h {
+            true => (r.inset(-ROOM * k, -ROOM * k), 0.0),
+            false => (r, q * k),
+        }
+    }
     pub fn hover(&mut self, cx: &Cx, p: Option<Place>) -> Result<()> {
         let k = cx.scale;
         let glow = p.and_then(|p| self.spot(p).and_then(|s| Some((p, s.r, s.glow?))));
@@ -800,12 +813,13 @@ impl Page {
         match glow {
             Some((Place::Chrome(_), r, q)) => {
                 if self.hover.is_none() {
-                    let f = Light::new(cx.gfx, (self.size.w, self.size.h), cx.st.pal.glow)?;
+                    let f = Light::new(cx.gfx, (self.size.w, self.size.h), ROOM * k, cx.st.pal.glow)?;
                     self.root.Children()?.InsertAbove(&f.visual, &self.chrome.visual)?;
                     self.hover = Some(f);
                 }
                 let f = self.hover.as_ref().unwrap();
-                f.go(px(r, k), q * k, time)?;
+                let (r, q) = self.lit(r, q, k);
+                f.go(r, q, time)?;
                 done[0] = true;
             }
             Some((Place::Body(_), r, q)) => {
@@ -1045,13 +1059,27 @@ fn the_mark_of_a_scroll_bar_stays_beside_its_list() {
     assert_eq!(thumb(400.0, 1e6).0, SHORTEST);
     assert_eq!(thumb(20.0, 1e6), (12.0, 0.0), "a list lower than the mark");
 }
-#[test]
-fn a_list_goes_along_with_the_end_of_its_glass() {
+/// What the compositor needs on a thread of its own.
+#[cfg(test)]
+fn queue() -> windows::System::DispatcherQueueController {
     use windows::Win32::System::WinRT::*;
-    let _queue = unsafe {
+    unsafe {
         let _ = RoInitialize(RO_INIT_SINGLETHREADED);
         CreateDispatcherQueueController(DispatcherQueueOptions { dwSize: size_of::<DispatcherQueueOptions>() as u32, threadType: DQTYPE_THREAD_CURRENT, apartmentType: DQTAT_COM_STA }).unwrap()
-    };
+    }
+}
+#[test]
+fn windows_takes_what_makes_pieces_run_together() {
+    let _queue = queue();
+    let gfx = Gfx::new().unwrap();
+    let st = State::new(Default::default(), smooth_platform::util::SystemLook::default());
+    let g = smooth_compose::Goo::new(&gfx, (800.0, 600.0), 4.0).unwrap();
+    g.style(&GlassStyle::new(&gfx, smooth_compose::Backdrop::Solid, 1.0, 1.0).unwrap(), &st.pal).unwrap();
+    assert!(g.flow(rect(0.0, 0.0, 400.0, 200.0), std::time::Duration::from_millis(600), 5.4).unwrap());
+}
+#[test]
+fn a_list_goes_along_with_the_end_of_its_glass() {
+    let _queue = queue();
     let gfx = Gfx::new().unwrap();
     let st = State::new(Default::default(), smooth_platform::util::SystemLook::default());
     let (style, lens) = (GlassStyle::new(&gfx, smooth_compose::Backdrop::Solid, 1.0, 1.0).unwrap(), Lens::new(&gfx).unwrap());

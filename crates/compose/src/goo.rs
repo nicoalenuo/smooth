@@ -55,9 +55,9 @@ const SLOPE: [f32; 2] = [9.0, 2.2];
 const NUMBERS: [&str; 3] = ["Feel.BlurAmount", "Firm.AlphaOffset", "Firm.AlphaSlope"];
 /// The same for the rim, which is what is there of the shape without a slightly smaller one.
 const RIM: [&str; 6] = ["Feel.BlurAmount", "Firm.AlphaOffset", "Firm.AlphaSlope", "Inner.BlurAmount", "Less.AlphaOffset", "Less.AlphaSlope"];
-/// How wide it is in pixels, and how much of the color of a rim it has: that one gets fainter from top to bottom.
+/// How wide it is in pixels, and how much brighter than a rim at rest: it shows where the two are one.
 const LINE: f32 = 1.3;
-const FAINT: f32 = 0.8;
+const BRIGHT: f32 = 1.8;
 /// How much of the feeling is there at rest, which changes no shape.
 const REST: f32 = 0.1;
 /// The parts of the time after which it is all drawn here, no more felt, and drawn by the pieces again.
@@ -148,17 +148,22 @@ impl Goo {
         }
         self.body.SetBrush(&brush)?;
         self.brush.replace(Some(brush));
-        self.line.replace(self.outlined(p.rim.alpha(p.rim.a * FAINT)).ok());
+        self.line.replace(None);
+        self.line.replace(Some(self.outlined(p.rim.alpha((p.rim.a * BRIGHT).min(1.0)))?));
         Ok(())
     }
     fn outlined(&self, col: Color) -> Result<CompositionEffectBrush> {
-        let shapes: IGraphicsEffectSource = CompositionEffectSourceParameter::Create(h!("shapes"))?.cast()?;
-        let part = |feel: &str, firm: &str| -> Result<IGraphicsEffectSource> { Effect::firm(firm, Effect::soft(feel, shapes.clone(), self.sigma * REST).cast()?, SLOPE[1]).cast() };
-        let line = Effect::without(part("Feel", "Firm")?, part("Inner", "Less")?);
+        // Each has the shapes under a name of its own, as Windows takes nothing that is used twice.
+        let part = |shapes: &HSTRING, feel: &str, firm: &str| -> Result<IGraphicsEffectSource> {
+            let shapes = CompositionEffectSourceParameter::Create(shapes)?.cast()?;
+            Effect::firm(firm, Effect::soft(feel, shapes, self.sigma * REST).cast()?, SLOPE[1]).cast()
+        };
+        let line = Effect::without(part(h!("shapes"), "Feel", "Firm")?, part(h!("again"), "Inner", "Less")?);
         let flood = Effect::color([col.r, col.g, col.b, col.a]);
         let numbers: IIterable<HSTRING> = RIM.map(HSTRING::from).to_vec().into();
         let brush = self.gfx.compositor.CreateEffectFactoryWithProperties(&Effect::masked(flood.cast()?, line.cast()?), &numbers)?.CreateBrush()?;
         brush.SetSourceParameter(h!("shapes"), &self.mask)?;
+        brush.SetSourceParameter(h!("again"), &self.mask)?;
         self.rim.SetBrush(&brush)?;
         Ok(brush)
     }

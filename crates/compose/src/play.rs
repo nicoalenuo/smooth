@@ -1,6 +1,6 @@
 //! What makes the bar feel alive: coming out from under the pointer, icons that give way and hop,
 //! light spreading from a click. All of it runs in the compositor. Sizes are physical pixels.
-use crate::glass::{fade, go, scale, single, span, ui_color, vanish, Glass};
+use crate::glass::{fade, go, put, scale, single, span, ui_color, vanish, Glass};
 use crate::goo::Bead;
 use crate::{Bitmap, Gfx, Painter};
 use smooth_motion::Spring;
@@ -27,6 +27,7 @@ pub struct Carrier {
     pub visual: ContainerVisual,
     /// From when on nothing of it can be seen.
     gone: Cell<Option<Instant>>,
+    follows: Cell<bool>,
     /// Its part in what runs together with other pieces.
     pub(crate) bead: RefCell<Option<Bead>>,
 }
@@ -36,13 +37,23 @@ impl Carrier {
         let visual = gfx.compositor.CreateContainerVisual()?;
         visual.Children()?.InsertAtTop(&glass.root)?;
         glass.rest(&visual.cast()?)?;
-        Ok(Carrier { visual, gone: Cell::new(None), bead: RefCell::new(None) })
+        Ok(Carrier { visual, gone: Cell::new(None), follows: Cell::new(false), bead: RefCell::new(None) })
     }
     /// Out of sight, at once.
     pub fn stow(&self) -> Result<()> {
         self.gone.set(Some(Instant::now()));
         self.bead.borrow().iter().try_for_each(|b| b.show(false))?;
         fade(&self.visual, None, 0.0, Duration::ZERO, Duration::ZERO)
+    }
+    /// Come over the edge of the screen along with what it hangs on, or no longer.
+    pub fn follow(&self, host: Option<&Carrier>) -> Result<()> {
+        let Some(host) = host else {
+            return if self.follows.replace(false) { put(&self.visual, h!("Offset.Y"), 0.0) } else { Ok(()) };
+        };
+        self.follows.set(true);
+        let x = self.visual.Compositor()?.CreateExpressionAnimationWithExpression(h!("h.Offset.Y"))?;
+        x.SetReferenceParameter(h!("h"), &host.visual)?;
+        self.visual.StartAnimation(h!("Offset.Y"), &x)
     }
     /// From now on it is a piece of its own, even while others run together.
     pub fn part(&self) {
@@ -67,6 +78,7 @@ impl Carrier {
     }
     fn come(&self, from: Away, hidden: bool, on: Option<Spring>, after: Duration) -> Result<()> {
         let start = |v| hidden.then_some(v);
+        self.follows.set(false);
         self.bead.borrow().iter().try_for_each(|b| b.show(true))?;
         go(&self.visual, h!("Offset.X"), start(from.x), 0.0, on, after)?;
         go(&self.visual, h!("Offset.Y"), start(from.y), 0.0, on, after)?;
@@ -87,6 +99,7 @@ impl Carrier {
     /// Go there and disappear.
     pub fn leave(&self, to: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {
         self.gone.set(Some(Instant::now() + after + time));
+        self.follows.set(false);
         go(&self.visual, h!("Offset.X"), None, to.x, on, after)?;
         go(&self.visual, h!("Offset.Y"), None, to.y, on, after)?;
         scale(&self.visual, None, to.scale, on, after)?;

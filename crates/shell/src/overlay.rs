@@ -468,6 +468,7 @@ impl Overlay {
             old.iter_mut().filter(|b| b.0 == was).for_each(|b| b.0 = now);
             self.carriers.iter_mut().filter(|c| c.0 == was).for_each(|c| c.0 = now);
         }
+        let turned = self.body != ctx.main;
         self.body = ctx.main;
         // A circle does not cross what is in the middle to get to the other side: it goes in there, and comes out here.
         if let Some((m, was)) = main.zip(old.iter().find(|b| Some(b.0) == ctx.main).map(|b| b.1.rect)) {
@@ -562,7 +563,7 @@ impl Overlay {
         for i in drips {
             let (s, c) = (self.bar.iter().find(|b| b.0 == i), self.carriers.iter().find(|c| c.0 == i));
             if let (Some(host), Some(s), Some(c)) = (host, s, c) {
-                join(Way::Out, host, (&s.1.glass, &c.1), motion, self.scale)?;
+                join(Way::Out, host, (&s.1.glass, &c.1), motion, self.scale, turned)?;
             }
         }
         for (i, s, c) in gone {
@@ -572,7 +573,7 @@ impl Overlay {
                     self.bars.Children()?.InsertAtBottom(&c.visual)?;
                 }
                 match host.filter(|_| i.central()) {
-                    Some(host) => drop(join(Way::In, host, (&s.glass, c), motion, self.scale)?),
+                    Some(host) => drop(join(Way::In, host, (&s.glass, c), motion, self.scale, turned)?),
                     None => c.leave(Away { x: 0.0, y: self.beyond(st), scale: 0.3 }, motion.sink(), Duration::ZERO, motion.sinking())?,
                 }
             }
@@ -592,6 +593,7 @@ impl Overlay {
 
         let mut old = std::mem::take(&mut self.notes);
         let host = self.bar.iter().find(|b| Some(b.0) == ctx.main && main.is_some()).map(|b| &b.1.glass);
+        let led = self.carriers.iter().find(|c| Some(c.0) == ctx.main && host.is_some()).map(|c| &c.1);
         let over = Away { x: 0.0, y: self.beyond(st), scale: 0.3 };
         for (k, r) in &below {
             let what = What::Note(*k);
@@ -599,6 +601,7 @@ impl Overlay {
                 Some(n) => {
                     let (_, mut s, c, id) = old.remove(n);
                     s.update(&cx, &what, *r, dirty, motion.panel())?;
+                    c.follow(led)?;
                     (s, c, id)
                 }
                 None => {
@@ -612,7 +615,11 @@ impl Overlay {
                     s.glass.show()?;
                     // It comes out of the one before it, the first one out of the pill, or over the edge if there is none.
                     match self.notes.last().map(|n| &n.1.glass).or(host) {
-                        Some(host) => drop(join(Way::Out, host, (&s.glass, &c), motion, self.scale)?),
+                        Some(host) => {
+                            join(Way::Out, host, (&s.glass, &c), motion, self.scale, turned)?;
+                            // The pill may have to come first.
+                            c.follow(led)?;
+                        }
                         None => c.enter(over, motion.emerge(1.0), Duration::ZERO, motion.content_out())?,
                     }
                     (s, c, st.told_by(*k).map_or(0, |t| t.note.id))
@@ -627,7 +634,7 @@ impl Overlay {
             let time = match host {
                 Some(host) if stays => {
                     soaks = true;
-                    join(Way::In, host, (&s.glass, &c), motion, self.scale)?
+                    join(Way::In, host, (&s.glass, &c), motion, self.scale, turned)?
                 }
                 None if below.is_empty() => {
                     c.leave(over, motion.sink(), Duration::ZERO, motion.sinking())?;

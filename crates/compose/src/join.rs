@@ -4,7 +4,7 @@
 //! The neck between them is not made here but by `goo`, for all pieces that have joined it.
 use crate::glass::{Glass, Shape};
 use crate::play::Carrier;
-use smooth_motion::Motion;
+use smooth_motion::{Flow, Motion};
 use smooth_shapes::{rect, Rect};
 use std::time::{Duration, Instant};
 use windows::core::*;
@@ -40,10 +40,10 @@ impl Side {
     }
 }
 
-/// How far the side next to the other piece reaches out for it: more than the gap between them. And how far the one across from
-/// it and the two beside it go out as it is taken in. Those two are close to circles.
+/// How far the side next to the other piece reaches out for it: more than the gap between them. And how far
+/// the others go out as it is taken in: less than what is left to the edge of the screen and to a circle.
 const REACH: f32 = 12.0;
-const SWELL: [f32; 2] = [6.0, 4.0];
+const SWELL: f32 = 3.5;
 /// How deep inside a drop ends, if the other is deep enough, and how large it is there.
 const DEEP: f32 = 20.0;
 const DROP: (f32, f32) = (44.0, 6.0);
@@ -78,12 +78,10 @@ fn drop_in(host: Rect, guest: Rect, side: Side, k: f32) -> Rect {
 pub fn answer(way: Way, host: &Glass, side: Side, motion: Motion, k: f32, after: Duration) -> Result<()> {
     let Some(spring) = motion.gulp() else { return Ok(()) };
     let all = [Side::Left, Side::Top, Side::Right, Side::Bottom].map(|s| {
-        let most = match s {
-            _ if s == side => REACH,
-            _ if s.sideways() == side.sideways() => SWELL[0],
-            _ => SWELL[1],
-        };
-        steps(way, s == side).iter().map(|(t, v)| (*t, v * most * k)).collect()
+        // What is beside it is as high, and would stick out above it if that got any lower.
+        let least = if side.sideways() && !s.sideways() { 0.0 } else { f32::MIN };
+        let most = if s == side { REACH } else { SWELL };
+        steps(way, s == side).iter().map(|(t, v)| (*t, (v * most * k).max(least))).collect()
     });
     host.bulge(all, after, motion.answering())?;
     if way == Way::In {
@@ -97,20 +95,24 @@ fn covers(now: Rect, then: Rect, guest: Rect) -> bool {
     then.contains(guest.cx(), guest.cy()) && !now.contains(guest.cx(), guest.cy())
 }
 
-/// `guest` goes into `host`, or comes out of it to where it belongs. Says how long that takes.
-pub fn join(way: Way, host: &Glass, guest: (&Glass, &Carrier), motion: Motion, k: f32) -> Result<Duration> {
+/// `guest` goes into `host`, or comes out of it to where it belongs. Says how long that takes. `turns`: the host turns into
+/// something else at the same time, and has enough to do with that.
+pub fn join(way: Way, host: &Glass, guest: (&Glass, &Carrier), motion: Motion, k: f32, turns: bool) -> Result<Duration> {
     let (glass, carrier) = guest;
     let (now, h, there) = (host.shape(Instant::now()).rect, host.target().rect, glass.target());
     if way == Way::In && covers(now, h, there.rect) {
-        // It only waits to be run over, and what is on it is gone by then, or it would be seen through the other.
+        // It only waits to be run over, lower than what comes or it would be a wave on top of that, and what is on it is gone by then, or it would be seen through the other.
+        if let Some(flow) = motion.soak() {
+            let r = there.rect;
+            glass.flow_to(Shape { rect: r.inset(r.w / 4.0, r.h / 4.0), radius: there.radius }, flow, true)?;
+        }
         carrier.merge(motion.soaking(), motion.content_out())?;
         return Ok(motion.soaking());
     }
     let side = Side::of(h, there.rect);
     let r = drop_in(h, there.rect, side, k);
     let inside = Shape { rect: r, radius: there.radius };
-    // One that turns into something else has enough to do with that.
-    if (now.w - h.w).abs().max((now.h - h.h).abs()) <= REACH * k {
+    if !turns && (now.w - h.w).abs().max((now.h - h.h).abs()) <= REACH * k {
         answer(way, host, side, motion, k, Duration::ZERO)?;
     }
     match way {
@@ -125,6 +127,8 @@ pub fn join(way: Way, host: &Glass, guest: (&Glass, &Carrier), motion: Motion, k
         Way::Out => {
             if let Some(flow) = motion.pour() {
                 glass.move_to(inside, None)?;
+                // Beside the other it gets as high as that only once it is out.
+                let flow = if side.sideways() { Flow { sides: flow.near, ..flow } } else { flow };
                 glass.flow_to(there, flow, side.sideways())?;
             }
             carrier.drip(motion.dripping())?;
